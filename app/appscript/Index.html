@@ -480,7 +480,8 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .gate input.em { letter-spacing: 0; font-size: 17px; }
 .gate input.code { letter-spacing: .5em; font-size: 24px; text-align: center; font-variant-numeric: tabular-nums; }
 .gate .btn.duck, .btn.duck { background: var(--duck); color: var(--on-duck); border-color: transparent; }
-.gate .alt, .alt.gate { text-align: center; font-size: 14px; margin: 2px 0 0; }
+.gate .alt { text-align: center; font-size: 14px; margin: 2px 0 0; }
+.alt.gate { text-align: center; font-size: 14px; margin: 2px auto 0; }
 .gate .alt .linkbtn, .gate .alt a, .alt.gate .linkbtn, .alt.gate a { font-size: 14px; }
 #gate-foot { text-align: center; }
 #gate-foot, #gate-foot .linkbtn, #gate-foot a { font-size: 14px; }
@@ -493,9 +494,32 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .tripcard .td { font-size: 13px; color: var(--ink-3); }
 .tripcard .go { margin-left: auto; color: var(--ink-3); }
 .nowpill { background: var(--duck); color: var(--on-duck); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; margin-left: auto; }
-.orgchip { background: var(--accent); color: var(--duck); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.orgchip { background: #1B2340; color: #F6B92B; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .sec-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sec-h h3 { margin: 0; }
+/* Your trips (landing after sign-in) */
+#yourtrips { padding-bottom: 8px; }
+.yt-ok { display: flex; align-items: center; gap: 8px; transition: opacity .4s; }
+.yt-ok.gone { opacity: 0; }
+.gate.yt-h { margin-top: 22px; margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.yt-list { display: flex; flex-direction: column; gap: 10px; }
+.ytcard { display: flex; align-items: center; gap: 14px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); text-decoration: none; color: var(--ink); }
+.ytcard:active { transform: scale(.99); }
+.ytdate { flex: none; width: 52px; height: 56px; border-radius: 14px; background: #1B2340; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+.ytdate .m { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: #F6B92B; }
+.ytdate .d { font-family: var(--font-display); font-size: 22px; font-weight: 800; margin-top: 4px; }
+.ytmain { min-width: 0; flex: 1; }
+.ytmain .tn { font-family: var(--font-display); font-weight: 700; font-size: 18px; line-height: 1.2; }
+.ytmain .td { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+.ytmeta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ytwhen { background: var(--surface-2); color: var(--ink-2); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; }
+.ytwhen.now { background: var(--duck); color: var(--on-duck); }
+.ytcard .go { color: var(--ink-3); font-size: 22px; flex: none; }
+.ytcard.past { box-shadow: none; }
+.ytcard.past .ytdate { background: var(--surface-2); color: var(--ink-2); }
+.ytcard.past .ytdate .m { color: var(--ink-3); }
+.yt-who { margin-top: 24px !important; color: var(--ink-3); }
+.yt-who b { color: var(--ink-2); font-weight: 600; }
 .pcount { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .pcount div { background: var(--surface-2); border-radius: 14px; padding: 8px 10px; font-size: 13px; color: var(--ink-2); }
 .pcount b { display: block; font-family: var(--font-display); font-size: 22px; color: var(--ink); }
@@ -508,7 +532,9 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .help-det { font-size: 12px; color: var(--ink-3); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; }
 .demo-bar { background: var(--accent-soft); color: var(--ink); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
 .newtrip { display: flex; flex-direction: column; gap: 8px; }
-.newtrip .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.yt-list + .newtrip.gate, .nocard + .newtrip.gate, .gate + .newtrip.gate { margin-top: 22px; }
+.newtrip .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.gate.newtrip input { letter-spacing: 0; font-size: 16px; min-width: 0; }
 .errref { font-size: 13px; color: var(--ink-3); }
 </style>
 
@@ -2391,15 +2417,22 @@ function startApp(DATA) {
   function showTrips(r, justIn) {
     var today = new Date().toISOString().slice(0, 10), mine = (r.trips || []).slice();
     var now = mine.filter(function (t) { return t.end >= today; }), past = mine.filter(function (t) { return t.end < today; }).reverse();
+    var M3 = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    function days(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
     function card(t) {
-      var on = t.start <= today && t.end >= today;
-      return '<a class="tripcard" href="' + esc(tripLink(t.key)) + '"><div><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(fmtRange(t.start, t.end)) +
-        (t.role === 'Organiser' ? ' · you organise' : '') + '</div></div>' + (on ? '<span class="nowpill">Now</span>' : '<span class="go">›</span>') + '</a>';
+      var on = t.start <= today && t.end >= today, done = t.end < today, x = t.start.split('-').map(Number);
+      var len = days(t.start, t.end) + 1, until = days(today, t.start);
+      var when = on ? '<span class="ytwhen now">Happening now</span>' : done ? '' :
+        '<span class="ytwhen">' + (until === 1 ? 'Tomorrow' : until < 60 ? 'In ' + until + ' days' : 'In ' + Math.round(until / 30) + ' months') + '</span>';
+      var role = t.role === 'Organiser' ? '<span class="orgchip">Organiser</span>' : '';
+      return '<a class="ytcard' + (done ? ' past' : '') + '" href="' + esc(tripLink(t.key)) + '">' +
+        '<div class="ytdate" aria-hidden="true"><span class="m">' + M3[x[1] - 1] + '</span><span class="d">' + x[2] + '</span></div>' +
+        '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(fmtRange(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
+        (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
     }
-    var h = (justIn ? '<div class="okcard gate" style="margin-top:12px">✓ You\'re in. This phone stays signed in, so next time the app just opens.</div>' : '') +
-      '<p class="hint gate" style="margin-top:12px">Signed in as <b>' + esc(r.email) + '</b></p>';
-    if (now.length) h += '<section class="section gate"><h3>Coming up</h3><div>' + now.map(card).join('') + '</div></section>';
-    if (past.length) h += '<section class="section gate"><h3>Past</h3><div>' + past.map(card).join('') + '</div></section>';
+    var h = justIn ? '<div class="okcard gate yt-ok" id="yt-ok">✓ You\'re in. This phone stays signed in, so next time the app just opens.</div>' : '';
+    if (now.length) h += '<h4 class="gate yt-h">Coming up</h4><div class="gate yt-list">' + now.map(card).join('') + '</div>';
+    if (past.length) h += '<h4 class="gate yt-h">Past trips</h4><div class="gate yt-list">' + past.map(card).join('') + '</div>';
     if (!mine.length) h += '<div class="gate"><div class="nocard"><b>No trips yet</b>When your organiser invites ' + esc(r.email) + ', the trip shows up here.</div></div>';
     if (r.canCreate) h += '<form class="section gate newtrip" id="nt"><h3>Set up a new trip</h3><p class="hint">Makes the trip\'s folder, itinerary doc and expense sheet. You\'ll be its organiser.</p>' +
       '<input name="name" placeholder="Destination, e.g. Tokyo" required maxlength="40"><input name="place" placeholder="Country, e.g. Japan" maxlength="60">' +
@@ -2407,9 +2440,11 @@ function startApp(DATA) {
       '<div class="row2"><input name="local" placeholder="Local currency, e.g. JPY" maxlength="3"><input name="tz" placeholder="Time zone, e.g. Asia/Tokyo"></div>' +
       '<input name="travellers" placeholder="Travellers, e.g. JY, KA, MW (up to 7)">' +
       '<button type="submit" class="btn duck">Set up the trip</button><p class="hint" id="nt-msg" role="status" aria-live="polite"></p></form>';
-    h += '<p class="alt gate"><button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
+    h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
     yourtrips.innerHTML = h;
     screen('trips');
+    var ok = document.getElementById('yt-ok');
+    if (ok) setTimeout(function () { ok.classList.add('gone'); setTimeout(function () { if (ok.parentNode) ok.parentNode.removeChild(ok); }, 450); }, 5000);
     document.getElementById('yt-out').addEventListener('click', signOutNow);
     var nt = document.getElementById('nt');
     if (nt) nt.addEventListener('submit', function (e) {
