@@ -580,7 +580,17 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .mg-in textarea, .help-in textarea, .mg-in select, .newtrip input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
 .mg-in textarea, .help-in textarea { min-height: 84px; resize: vertical; }
 .help-opt { text-align: left; justify-content: flex-start; min-height: 52px; cursor: pointer; }
-.help-det { font-size: 12px; color: var(--ink-3); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; }
+.help-det { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.help-det summary { cursor: pointer; text-decoration: underline; width: max-content; }
+.help-det p { margin: 6px 0 0; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
+/* Help (22 Nov 2026): quiet rows with an icon, a title, a short line and a chevron */
+.rows { display: flex; flex-direction: column; }
+.rowbtn { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 2px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.rows .rowbtn:first-child { border-top: 0; }
+.rowbtn .ri { flex: none; width: 32px; height: 32px; border-radius: 10px; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; }
+.rowbtn .rt { flex: 1; min-width: 0; font-weight: 600; }
+.rowbtn .rt small { display: block; font-weight: 400; font-size: 12px; color: var(--ink-3); }
+.rowbtn .rc { color: var(--ink-3); font-size: 20px; line-height: 1; }
 .demo-bar { background: var(--accent-soft); color: var(--ink); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
 .newtrip { display: flex; flex-direction: column; gap: 8px; }
 .yt-list + .newtrip.gate, .nocard + .newtrip.gate, .gate + .newtrip.gate { margin-top: 22px; }
@@ -836,8 +846,16 @@ function startApp(DATA) {
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     alert: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
     phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
-    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/>',
+    shield: '<path d="M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z"/>',
+    chat: '<path d="M4 5h16v11H8l-4 4z"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
   };
+  function rowBtn(attrs, ic, title, sub, tag) {
+    tag = tag || 'button';
+    return '<' + tag + (tag === 'button' ? ' type="button"' : '') + ' class="rowbtn" ' + attrs + '><span class="ri">' + icon(ic, 16) + '</span><span class="rt">' + title + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="rc" aria-hidden="true">›</span></' + tag + '>';
+  }
   function icon(name, size) { var s = size || 16; return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + I[name] + '</svg>'; }
   var KIND = { Meal: 'meal', Activity: 'activity', Drive: 'drive', Hotel: 'hotel', Flight: 'flight', Ferry: 'ferry', Snack: 'snack', Shopping: 'shop' };
   // Ferry legs: the parser calls every Departure/Arrival a Flight. Any trip: a leg whose name, info or details
@@ -1335,6 +1353,8 @@ function startApp(DATA) {
     var out = [], seen = {};
     function add(s) { s = String(s || '').trim(); var k = s.toLowerCase(); if (s.length > 2 && !seen[k] && !WX_STOP.test(s)) { seen[k] = 1; out.push(s); } }
     add(META.name);
+    // phrases first ("Danang & Hoi An" gives "Danang" and "Hoi An"), then single words
+    String(META.name || '').split(/\s*[,&\/+]\s*|\s+-\s+/).forEach(add);
     String(META.name || '').split(/[\s,&\/+-]+/).forEach(add);
     // hotels, longest stay first
     var hs = (DATA.trip.hotels || []).map(function (x, i, all) {
@@ -1342,19 +1362,31 @@ function startApp(DATA) {
       var a = d0 ? d0.date : '', b = nx ? nx.date : (days.length ? days[days.length - 1].date : a);
       return { name: x.name, n: a && b ? dayDiff(a, b) : 0 };
     }).sort(function (p, q) { return q.n - p.n; });
+    // hotel name parts ("Hotel TBC - Da Nang (My Khe Beach area)" gives "Da Nang"), then their words
+    hs.forEach(function (x) { String(x.name || '').split(/\s+-\s+|[,()·|]/).forEach(function (w) { w = w.trim(); if (/^[A-ZÀ-ɏ]/.test(w) && /\s/.test(w)) add(w); }); });
     hs.forEach(function (x) { String(x.name || '').split(/[\s,&\/()+-]+/).forEach(function (w) { if (/^[A-ZÀ-ɏ]/.test(w)) add(w); }); });
     add(META.place);
-    return out.slice(0, 10);
+    return out.slice(0, 12);
   }
+  // letters only, no accents: "Đà Nẵng" and "Da Nang" both give "danang"
+  function wxNorm(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z]/g, ''); }
   function wxFind(cands) {
-    var place = String(META.place || '').toLowerCase();
+    var place = wxNorm(META.place);
     function next(i) {
       if (i >= cands.length) return Promise.resolve(null);
       return getJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=' + encodeURIComponent(cands[i])).then(function (r) {
+        // a town or city with exactly the name searched for (the search also returns names that only start with it,
+        // so "Hoi" could land on any "Hoi ..." village), in the trip's time zone or matching Place (a country, region
+        // or the town itself); the biggest one wins
+        var want = wxNorm(cands[i]);
         var hit = (r.results || []).filter(function (x) {
-          var c = String(x.country || '').toLowerCase();
-          return /^PPL/.test(x.feature_code || '') && (!place || !c || c.indexOf(place) > -1 || place.indexOf(c) > -1);
-        })[0];
+          if (!/^PPL/.test(x.feature_code || '') || wxNorm(x.name) !== want) return false;
+          if (TZ && x.timezone === TZ) return true;
+          if (!place) return true;
+          return [x.country, x.admin1, x.name].some(function (v) {
+            v = wxNorm(v); return v && (v.indexOf(place) > -1 || place.indexOf(v) > -1);
+          });
+        }).sort(function (a, b) { return (b.population || 0) - (a.population || 0); })[0];
         return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : next(i + 1);
       }, function () { return next(i + 1); });
     }
@@ -1363,19 +1395,21 @@ function startApp(DATA) {
   var wxLoading = false;
   function loadWeather() {
     if (wxLoading || !days.length || !window.fetch) return;
-    var last = days[days.length - 1].date, today = tokyoToday();
-    if (today > last) { state.wx = null; return; }
+    var first = days[0].date, last = days[days.length - 1].date, today = tokyoToday(), past = today > last;
+    var sig = 'v2|' + wxPlaces().join('|');
     var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
-    if (c && c.days && c.end === last && Date.now() - c.at < 3 * 36e5) { state.wx = c; return; }
-    if (c && c.days) state.wx = c; // show the older copy while checking
+    if (c && (!c.days || c.sig !== sig || c.end !== last || c.start !== first || !!c.past !== past)) c = null;
+    // after the trip the weather it actually had is kept for good once the archive has every day
+    if (c && (c.fixed || Date.now() - c.at < (past ? 12 : 3) * 36e5)) { state.wx = c; return; }
+    if (c) state.wx = c; // show the older copy while checking
     wxLoading = true;
     var where = null; try { where = JSON.parse(store(SK + 'wx-loc') || 'null'); } catch (e) {}
-    var sig = wxPlaces().join('|');
     (where && where.sig === sig ? Promise.resolve(where) : wxFind(wxPlaces()).then(function (w) { if (w) { w.sig = sig; store(SK + 'wx-loc', JSON.stringify(w)); } return w; })).then(function (w) {
       if (!w) return null;
+      if (past) return wxPast(w, first, last, today, sig);
       var from = days[0].date > today ? days[0].date : today, fEnd = isoAdd(today, 15), q = '&latitude=' + w.lat + '&longitude=' + w.lon + '&timezone=' + encodeURIComponent(TZ);
       var jobs = [], fcEnd = last < fEnd ? last : fEnd;
-      jobs.push(from <= fcEnd ? getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' + q + '&start_date=' + from + '&end_date=' + fcEnd) : Promise.resolve(null));
+      jobs.push(from <= fcEnd ? getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' + q + '&start_date=' + from + '&end_date=' + fcEnd).catch(function () { return null; }) : Promise.resolve(null));
       var tFrom = from > fEnd ? from : isoAdd(fEnd, 1);
       [1, 2, 3].forEach(function (k) {
         if (tFrom > last) { jobs.push(Promise.resolve(null)); return; }
@@ -1401,7 +1435,7 @@ function startApp(DATA) {
         }
         if (!out.length) return null;
         var now = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-        return { at: Date.now(), end: last, loc: w.name, upd: f ? now : '', days: out };
+        return { at: Date.now(), sig: sig, start: first, end: last, loc: w.name, upd: f ? now : '', days: out };
       });
     }).then(function (wx) {
       wxLoading = false;
@@ -1409,6 +1443,39 @@ function startApp(DATA) {
       else if (!state.wx) state.wx = null;
       if (state.tab === 'group') render();
     }, function () { wxLoading = false; if (!state.wx) state.wx = null; if (state.tab === 'group') render(); });
+  }
+  /* After the trip: the weather each day actually had. The archive (reanalysis) lags about 5 days, so until then
+     the forecast service's record of those days is used and checked again every 12 hours. */
+  function wxPast(w, first, last, today, sig) {
+    var q = '&latitude=' + w.lat + '&longitude=' + w.lon + '&timezone=' + encodeURIComponent(TZ) + '&start_date=' + first + '&end_date=' + last;
+    function rows(r) {
+      var D = r && r.daily, out = [];
+      if (!D || !D.time) return out;
+      D.time.forEach(function (t, i) {
+        if (D.temperature_2m_max[i] == null || D.temperature_2m_min[i] == null) return;
+        out.push({ d: t, c: D.weather_code[i], hi: D.temperature_2m_max[i], lo: D.temperature_2m_min[i], mm: D.precipitation_sum[i] || 0 });
+      });
+      return out;
+    }
+    var n = dayDiff(first, last) + 1, old = dayDiff(last, today) > 6;
+    var arch = old ? getJSON('https://archive-api.open-meteo.com/v1/archive?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum' + q).catch(function () { return null; }) : Promise.resolve(null);
+    return arch.then(function (a) {
+      var out = rows(a);
+      if (out.length === n) return { fixed: 1, days: out };
+      return getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum' + q).then(function (f) {
+        var o2 = rows(f); return o2.length >= out.length ? { days: o2 } : { days: out };
+      }, function () { return { days: out }; });
+    }).then(function (r) {
+      if (!r.days.length) return null;
+      return { at: Date.now(), sig: sig, start: first, end: last, past: 1, fixed: r.fixed || 0, loc: w.name, days: r.days };
+    });
+  }
+  function wxPastTip(ds) {
+    var hi = Math.max.apply(null, ds.map(function (x) { return x.hi; })), lo = Math.min.apply(null, ds.map(function (x) { return x.lo; }));
+    var mean = ds.reduce(function (s, x) { return s + x.hi; }, 0) / ds.length;
+    var feel = mean >= 30 ? 'Hot' : mean >= 25 ? 'Warm' : mean >= 18 ? 'Mild' : mean >= 10 ? 'Cool' : 'Cold';
+    var wet = ds.filter(function (x) { return x.mm >= 1; }).length;
+    return feel + ', ' + Math.round(lo) + '–' + Math.round(hi) + '°C. ' + (wet === 0 ? 'No rain.' : wet === ds.length ? 'Rain every day.' : 'Rain on ' + wet + (wet === 1 ? ' day.' : ' days.'));
   }
   function wxTip(ds) {
     var hi = Math.max.apply(null, ds.map(function (x) { return x.hi; })), lo = Math.min.apply(null, ds.map(function (x) { return x.lo; }));
@@ -1433,17 +1500,18 @@ function startApp(DATA) {
     if (state.wx === undefined) loadWeather();
     var W = state.wx, today = tokyoToday();
     if (!W || !W.days) return '';
-    var ds = W.days.filter(function (x) { return x.d >= today; });
+    var ds = W.past ? W.days : W.days.filter(function (x) { return x.d >= today; });
     if (!ds.length) return '';
-    return '<section class="section"><div class="sec-h"><h3>Weather</h3><span class="hint" style="margin:0">' + esc(W.loc) + '</span></div>' +
+    return '<section class="section"><div class="sec-h"><h3>' + (W.past ? 'Weather on the trip' : 'Weather') + '</h3><span class="hint" style="margin:0">' + esc(W.loc) + '</span></div>' +
       '<div class="wx" role="list">' + ds.map(function (x) {
-        var dt = new Date(x.d + 'T12:00:00Z'), isT = x.d === today;
+        var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today;
+        if (W.past) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
         return '<div class="wxd' + (isT ? ' today' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
           '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
-          '<span class="rn">' + (x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
+          '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
       }).join('') + '</div>' +
-      '<p class="wx-tip">' + esc(wxTip(ds)) + '</p>' +
-      '<p class="wx-src">' + (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') + '</p></section>';
+      '<p class="wx-tip">' + esc(W.past ? wxPastTip(ds) : wxTip(ds)) + '</p>' +
+      '<p class="wx-src">' + (W.past ? 'The weather each day actually had.' : W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') + '</p></section>';
   }
 
   /* ---------- Good to know: time difference (from this phone), the group's exchange rate, plugs ---------- */
@@ -1743,8 +1811,8 @@ function startApp(DATA) {
         return '<button type="button" data-theme-set="' + o[0] + '" aria-pressed="' + (thm === o[0]) + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
       '<p class="hint">Auto follows your phone\'s setting. Saved on this phone only.</p></section>';
-    h += '<section class="section"><h3>Help</h3><div class="actions"><button type="button" class="btn" data-help>Get help</button>' +
-      '<a class="btn" href="' + esc(window.__jfPolicies || '#') + '" target="_blank" rel="noopener">Privacy, credits and terms</a></div></section>';
+    h += '<section class="section"><div class="rows">' + rowBtn('data-help', 'help', 'Help') +
+      rowBtn('href="' + esc(window.__jfPolicies || '#') + '" target="_blank" rel="noopener"', 'shield', 'Privacy and terms', '', 'a') + '</div></section>';
     return h;
   }
 
@@ -1996,7 +2064,7 @@ function startApp(DATA) {
     e.preventDefault(); sendDraft();
   });
 
-  /* ---------- Group: the trip, open votes (task 14), recent changes and people ---------- */
+  /* ---------- Group: the trip, open votes (task 14) and people (Recent changes dropped 22 Nov 2026) ---------- */
   var votesLoading = false;
   function loadVotes() {
     if (votesLoading || !CAN_RUN || !window.__tripCred) return;
@@ -2055,14 +2123,6 @@ function startApp(DATA) {
   }
   function renderGroup() {
     var h = votesSection() + overviewHtml(DATA.trip), names = travellers();
-    if (CAN_RUN) {
-      if (state.inbox === null) loadInbox();
-      var done = (state.inbox || []).filter(function (m) { return /^done$/i.test(m.status || ''); }).slice(-5).reverse();
-      h += '<section class="section"><h3>Recent changes</h3>' + (state.inbox === null ? '<p class="hint">Loading…</p>' : done.length ? '<div>' + done.map(function (m) {
-        return '<div class="msg"><div class="mh"><span><b>' + esc(m.from) + '</b> · ' + esc(m.done || m.time) + '</span><span class="pill booked">Done</span></div><div class="mt">' + esc(snip(m.text, 140)) + '</div></div>';
-      }).join('') + '</div>' : '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">No changes yet. All quiet on the pond.</p></div>') +
-        '<button type="button" class="btn" data-go="requests" style="justify-content:center">My requests</button></section>';
-    }
     if (names.length) {
       h += '<section class="section"><div class="sec-h"><h3>People</h3>' + (isOrganiser() ? '<span class="orgchip">You\'re the organiser</span>' : '<span class="hint" style="margin:0">' + names.length + (names.length === 1 ? ' traveller' : ' travellers') + '</span>') + '</div>' +
         '<div class="ppl">' + names.map(function (n) {
@@ -2273,10 +2333,10 @@ function startApp(DATA) {
   }
   function helpClick(e) {
     if (e.target.closest('[data-help]')) {
-      sheetOpen('<h3>Get help</h3><p class="hint">What\'s it about?</p>' +
-        '<button type="button" class="btn help-opt" data-hk="plan"><span><b>A question about the plan</b><br><span class="hint">Ask in the chat bar. It goes to the trip.</span></span></button>' +
-        '<button type="button" class="btn help-opt" data-hk="access"><span><b>Someone can\'t get in</b><br><span class="hint">Goes to the trip\'s organiser.</span></span></button>' +
-        '<button type="button" class="btn help-opt" data-hk="bug"><span><b>Something isn\'t working</b><br><span class="hint">Goes to the Just Follow team.</span></span></button>' +
+      sheetOpen('<h3>Help</h3><div class="rows">' +
+        rowBtn('data-hk="plan"', 'chat', 'Ask about the plan', 'Goes to the group') +
+        rowBtn('data-hk="access"', 'lock', 'Someone can\'t get in', 'Goes to the organiser') +
+        rowBtn('data-hk="bug"', 'alert', 'Something\'s broken', 'Goes to Just Follow') + '</div>' +
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
       return true;
     }
@@ -2286,11 +2346,11 @@ function startApp(DATA) {
       if (kind === 'plan') { sheetClose(); if (state.tab === 'me' || state.tab === 'manage') goTab('plan'); var ta = document.getElementById('chat-text'); if (ta) ta.focus(); return true; }
       state.helpKind = kind;
       var d = helpDetails();
-      sheetOpen('<form class="help-in" id="help-f" style="display:flex;flex-direction:column;gap:10px"><h3>' + (kind === 'access' ? 'Someone can\'t get in' : 'Something isn\'t working') + '</h3>' +
-        '<label for="help-t" class="sr">What happened?</label><textarea id="help-t" maxlength="1500" required placeholder="' + (kind === 'access' ? 'Who can\'t get in, and what do they see?' : 'What happened, and what did you expect?') + '"></textarea>' +
+      sheetOpen('<form class="help-in" id="help-f" style="display:flex;flex-direction:column;gap:10px"><h3>' + (kind === 'access' ? 'Someone can\'t get in' : 'Something\'s broken') + '</h3>' +
+        '<label for="help-t" class="sr">What happened?</label><textarea id="help-t" maxlength="1500" required placeholder="' + (kind === 'access' ? 'Who can\'t get in, and what do they see?' : 'What happened?') + '"></textarea>' +
         (ME() ? '' : '<input class="em" id="help-e" type="email" autocomplete="email" placeholder="Your email, so we can reply" style="font:inherit;font-size:16px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink)">') +
-        '<div class="help-det">We\'ll send along: trip ' + esc(META.name) + ', signed in with ' + esc(d.signedIn) + ', this phone (' + esc(d.phone.slice(0, 60)) + ')' + (d.lastRef ? ', last error ' + esc(d.lastRef) : '') + '.</div>' +
         '<button type="submit" class="btn duck" style="justify-content:center">Send</button><p class="hint" id="help-msg" role="status" aria-live="polite"></p>' +
+        '<details class="help-det"><summary>What we send with it</summary><p>Trip ' + esc(META.name) + ', signed in with ' + esc(d.signedIn) + ', this phone (' + esc(d.phone.slice(0, 60)) + ')' + (d.lastRef ? ', last error ' + esc(d.lastRef) : '') + '.</p></details>' +
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
       document.getElementById('help-f').addEventListener('submit', function (ev) {
         ev.preventDefault();
@@ -2590,7 +2650,7 @@ function startApp(DATA) {
     '<p class="alt"><button type="button" class="linkbtn" id="to-signin">Sign in with your email instead</button></p></form>' +
     '<div id="yourtrips" hidden></div>' +
     '<div id="gate-help" hidden></div>' +
-    '<p class="alt gate" id="gate-foot"><button type="button" class="linkbtn" id="gh-open">Get help</button> · <a href="?demo=1">See a demo trip</a> · <a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy and terms</a></p>';
+    '<p class="alt gate" id="gate-foot"><button type="button" class="linkbtn" id="gh-open">Trouble signing in?</button> · <a href="?demo=1">See a demo trip</a> · <a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy and terms</a></p>';
   var form = document.getElementById('gate'), input = document.getElementById('pin'), msg = document.getElementById('gate-msg'), btn = document.getElementById('unlock');
   var splash = document.getElementById('splash'), sub = document.getElementById('sub');
   var signin = document.getElementById('signin'), yourtrips = document.getElementById('yourtrips'), foot = document.getElementById('gate-foot');
@@ -2846,15 +2906,13 @@ function startApp(DATA) {
   /* ---- Get help from the sign-in screens (task 17): no trip needed ---- */
   document.getElementById('gh-open').addEventListener('click', function () {
     var box = document.getElementById('gate-help');
-    box.innerHTML = '<form class="section gate help-in" id="gh"><h3>Get help</h3>' +
-      '<div class="seg" role="group" aria-label="What is it about?"><button type="button" data-ghk="access" aria-pressed="true">I can\'t get in</button><button type="button" data-ghk="bug" aria-pressed="false">Something isn\'t working</button></div>' +
-      '<textarea name="t" maxlength="1500" placeholder="What happened? Which trip?" required></textarea>' +
+    box.innerHTML = '<form class="section gate help-in" id="gh"><h3>Trouble signing in?</h3>' +
+      '<label for="gh-t" class="sr">What happened?</label><textarea id="gh-t" name="t" maxlength="1500" placeholder="Which trip, and what do you see?" required></textarea>' +
       '<input class="em" name="e" type="email" placeholder="Your email, so we can reply" style="font:inherit;font-size:16px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink)">' +
-      '<div class="help-det">We\'ll attach: this phone (' + esc(navigator.userAgent.slice(0, 60)) + ')' + (window.__lastRef ? ', last error ' + esc(window.__lastRef) : '') + (want ? ', trip ' + esc(want) : '') + '.</div>' +
-      '<button type="submit" class="btn duck">Send</button><p class="hint" id="gh-msg" role="status" aria-live="polite"></p></form>';
+      '<button type="submit" class="btn duck">Send</button><p class="hint" id="gh-msg" role="status" aria-live="polite"></p>' +
+      '<details class="help-det"><summary>What we send with it</summary><p>This phone (' + esc(navigator.userAgent.slice(0, 60)) + ')' + (window.__lastRef ? ', last error ' + esc(window.__lastRef) : '') + (want ? ', trip ' + esc(want) : '') + '.</p></details></form>';
     box.hidden = false;
     var kind = 'access';
-    box.querySelectorAll('[data-ghk]').forEach(function (b) { b.addEventListener('click', function () { kind = b.getAttribute('data-ghk'); box.querySelectorAll('[data-ghk]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); }); });
     document.getElementById('gh').addEventListener('submit', function (e) {
       e.preventDefault();
       var f = e.target.elements, m = document.getElementById('gh-msg');
