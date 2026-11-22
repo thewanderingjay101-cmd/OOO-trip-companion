@@ -23,8 +23,8 @@
  *
  * Apply now: charges 1 credit from the tapper and starts the trip inbox run straight away if script properties
  * RUN_FIRE_URL and RUN_FIRE_TOKEN are set (a scheduled task's API trigger in Claude Code: the run takes a few
- * minutes, not seconds). Without them the run is only recorded as Queued and the waiting rows go in the next
- * scheduled run. Nothing waiting: no charge. If the run can't be started, the credit is refunded.
+ * minutes, not seconds). Without them the run is only recorded as Queued. Nothing waiting: no charge. If the run
+ * can't be started, the credit is refunded. JY, 22 Nov 2026: no more scheduled updates; every update is an Apply.
  */
 // The three tabs (Credit log, Prices, Runs) are listed in MEMBERS_TABS in Members.js.
 var WELCOME_CREDITS = 5;
@@ -199,7 +199,7 @@ function giftCredits(key, cred, to, n) {
   try {
     sendEmail_({ to: to, kind: 'gift', trip: trip.key, subject: fromName + ' gave you ' + n + ' Just Follow credit' + (n === 1 ? '' : 's'),
       text: fromName + ' gave you ' + n + ' credit' + (n === 1 ? '' : 's') + ' on the ' + trip.name + ' trip.\n\n' +
-        'Credits apply the group\'s requests to the plan and expenses straight away. They are in your wallet under Me.',
+        'Use them to apply the group\'s requests. They\'re in your wallet under Me. Quack!',
       button: { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) + '#me' } });
     w.told = true;
   } catch (err) { w.told = false; }

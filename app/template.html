@@ -1734,8 +1734,8 @@ function startApp(DATA) {
     var tx = W.tx || [], all = !!state.walletAll;
     return '<section class="section"><h3>Credits</h3>' +
       '<div class="wal-bal"><b>' + W.balance + '</b><span>' + (W.balance === 1 ? 'credit' : 'credits') + '</span></div>' +
-      (W.lapse ? '<p class="hint">' + credN(W.lapse.n) + ' lapse on ' + esc(fmtDay(W.lapse.on)) + '. Those are used first.</p>' : '') +
-      '<p class="hint">1 credit applies everything waiting in the trip inbox straight away. Without one, requests go in the next scheduled update.</p>' +
+      '<p class="hint">1 credit = 1 update. Everything waiting goes in at once.</p>' +
+      (W.lapse ? '<p class="hint">' + W.lapse.n + ' lapse on ' + esc(fmtDay(W.lapse.on)) + ' (spent first).</p>' : '') +
       '<div class="actions"><button type="button" class="btn duck" data-wal-buy>Buy credits</button><button type="button" class="btn" data-wal-gift' + (W.balance ? '' : ' disabled') + '>Gift credits</button></div>' +
       (tx.length ? '<h3 style="font-size:15px;margin-top:4px">Transactions</h3><div class="wal-tx">' + tx.slice(0, all ? 60 : 4).map(txHtml).join('') + '</div>' +
         (tx.length > 4 ? '<button type="button" class="linkbtn" data-wal-all style="align-self:flex-start">' + (all ? 'Show fewer' : 'See all') + '</button>' : '') : '') +
@@ -1745,12 +1745,12 @@ function startApp(DATA) {
     var W = state.wallet || {}, ps = W.prices || [];
     var trip = ps.filter(function (p) { return p.kind === 'trip'; }), wal = ps.filter(function (p) { return p.kind !== 'trip'; });
     function row(p) {
-      var sub = p.kind === 'trip' ? 'For ' + META.name + '. Lapse 30 days after the trip.' : 'Use on any trip. Keep for 3 years.';
+      var sub = p.kind === 'trip' ? META.name + ' only. Lapse 30 days after it.' : 'Any trip. Good for 3 years.';
       return '<button type="button" class="btn pack" data-wal-pack="' + esc(p.id) + '"><span class="pkn">' + esc(p.name) + ' · ' + credN(p.credits) + '<small>' + esc(sub) + '</small></span>' +
         '<span class="pkp">' + esc(money(p)) + '</span></button>';
     }
     sheetOpen('<h3>Buy credits</h3>' + (why ? '<p class="hint">' + esc(why) + '</p>' : '') +
-      (W.sim ? '<div class="simnote">Beta: this is a test purchase. No money is taken.</div>' : '') +
+      (W.sim ? '<div class="simnote">Beta: pretend money. Nothing is charged.</div>' : '') +
       (trip.length ? '<p class="hint"><b>This trip</b></p>' + trip.map(row).join('') : '') +
       (wal.length ? '<p class="hint"><b>Wallet packs</b></p>' + wal.map(row).join('') : '') +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
@@ -1758,9 +1758,9 @@ function startApp(DATA) {
   function giftSheet(msg) {
     var W = state.wallet || {}, n = Math.min(state.giftN || 1, W.balance || 1);
     state.giftN = n;
-    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Give some of your credits to someone on this trip. Credits can be gifted, not shared. You have ' + credN(W.balance || 0) + '.</p>' +
+    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">For someone on this trip. You have ' + credN(W.balance || 0) + '.</p>' +
       (msg ? '<p class="hint" role="alert" style="color:var(--persimmon)">' + esc(msg) + '</p>' : '') +
-      '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email (they must be on this trip)" value="' + esc(state.giftTo || '') + '" required>' +
+      '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email" value="' + esc(state.giftTo || '') + '" required>' +
       '<div class="stepper"><button type="button" class="btn" data-gift-n="-1" aria-label="One fewer">−</button><b id="gift-n">' + n + '</b><button type="button" class="btn" data-gift-n="1" aria-label="One more">+</button><span class="hint" style="margin:0">' + (n === 1 ? 'credit' : 'credits') + '</span></div>' +
       '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : 'Gift ' + credN(n)) + '</button>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
@@ -1768,7 +1768,7 @@ function startApp(DATA) {
   function walErr(err, fallback) {
     var m = String(err && err.message || err);
     if (/nocredits/.test(m)) return 'You don\'t have enough credits for that.';
-    if (/badgift/.test(m)) return 'That email isn\'t on this trip. Check it, or ask your organiser to invite them first.';
+    if (/badgift/.test(m)) return 'That email isn\'t on this trip.';
     if (/paysim/.test(m)) return 'Buying credits isn\'t open yet.';
     if (/signin/.test(m)) return 'Sign in with your email to use credits.';
     return fallback + refT(err);
@@ -1781,17 +1781,17 @@ function startApp(DATA) {
       function (json) {
         var r = JSON.parse(json), a = r.applied || {};
         state.applying = false; state.wallet = r;
-        if (a.already) state.toast = 'That update is already running. No extra credit used.';
-        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = 'Applying now. Usually done in 2 to 5 minutes. 1 credit used, ' + r.balance + ' left.'; }
-        else if (a.status === 'Failed') state.toast = 'Couldn\'t start the update, so no credit was used. Your requests go in the next update.';
-        else state.toast = '1 credit used (' + r.balance + ' left). The instant run isn\'t switched on yet, so your requests wait for the next update.';
+        if (a.already) state.toast = 'Already on it. No extra credit used.';
+        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; }
+        else if (a.status === 'Failed') state.toast = 'Hit a snag, so no credit used. Try again in a bit.';
+        else state.toast = '1 credit used. Beta: updates aren\'t hooked up yet.';
         render();
       },
       function (err) {
         state.applying = false;
         var m = String(err && err.message || err);
-        if (/nocredits/.test(m)) { render(); buySheet('You\'re out of credits. Buy some to apply now, or wait for the next scheduled update.'); return; }
-        state.toast = /nothing/.test(m) ? 'Nothing is waiting, so no credit was used.' : walErr(err, 'Couldn\'t apply now. Check your connection and try again.');
+        if (/nocredits/.test(m)) { render(); buySheet('Out of credits. Top up to apply.'); return; }
+        state.toast = /nothing/.test(m) ? 'Nothing waiting. Credit saved.' : walErr(err, 'Couldn\'t apply now. Check your connection and try again.');
         render();
       });
   }
@@ -1800,7 +1800,7 @@ function startApp(DATA) {
     var show = !!(DATA.credits && state.offerApply && Date.now() - state.offerApply < 30000 && !state.sending && !(state.draft || '').trim());
     el.hidden = !show;
     if (!show) { el.innerHTML = ''; return; }
-    el.innerHTML = '<button type="button" class="chip go" data-apply-now>Apply now · 1 credit</button><button type="button" class="chip" data-apply-later>Add to next update</button>';
+    el.innerHTML = '<button type="button" class="chip go" data-apply-now>Apply now · 1 credit</button><button type="button" class="chip" data-apply-later>Later</button>';
     clearTimeout(drawApply.tm);
     drawApply.tm = setTimeout(function () { state.offerApply = 0; drawChat(); }, Math.max(0, 30000 - (Date.now() - state.offerApply)));
   }
@@ -1817,19 +1817,18 @@ function startApp(DATA) {
     var W = state.wallet, wait = waitingAll(), cap = (W && W.batch) || 15;
     if (W === undefined) loadWallet();
     var bal = W ? W.balance : null, n = wait.length;
-    var h = '<section class="section nextup"><div class="nu-h"><b>Next update · ' + n + ' of ' + cap + '</b>' +
+    var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b>' +
       (bal !== null ? '<span class="hint" style="margin:0">' + credN(bal) + '</span>' : '') + '</div>' +
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
-    if (runningNow()) h += '<p class="hint">Applying now. Usually done in 2 to 5 minutes. Pull down to refresh.</p>';
-    else if (n) h += '<p class="hint">' + (n === 1 ? '1 request is' : n + ' requests are') + ' waiting from the group. Apply them all now for 1 credit, or they go in the scheduled update ' + nextRun() + '.</p>' +
-      '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply all now · 1 credit') + '</button>';
-    else h += '<p class="hint">Nothing waiting. New requests show here until they are applied.</p>';
+    if (runningNow()) h += '<p class="hint">Updating now. Pull down in a few minutes.</p>';
+    else if (n) h += '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply all · 1 credit') + '</button>';
+    else h += '<p class="hint">All caught up. Nothing waiting.</p>';
     return h + '</section>';
   }
   function walletClick(e) {
     var el;
     if (e.target.closest('[data-apply-now]')) { applyNow(); return true; }
-    if (e.target.closest('[data-apply-later]')) { state.offerApply = 0; state.toast = 'Added to the next update (' + nextRun().replace(/^by /, '') + ').'; drawChat(); return true; }
+    if (e.target.closest('[data-apply-later]')) { state.offerApply = 0; state.toast = 'Saved. It waits in My requests until someone taps Apply.'; drawChat(); return true; }
     if (e.target.closest('[data-wal-all]')) { state.walletAll = !state.walletAll; render(); return true; }
     if (e.target.closest('[data-wal-buy]')) { buySheet(); return true; }
     if (e.target.closest('[data-wal-gift]')) { state.giftTo = ''; state.giftN = 1; giftSheet(); return true; }
@@ -1845,7 +1844,7 @@ function startApp(DATA) {
         function (json) {
           state.walBusy = false; state.wallet = JSON.parse(json); render();
           var b = state.wallet.bought || {};
-          sheetOpen('<h3>' + credN(b.credits || 0) + ' added</h3><p class="hint">You now have ' + credN(state.wallet.balance) + '.' + (state.wallet.sim ? ' Test purchase: no money was taken.' : '') + ' Keep them, or gift some to someone on the trip.</p>' +
+          sheetOpen('<h3>' + credN(b.credits || 0) + ' added</h3><p class="hint">You now have ' + credN(state.wallet.balance) + '.' + (state.wallet.sim ? ' (Pretend money.)' : '') + '</p>' +
             '<button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">Keep them</button>' +
             '<button type="button" class="btn" data-wal-gift style="justify-content:center;min-height:44px">Gift some</button>');
         },
@@ -1865,7 +1864,7 @@ function startApp(DATA) {
       function (json) {
         state.walBusy = false; state.wallet = JSON.parse(json); render();
         var g = state.wallet.gave || {};
-        sheetOpen('<h3>Gift sent</h3><p class="hint">' + esc(g.to || to) + ' got ' + credN(g.n || n) + (state.wallet.told ? ' and an email to say so' : '') + '. You have ' + credN(state.wallet.balance) + ' left.</p>' +
+        sheetOpen('<h3>Gift sent</h3><p class="hint">' + esc(g.to || to) + ' got ' + credN(g.n || n) + '. Quack of you.</p>' +
           '<button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">Done</button>');
       },
       function (err) { state.walBusy = false; giftSheet(walErr(err, 'Couldn\'t send the gift. Try again.')); });
@@ -2039,7 +2038,7 @@ function startApp(DATA) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
-    if (st[1] === 'wait') res = runningNow() ? 'Being applied now.' : 'Will be applied ' + nextRun() + '.';
+    if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Will be applied ' + nextRun() + '.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
@@ -2069,7 +2068,7 @@ function startApp(DATA) {
     }).join('') + '</div>';
     h += '<section class="section">' + (list.length ? '<div>' + list.map(reqHtml).join('') + '</div>' :
       '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' + (mine.length ? 'Nothing here.' : 'Nothing sent yet. Type below to suggest a change or log an expense.') + '</p></div>') + '</section>';
-    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">Requests are applied at 9am, 1pm and 5pm' + (DATA.credits ? ', or straight away with Apply now' : '') + '. Everyone\'s finished changes are on <a href="#group" data-go="group">Group</a>.</p>';
+    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests are applied at 9am, 1pm and 5pm.') + ' Finished ones are on <a href="#group" data-go="group">Group</a>.</p>';
     return h;
   }
   var inboxLoading = false;
@@ -2114,7 +2113,7 @@ function startApp(DATA) {
       function (json) {
         state.sending = false; state.draft = ''; state.replyTo = 0; state.inbox = JSON.parse(json);
         state.toast = 'Got it. Logged. Quack. It’ll be applied at the next run (9am, 1pm or 5pm).';
-        if (DATA.credits) { state.toast = 'Got it. Logged. Quack.'; state.offerApply = Date.now(); }
+        if (DATA.credits) { state.toast = 'Got it. Quack.'; state.offerApply = Date.now(); }
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render();
       },
