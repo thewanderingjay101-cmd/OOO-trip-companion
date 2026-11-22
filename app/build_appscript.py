@@ -107,7 +107,7 @@ BETA_SHIM = '''<script>
   };
 })();
 </script>
-<style>#jf-beta{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:9999;background:#B23E1C;color:#fff;font:700 11px/1 Inter,system-ui,sans-serif;letter-spacing:.08em;padding:5px 10px;border-radius:999px;pointer-events:none;opacity:.9}</style>
+<style>#jf-beta{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:9999;background:#B23E1C;color:#fff;font:700 11px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;padding:5px 10px;border-radius:999px;pointer-events:none;opacity:.9}</style>
 '''
 if BETA_URL:
     beta = pages(BETA_URL)
@@ -118,7 +118,7 @@ if BETA_URL:
     beta = beta.replace('href="just-follow-512.png"', 'href="../just-follow-512.png"')
     beta = beta.replace('<title>Just Follow</title>', '<title>Just Follow Beta</title>', 1)
     beta = beta.replace('<link rel="preconnect" href="https://script.google.com">', BETA_SHIM + '<link rel="preconnect" href="https://script.google.com">', 1)
-    beta = beta.replace('\n</html>\n', '\n<div id="jf-beta">BETA · TEST DATA</div>\n</html>\n')
+    beta = beta.replace('\n</html>\n', '\n<div id="jf-beta">Beta version</div>\n</html>\n')
     write('beta/manifest.webmanifest', manifest('JF Beta', '../'))
 else:
     beta = '''<!doctype html>
