@@ -490,6 +490,34 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .chat-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); min-height: 32px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+/* credits, the wallet and Apply now (tasks 19 to 21) */
+.chat-apply[hidden] { display: none; }
+.chat-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.chip.go { background: var(--duck); color: var(--on-duck); border-color: transparent; }
+.wal-bal { display: flex; align-items: baseline; gap: 8px; }
+.wal-bal b { font-family: var(--font-display); font-size: 44px; line-height: 1; color: var(--ink); }
+.wal-bal span { font-size: 15px; color: var(--ink-2); font-weight: 600; }
+.wal-tx { display: flex; flex-direction: column; }
+.wal-tx .tx { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.wal-tx .tx:first-child { border-top: 0; }
+.wal-tx .tx small { display: block; font-size: 12px; color: var(--ink-3); }
+.wal-tx .n { font-weight: 700; white-space: nowrap; }
+.wal-tx .n.in { color: var(--good); }
+.wal-tx .n.out { color: var(--persimmon); }
+.pack { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer; min-height: 56px; padding: 8px 14px; }
+.pack .pkn { font-weight: 700; color: var(--ink); }
+.pack .pkn small { display: block; font-weight: 500; font-size: 12px; color: var(--ink-3); }
+.pack .pkp { white-space: nowrap; }
+.simnote { background: var(--amber-soft); color: var(--amber); border-radius: 10px; padding: 7px 10px; font-size: 13px; font-weight: 600; }
+.nextup { display: flex; flex-direction: column; gap: 8px; }
+.nextup .nu-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.nextup .nu-h b { font-size: 16px; }
+.nubar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.nubar i { display: block; height: 100%; background: var(--duck); border-radius: 999px; }
+.wal-f { display: flex; flex-direction: column; gap: 10px; }
+.wal-f input { font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); }
+.stepper { display: inline-flex; align-items: center; gap: 12px; }
+.stepper b { min-width: 2ch; text-align: center; font-size: 20px; }
 .vote { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .vote-k { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
 .vote-k .when { color: var(--amber); }
@@ -624,6 +652,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
     <div class="chat-re" id="chat-re" hidden></div>
     <p class="chat-toast" id="chat-toast" role="status" aria-live="polite" hidden></p>
     <div class="chat-ask" id="chat-ask" hidden></div>
+    <div class="chat-apply" id="chat-apply" hidden></div>
     <div class="chat-row">
       <button type="button" class="chat-hist" id="chat-hist" aria-label="Messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="badge" id="chat-badge" hidden></span></button>
       <label for="chat-text" class="sr">Message to the trip</label>
@@ -1706,8 +1735,177 @@ function startApp(DATA) {
   }
 
   /* ---------- Me: who you are on this phone, your trips, Home Screen and Night mode ---------- */
+  /* ---------- credits: the wallet, Buy, Gift and Apply now (tasks 19 to 21; a beta simulation, no money taken) ---------- */
+  var walletLoading = false;
+  function loadWallet() {
+    if (walletLoading || !DATA.credits || !CAN_RUN || !window.__tripCred) return;
+    walletLoading = true;
+    callServer('getWallet', [window.__tripKey || META.key, window.__tripCred],
+      function (json) { walletLoading = false; state.wallet = JSON.parse(json); render(); },
+      function () { walletLoading = false; state.wallet = state.wallet || false; render(); });
+  }
+  function credN(n) { return n + ' credit' + (n === 1 ? '' : 's'); }
+  function fmtDay(iso) {
+    var d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z');
+    return isNaN(d) ? String(iso) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  }
+  function money(p) { return (p.currency === 'SGD' ? 'S$' : p.currency + ' ') + Number(p.price).toFixed(2); }
+  var TX_LABEL = { Welcome: 'Welcome credits', 'Trip Pass': 'Trip Pass', Purchase: 'Credits bought', Run: 'Apply now', Refund: 'Refund', Lapse: 'Lapsed', Manual: 'Added by Just Follow' };
+  function txHtml(t) {
+    var label = t.source === 'Gift' ? 'Gift ' + t.note.charAt(0).toLowerCase() + t.note.slice(1) :
+      t.source === 'Run' ? t.note : t.source === 'Refund' ? 'Refund: ' + (t.note || '').toLowerCase() : TX_LABEL[t.source] || t.source;
+    var sub = [fmtDay(t.time)];
+    if (/no money taken/.test(t.note)) sub.push('test purchase');
+    return '<div class="tx"><span>' + esc(label) + '<small>' + esc(sub.join(' · ')) + '</small></span>' +
+      '<span class="n ' + (t.change > 0 ? 'in' : 'out') + '">' + (t.change > 0 ? '+' : '−') + Math.abs(t.change) + '</span></div>';
+  }
+  function renderWallet() {
+    var W = state.wallet;
+    if (W === undefined) { loadWallet(); return '<section class="section"><h3>Credits</h3><p class="hint">Loading your credits…</p></section>'; }
+    if (!W) return '<section class="section"><h3>Credits</h3><p class="hint">Couldn\'t load your credits. Pull down to try again.</p></section>';
+    var tx = W.tx || [], all = !!state.walletAll;
+    return '<section class="section"><h3>Credits</h3>' +
+      '<div class="wal-bal"><b>' + W.balance + '</b><span>' + (W.balance === 1 ? 'credit' : 'credits') + '</span></div>' +
+      (W.lapse ? '<p class="hint">' + credN(W.lapse.n) + ' lapse on ' + esc(fmtDay(W.lapse.on)) + '. Those are used first.</p>' : '') +
+      '<p class="hint">1 credit applies everything waiting in the trip inbox straight away. Without one, requests go in the next scheduled update.</p>' +
+      '<div class="actions"><button type="button" class="btn duck" data-wal-buy>Buy credits</button><button type="button" class="btn" data-wal-gift' + (W.balance ? '' : ' disabled') + '>Gift credits</button></div>' +
+      (tx.length ? '<h3 style="font-size:15px;margin-top:4px">Transactions</h3><div class="wal-tx">' + tx.slice(0, all ? 60 : 4).map(txHtml).join('') + '</div>' +
+        (tx.length > 4 ? '<button type="button" class="linkbtn" data-wal-all style="align-self:flex-start">' + (all ? 'Show fewer' : 'See all') + '</button>' : '') : '') +
+      '</section>';
+  }
+  function buySheet(why) {
+    var W = state.wallet || {}, ps = W.prices || [];
+    var trip = ps.filter(function (p) { return p.kind === 'trip'; }), wal = ps.filter(function (p) { return p.kind !== 'trip'; });
+    function row(p) {
+      var sub = p.kind === 'trip' ? 'For ' + META.name + '. Lapse 30 days after the trip.' : 'Use on any trip. Keep for 3 years.';
+      return '<button type="button" class="btn pack" data-wal-pack="' + esc(p.id) + '"><span class="pkn">' + esc(p.name) + ' · ' + credN(p.credits) + '<small>' + esc(sub) + '</small></span>' +
+        '<span class="pkp">' + esc(money(p)) + '</span></button>';
+    }
+    sheetOpen('<h3>Buy credits</h3>' + (why ? '<p class="hint">' + esc(why) + '</p>' : '') +
+      (W.sim ? '<div class="simnote">Beta: this is a test purchase. No money is taken.</div>' : '') +
+      (trip.length ? '<p class="hint"><b>This trip</b></p>' + trip.map(row).join('') : '') +
+      (wal.length ? '<p class="hint"><b>Wallet packs</b></p>' + wal.map(row).join('') : '') +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+  }
+  function giftSheet(msg) {
+    var W = state.wallet || {}, n = Math.min(state.giftN || 1, W.balance || 1);
+    state.giftN = n;
+    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Give some of your credits to someone on this trip. Credits can be gifted, not shared. You have ' + credN(W.balance || 0) + '.</p>' +
+      (msg ? '<p class="hint" role="alert" style="color:var(--persimmon)">' + esc(msg) + '</p>' : '') +
+      '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email (they must be on this trip)" value="' + esc(state.giftTo || '') + '" required>' +
+      '<div class="stepper"><button type="button" class="btn" data-gift-n="-1" aria-label="One fewer">−</button><b id="gift-n">' + n + '</b><button type="button" class="btn" data-gift-n="1" aria-label="One more">+</button><span class="hint" style="margin:0">' + (n === 1 ? 'credit' : 'credits') + '</span></div>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : 'Gift ' + credN(n)) + '</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+  }
+  function walErr(err, fallback) {
+    var m = String(err && err.message || err);
+    if (/nocredits/.test(m)) return 'You don\'t have enough credits for that.';
+    if (/badgift/.test(m)) return 'That email isn\'t on this trip. Check it, or ask your organiser to invite them first.';
+    if (/paysim/.test(m)) return 'Buying credits isn\'t open yet.';
+    if (/signin/.test(m)) return 'Sign in with your email to use credits.';
+    return fallback + refT(err);
+  }
+  // Apply now (task 20): 1 credit from the person who taps it applies everything waiting on the trip
+  function applyNow() {
+    if (state.applying) return;
+    state.applying = true; state.offerApply = 0; drawChat(); render();
+    callServer('applyNow', [window.__tripKey || META.key, window.__tripCred],
+      function (json) {
+        var r = JSON.parse(json), a = r.applied || {};
+        state.applying = false; state.wallet = r;
+        if (a.already) state.toast = 'That update is already running. No extra credit used.';
+        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = 'Applying now. Usually done in 2 to 5 minutes. 1 credit used, ' + r.balance + ' left.'; }
+        else if (a.status === 'Failed') state.toast = 'Couldn\'t start the update, so no credit was used. Your requests go in the next update.';
+        else state.toast = '1 credit used (' + r.balance + ' left). The instant run isn\'t switched on yet, so your requests wait for the next update.';
+        render();
+      },
+      function (err) {
+        state.applying = false;
+        var m = String(err && err.message || err);
+        if (/nocredits/.test(m)) { render(); buySheet('You\'re out of credits. Buy some to apply now, or wait for the next scheduled update.'); return; }
+        state.toast = /nothing/.test(m) ? 'Nothing is waiting, so no credit was used.' : walErr(err, 'Couldn\'t apply now. Check your connection and try again.');
+        render();
+      });
+  }
+  function drawApply() {
+    var el = document.getElementById('chat-apply');
+    var show = !!(DATA.credits && state.offerApply && Date.now() - state.offerApply < 30000 && !state.sending && !(state.draft || '').trim());
+    el.hidden = !show;
+    if (!show) { el.innerHTML = ''; return; }
+    el.innerHTML = '<button type="button" class="chip go" data-apply-now>Apply now · 1 credit</button><button type="button" class="chip" data-apply-later>Add to next update</button>';
+    clearTimeout(drawApply.tm);
+    drawApply.tm = setTimeout(function () { state.offerApply = 0; drawChat(); }, Math.max(0, 30000 - (Date.now() - state.offerApply)));
+  }
+  function waitingAll() {
+    return (state.inbox || []).filter(function (m) { return reqState(m)[1] === 'wait'; });
+  }
+  // a run someone on the trip started in the last 10 minutes (this phone's tap, or the wallet's latest run)
+  function runningNow() {
+    var r = state.wallet && state.wallet.run, t = state.runAt || 0;
+    if (r && r.status === 'Started') t = Math.max(t, new Date(r.time).getTime() || 0);
+    return !!(t && Date.now() - t < 10 * 60e3);
+  }
+  function renderNextUp() {
+    var W = state.wallet, wait = waitingAll(), cap = (W && W.batch) || 15;
+    if (W === undefined) loadWallet();
+    var bal = W ? W.balance : null, n = wait.length;
+    var h = '<section class="section nextup"><div class="nu-h"><b>Next update · ' + n + ' of ' + cap + '</b>' +
+      (bal !== null ? '<span class="hint" style="margin:0">' + credN(bal) + '</span>' : '') + '</div>' +
+      '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
+    if (runningNow()) h += '<p class="hint">Applying now. Usually done in 2 to 5 minutes. Pull down to refresh.</p>';
+    else if (n) h += '<p class="hint">' + (n === 1 ? '1 request is' : n + ' requests are') + ' waiting from the group. Apply them all now for 1 credit, or they go in the scheduled update ' + nextRun() + '.</p>' +
+      '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply all now · 1 credit') + '</button>';
+    else h += '<p class="hint">Nothing waiting. New requests show here until they are applied.</p>';
+    return h + '</section>';
+  }
+  function walletClick(e) {
+    var el;
+    if (e.target.closest('[data-apply-now]')) { applyNow(); return true; }
+    if (e.target.closest('[data-apply-later]')) { state.offerApply = 0; state.toast = 'Added to the next update (' + nextRun().replace(/^by /, '') + ').'; drawChat(); return true; }
+    if (e.target.closest('[data-wal-all]')) { state.walletAll = !state.walletAll; render(); return true; }
+    if (e.target.closest('[data-wal-buy]')) { buySheet(); return true; }
+    if (e.target.closest('[data-wal-gift]')) { state.giftTo = ''; state.giftN = 1; giftSheet(); return true; }
+    if ((el = e.target.closest('[data-gift-n]'))) {
+      var ge = document.getElementById('gift-e'); if (ge) state.giftTo = ge.value;
+      var max = Math.max(1, (state.wallet && state.wallet.balance) || 1);
+      state.giftN = Math.max(1, Math.min(max, (state.giftN || 1) + Number(el.getAttribute('data-gift-n')))); giftSheet(); return true;
+    }
+    if ((el = e.target.closest('[data-wal-pack]'))) {
+      if (state.walBusy) return true;
+      state.walBusy = true; el.disabled = true; el.querySelector(".pkp").textContent = 'Adding…';
+      callServer('buyCredits', [window.__tripKey || META.key, window.__tripCred, el.getAttribute('data-wal-pack')],
+        function (json) {
+          state.walBusy = false; state.wallet = JSON.parse(json); render();
+          var b = state.wallet.bought || {};
+          sheetOpen('<h3>' + credN(b.credits || 0) + ' added</h3><p class="hint">You now have ' + credN(state.wallet.balance) + '.' + (state.wallet.sim ? ' Test purchase: no money was taken.' : '') + ' Keep them, or gift some to someone on the trip.</p>' +
+            '<button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">Keep them</button>' +
+            '<button type="button" class="btn" data-wal-gift style="justify-content:center;min-height:44px">Gift some</button>');
+        },
+        function (err) { state.walBusy = false; sheetClose(); state.toast = walErr(err, 'Couldn\'t add the credits. Try again.'); render(); });
+      return true;
+    }
+    return false;
+  }
+  document.addEventListener('submit', function (e) {
+    if (!e.target || e.target.id !== 'gift-f') return;
+    e.preventDefault();
+    var to = (document.getElementById('gift-e').value || '').trim(), n = state.giftN || 1;
+    state.giftTo = to;
+    if (!to) { giftSheet('Type their email.'); return; }
+    state.walBusy = true; giftSheet();
+    callServer('giftCredits', [window.__tripKey || META.key, window.__tripCred, to, n],
+      function (json) {
+        state.walBusy = false; state.wallet = JSON.parse(json); render();
+        var g = state.wallet.gave || {};
+        sheetOpen('<h3>Gift sent</h3><p class="hint">' + esc(g.to || to) + ' got ' + credN(g.n || n) + (state.wallet.told ? ' and an email to say so' : '') + '. You have ' + credN(state.wallet.balance) + ' left.</p>' +
+          '<button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">Done</button>');
+      },
+      function (err) { state.walBusy = false; giftSheet(walErr(err, 'Couldn\'t send the gift. Try again.')); });
+  });
+
   function renderMe() {
     var h = '', names = travellers();
+    if (DATA.credits && CAN_RUN) h += renderWallet();
     // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is until email sign-in)
     h += '<section class="section"><h3>Who are you?</h3>' + (ME() && ME().name ?
       '<p class="hint">You\'re <b>' + esc(ME().name) + '</b> on this trip. It\'s linked to your email, so every phone you sign in on uses it.' + (isOrganiser() ? '' : ' Your organiser can change it.') + '</p>' : meOk() ?
@@ -1873,7 +2071,7 @@ function startApp(DATA) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
-    if (st[1] === 'wait') res = 'Will be applied ' + nextRun() + '.';
+    if (st[1] === 'wait') res = runningNow() ? 'Being applied now.' : 'Will be applied ' + nextRun() + '.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
@@ -1897,12 +2095,13 @@ function startApp(DATA) {
     var mine = state.inbox.filter(function (m) { return m.from === state.me; }).reverse();
     var open = mine.filter(isOpen), done = mine.filter(function (m) { return !isOpen(m); });
     var f = state.reqFilter || 'all', list = f === 'open' ? open : f === 'done' ? done : mine;
-    var h = '<div class="seg" role="group" aria-label="Show">' + [['all', 'All', mine.length], ['open', 'Open', open.length], ['done', 'Finished', done.length]].map(function (o) {
+    var h = DATA.credits ? renderNextUp() : '';
+    h += '<div class="seg" role="group" aria-label="Show">' + [['all', 'All', mine.length], ['open', 'Open', open.length], ['done', 'Finished', done.length]].map(function (o) {
       return '<button type="button" data-req="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + ' · ' + o[2] + '</button>';
     }).join('') + '</div>';
     h += '<section class="section">' + (list.length ? '<div>' + list.map(reqHtml).join('') + '</div>' :
       '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' + (mine.length ? 'Nothing here.' : 'Nothing sent yet. Type below to suggest a change or log an expense.') + '</p></div>') + '</section>';
-    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">Requests are applied at 9am, 1pm and 5pm. Everyone\'s finished changes are on <a href="#group" data-go="group">Group</a>.</p>';
+    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">Requests are applied at 9am, 1pm and 5pm' + (DATA.credits ? ', or straight away with Apply now' : '') + '. Everyone\'s finished changes are on <a href="#group" data-go="group">Group</a>.</p>';
     return h;
   }
   var inboxLoading = false;
@@ -1947,6 +2146,7 @@ function startApp(DATA) {
       function (json) {
         state.sending = false; state.draft = ''; state.replyTo = 0; state.inbox = JSON.parse(json);
         state.toast = 'Got it. Logged. Quack. It’ll be applied at the next run (9am, 1pm or 5pm).';
+        if (DATA.credits) { state.toast = 'Got it. Logged. Quack.'; state.offerApply = Date.now(); }
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render();
       },
@@ -1972,6 +2172,7 @@ function startApp(DATA) {
     if (ta.value !== (state.draft || '') && document.activeElement !== ta) ta.value = state.draft || '';
     var go = document.getElementById('chat-go'); go.disabled = !!state.sending;
     drawAsk();
+    drawApply();
     var re = state.replyTo && inboxRow(state.replyTo), rb = document.getElementById('chat-re');
     rb.hidden = !re;
     if (re) rb.innerHTML = '<span>Replying to <b>' + esc(re.from) + '</b>: ' + esc(snip(re.reply || re.text, 70)) + '</span><button type="button" class="linkbtn" data-ibx-cancel>cancel</button>';
@@ -2412,7 +2613,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || mgClick(e)) return;
+    if (helpClick(e) || mgClick(e) || walletClick(e)) return;
     var rr = e.target.closest('[data-ibx-re]');
     if (rr) { state.replyTo = Number(rr.getAttribute('data-ibx-re')) || 0; drawChat(); var t = document.getElementById('chat-text'); if (t) t.focus(); return; }
     if (e.target.closest('[data-ibx-cancel]')) { state.replyTo = 0; drawChat(); return; }
@@ -2464,7 +2665,7 @@ function startApp(DATA) {
       syncMe();
       document.getElementById('sub').textContent = '';
       if (!days.some(function (d) { return d.date === state.day; })) state.day = pickDay();
-      if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); }
+      if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); if (DATA.credits) { walletLoading = false; loadWallet(); } }
       var y = window.scrollY; render(); window.scrollTo(0, y);
     }
   };

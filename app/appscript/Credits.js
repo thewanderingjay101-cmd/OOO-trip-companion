@@ -1,0 +1,284 @@
+/**
+ * Credits, the wallet and Apply now (upgrade tasks 19, 20 and 21; built 22 Nov 2026 as a beta simulation).
+ *
+ * Switched on only where CREDITS_ON says so: always on the test backend (APP_ENV = test), and on live only when
+ * script property CREDITS = on. While it is off, nothing here runs, the page shows no wallet and no Apply now,
+ * and no Members tab below is written.
+ *
+ * Storage: the app's own Members sheet.
+ *   Credit log  append-only, the only source of truth. One row per change: Time, Email, Change (+N or -N),
+ *               Source (Welcome, Purchase, Trip Pass, Gift, Run, Refund, Manual), Reference, Trip, Lapses on
+ *               (yyyy-MM-dd, on positive rows), Note, By. A balance is never stored: it is worked out from the rows.
+ *   Prices      the packs on sale (Id, Name, Credits, Price, Currency, Kind, On sale). Seeded with the approved
+ *               prices (21 Nov 2026) the first time it is read empty; JY edits prices there.
+ *   Runs        one row per Apply now: Time, Run, Trip, Email, Rows, Credits, Status, Session, Note.
+ *
+ * Rules (full plan, Credits section): each person has their own credits; the person who taps Apply now pays.
+ * Credits can be gifted but not shared. Lapsing credits are spent first, and gifted ones keep their lapse date.
+ * Trip Pass and trip top-up credits lapse 30 days after that trip ends; bought packs after 3 years; free credits
+ * (Welcome, Gift from the team) after 18 months. Lapsed credits are worked out when the wallet is read (no job).
+ *
+ * Buying: no payments yet. On the test backend (or with script property PAY_SIM = on) Buy adds the credits as a
+ * "Test purchase, no money taken". Stripe comes with task 22.
+ *
+ * Apply now: charges 1 credit from the tapper and starts the trip inbox run straight away if script properties
+ * RUN_FIRE_URL and RUN_FIRE_TOKEN are set (a scheduled task's API trigger in Claude Code: the run takes a few
+ * minutes, not seconds). Without them the run is only recorded as Queued and the waiting rows go in the next
+ * scheduled run. Nothing waiting: no charge. If the run can't be started, the credit is refunded.
+ */
+// The three tabs (Credit log, Prices, Runs) are listed in MEMBERS_TABS in Members.js.
+var WELCOME_CREDITS = 5;
+var FREE_MONTHS = 18, BOUGHT_MONTHS = 36, TRIP_LAPSE_DAYS = 30;
+var RUN_COST = 1, RUN_BATCH = 15;     // 1 credit per run; My requests shows "N of 15"
+var RUN_AGAIN_MS = 10 * 60e3;         // a second Apply now on the same trip within 10 minutes isn't charged again
+var GIFT_MAX = 100;
+// approved 21 Nov 2026 (pricing review); Kind trip = tied to the trip it was bought on, lapses 30 days after it
+var DEFAULT_PRICES = [
+  ['pass', 'Trip Pass', 15, 12, 'SGD', 'trip'],
+  ['topup', 'Trip top-up', 10, 6.9, 'SGD', 'trip'],
+  ['w10', 'Wallet pack', 10, 9.9, 'SGD', 'wallet'],
+  ['w25', 'Wallet pack', 25, 19.9, 'SGD', 'wallet'],
+  ['w60', 'Wallet pack', 60, 39.9, 'SGD', 'wallet']
+];
+
+function creditsOn_() {
+  if (isTest_()) return true;
+  return String(PropertiesService.getScriptProperties().getProperty('CREDITS') || '').trim().toLowerCase() === 'on';
+}
+function paySim_() {
+  return isTest_() || String(PropertiesService.getScriptProperties().getProperty('PAY_SIM') || '').trim().toLowerCase() === 'on';
+}
+
+/** Throws unless credits are on and cred is a signed-in member of the trip. Returns the trip. */
+function creditAccess_(key, cred) {
+  var trip = checkAccess_(key, cred);
+  if (!creditsOn_()) throw new Error('creditsoff');
+  if (!ACCESS || ACCESS.kind !== 'session') throw new Error('signin');
+  return trip;
+}
+
+function isoNow_() { return new Date().toISOString(); }
+function isoDay_(d) { return new Date(d).toISOString().slice(0, 10); }
+function addMonths_(d, n) { var x = new Date(d); x.setUTCMonth(x.getUTCMonth() + n); return x; }
+function addDays_(isoDate, n) { return isoDay_(new Date(isoDate + 'T00:00:00Z').getTime() + n * 864e5); }
+
+/** The Prices tab as packs; seeded with the approved prices the first time it is empty. */
+function prices_() {
+  var rows = membersRows_('Prices').filter(function (r) { return r.Id; });
+  if (!rows.length) {
+    DEFAULT_PRICES.forEach(function (p) {
+      membersAppend_('Prices', { 'Id': p[0], 'Name': p[1], 'Credits': p[2], 'Price': p[3], 'Currency': p[4], 'Kind': p[5], 'On sale': 'yes' });
+    });
+    rows = membersRows_('Prices').filter(function (r) { return r.Id; });
+  }
+  return rows.filter(function (r) { return String(r['On sale'] || 'yes').toLowerCase() !== 'no'; }).map(function (r) {
+    return { id: String(r.Id), name: String(r.Name || ''), credits: Math.floor(Number(r.Credits) || 0), price: Number(r.Price) || 0,
+      currency: String(r.Currency || 'SGD'), kind: String(r.Kind || 'wallet').toLowerCase() === 'trip' ? 'trip' : 'wallet' };
+  }).filter(function (p) { return p.credits > 0; });
+}
+
+/**
+ * Works out one person's credits from the Credit log: positive rows are buckets with a lapse date, negative rows
+ * use up the buckets that were still good at the time, soonest-lapsing first. today: yyyy-MM-dd.
+ * Returns {balance, buckets (still good, with left > 0), lapsed [{n, on}], rows (this person's log rows)}.
+ */
+function creditState_(email, today, allRows) {
+  email = normEmail_(email);
+  var rows = (allRows || membersRows_('Credit log')).filter(function (r) { return normEmail_(r.Email) === email; });
+  var buckets = [];
+  rows.forEach(function (r) {
+    var ch = Math.round(Number(r.Change) || 0), day = String(r.Time || '').slice(0, 10);
+    if (ch > 0) { buckets.push({ left: ch, lapses: String(r['Lapses on'] || '9999-12-31').slice(0, 10), source: String(r.Source || '') }); return; }
+    var need = -ch;
+    buckets.filter(function (b) { return b.left > 0 && b.lapses >= day; })
+      .sort(function (a, b) { return a.lapses < b.lapses ? -1 : a.lapses > b.lapses ? 1 : 0; })
+      .forEach(function (b) { var take = Math.min(b.left, need); b.left -= take; need -= take; });
+  });
+  var good = buckets.filter(function (b) { return b.left > 0 && b.lapses >= today; });
+  var lapsed = buckets.filter(function (b) { return b.left > 0 && b.lapses < today; }).map(function (b) { return { n: b.left, on: b.lapses }; });
+  good.sort(function (a, b) { return a.lapses < b.lapses ? -1 : a.lapses > b.lapses ? 1 : 0; });
+  return { balance: good.reduce(function (a, b) { return a + b.left; }, 0), buckets: good, lapsed: lapsed, rows: rows };
+}
+
+/** Which buckets n credits would come out of now (soonest-lapsing first): [{n, lapses}]. Throws 'nocredits'. */
+function creditTake_(st, n) {
+  if (st.balance < n) throw new Error('nocredits');
+  var out = [], need = n;
+  st.buckets.forEach(function (b) {
+    if (!need) return;
+    var take = Math.min(b.left, need);
+    if (take) { out.push({ n: take, lapses: b.lapses }); need -= take; }
+  });
+  return out;
+}
+
+function creditRow_(o) {
+  membersAppend_('Credit log', { 'Time': o.time || isoNow_(), 'Email': normEmail_(o.email), 'Change': o.change, 'Source': o.source,
+    'Reference': o.ref || '', 'Trip': o.trip || '', 'Lapses on': o.lapses || '', 'Note': o.note || '', 'By': o.by || '' });
+}
+
+function newRef_(prefix) { return prefix + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase(); }
+
+/** 5 welcome credits, once per person, the first time their wallet is read. */
+function ensureWelcome_(email, st) {
+  if (st.rows.some(function (r) { return String(r.Source) === 'Welcome'; })) return false;
+  creditRow_({ email: email, change: WELCOME_CREDITS, source: 'Welcome', ref: newRef_('WEL'), lapses: isoDay_(addMonths_(new Date(), FREE_MONTHS)),
+    note: 'Welcome credits' });
+  return true;
+}
+
+/** The wallet as the page shows it. */
+function walletFor_(trip, email) {
+  var today = isoDay_(new Date());
+  var st = creditState_(email, today);
+  if (ensureWelcome_(email, st)) st = creditState_(email, today);
+  var tx = st.rows.map(function (r) {
+    return { time: String(r.Time || ''), change: Math.round(Number(r.Change) || 0), source: String(r.Source || ''),
+      note: String(r.Note || ''), trip: String(r.Trip || '') };
+  });
+  st.lapsed.forEach(function (l) { tx.push({ time: l.on + 'T23:59:59Z', change: -l.n, source: 'Lapse', note: 'Credits lapsed', trip: '' }); });
+  tx.sort(function (a, b) { return a.time < b.time ? 1 : a.time > b.time ? -1 : 0; });
+  var first = st.buckets[0], soon = null;
+  if (first) {
+    var n = st.buckets.filter(function (b) { return b.lapses === first.lapses; }).reduce(function (a, b) { return a + b.left; }, 0);
+    if (first.lapses < '9999') soon = { n: n, on: first.lapses };
+  }
+  return { on: true, balance: st.balance, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(),
+    cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key) };
+}
+
+/** API: the signed-in person's wallet. */
+function getWallet(key, cred) {
+  var trip = creditAccess_(key, cred);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return JSON.stringify(walletFor_(trip, ACCESS.email)); } finally { lock.releaseLock(); }
+}
+
+/** API: buy a pack. Only a test purchase for now (no money taken): refused unless the test backend or PAY_SIM = on. */
+function buyCredits(key, cred, priceId) {
+  var trip = creditAccess_(key, cred);
+  if (!paySim_()) throw new Error('paysim');
+  var p = prices_().filter(function (x) { return x.id === String(priceId || ''); })[0];
+  if (!p) throw new Error('badpack');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var isTrip = p.kind === 'trip';
+    creditRow_({ email: ACCESS.email, change: p.credits, source: p.id === 'pass' ? 'Trip Pass' : 'Purchase', ref: newRef_('TEST'),
+      trip: isTrip ? trip.key : '', by: ACCESS.email,
+      lapses: isTrip ? addDays_(trip.end, TRIP_LAPSE_DAYS) : isoDay_(addMonths_(new Date(), BOUGHT_MONTHS)),
+      note: 'Test purchase, no money taken: ' + p.name + ' (' + p.credits + ' credits, ' + p.currency + ' ' + p.price.toFixed(2) + ')' });
+    var w = walletFor_(trip, ACCESS.email);
+    w.bought = { name: p.name, credits: p.credits };
+    return JSON.stringify(w);
+  } finally { lock.releaseLock(); }
+}
+
+/** API: gift n credits to someone on this trip. Gifted credits keep their lapse dates. The receiver gets an email. */
+function giftCredits(key, cred, to, n) {
+  var trip = creditAccess_(key, cred);
+  to = normEmail_(to);
+  n = Math.floor(Number(n) || 0);
+  if (!to || to === ACCESS.email || n < 1 || n > GIFT_MAX) throw new Error('badgift');
+  var them = memberOf_(trip.key, to);
+  if (!them || them.status === 'Removed') throw new Error('badgift');
+  var fromName = ACCESS.name || ACCESS.email.split('@')[0], w;
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var today = isoDay_(new Date());
+    var parts = creditTake_(creditState_(ACCESS.email, today), n);
+    var ref = newRef_('GIFT'), now = isoNow_();
+    creditRow_({ time: now, email: ACCESS.email, change: -n, source: 'Gift', ref: ref, trip: trip.key, by: ACCESS.email, note: 'To ' + (them.name || to) });
+    parts.forEach(function (pt) {
+      creditRow_({ time: now, email: to, change: pt.n, source: 'Gift', ref: ref, trip: trip.key, by: ACCESS.email, lapses: pt.lapses, note: 'From ' + fromName });
+    });
+    w = walletFor_(trip, ACCESS.email);
+  } finally { lock.releaseLock(); }
+  try {
+    sendEmail_({ to: to, kind: 'gift', trip: trip.key, subject: fromName + ' gave you ' + n + ' Just Follow credit' + (n === 1 ? '' : 's'),
+      text: fromName + ' gave you ' + n + ' credit' + (n === 1 ? '' : 's') + ' on the ' + trip.name + ' trip.\n\n' +
+        'Credits apply the group\'s requests to the plan and expenses straight away. They are in your wallet under Me.',
+      button: { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) + '#me' } });
+    w.told = true;
+  } catch (err) { w.told = false; }
+  w.gave = { to: them.name || to, n: n };
+  return JSON.stringify(w);
+}
+
+/** The latest Apply now for a trip: {time, status, rows, by} or null. */
+function lastRun_(tripKey, allRuns) {
+  var runs = (allRuns || membersRows_('Runs')).filter(function (r) { return r.Trip === tripKey; });
+  var r = runs[runs.length - 1];
+  return r ? { time: String(r.Time || ''), status: String(r.Status || ''), rows: String(r.Rows || ''), by: String(r.Email || '') === ACCESS.email ? 'you' : 'someone' } : null;
+}
+
+/** Starts the trip inbox run now through its API trigger. Returns the session link, or '' when not set up. Throws on failure. */
+function fireRun_(trip, runId, rows, email) {
+  var p = PropertiesService.getScriptProperties();
+  var url = String(p.getProperty('RUN_FIRE_URL') || '').trim(), token = String(p.getProperty('RUN_FIRE_TOKEN') || '').trim();
+  if (!url || !token) return '';
+  if (!/^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/.test(url)) throw new Error('RUN_FIRE_URL is not a scheduled task fire link');
+  var inbox = inboxId_(trip, false);
+  var text = 'Apply now from the Just Follow app (run ' + runId + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
+    'Trip: ' + trip.name + ' (key ' + trip.key + '). Inbox spreadsheet id: ' + inbox + '. Waiting rows: ' + rows.join(', ') + '. ' +
+    'Tapped by a signed-in member who paid ' + RUN_COST + ' credit. Process this inbox now, whatever the time.';
+  var res = UrlFetchApp.fetch(url, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'Authorization': 'Bearer ' + token, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'experimental-cc-routine-2026-04-01' },
+    payload: JSON.stringify({ text: text })
+  });
+  var code = res.getResponseCode();
+  if (code !== 200) throw new Error('Run trigger answered ' + code + ': ' + String(res.getContentText() || '').slice(0, 200));
+  var body = {};
+  try { body = JSON.parse(res.getContentText() || '{}'); } catch (err) { body = {}; }
+  return String(body.claude_code_session_url || 'started');
+}
+
+/**
+ * API: Apply now. Charges the tapper 1 credit and starts the run for every Waiting row on the trip.
+ * No waiting rows: 'nothing' (no charge). A run started on this trip in the last 10 minutes: not charged again.
+ */
+function applyNow(key, cred) {
+  var trip = creditAccess_(key, cred);
+  var id = inboxId_(trip, false);
+  var rows = id ? inboxRows_(id).filter(function (m) { return String(m.status || 'Waiting').trim().toLowerCase() === 'waiting'; })
+    .map(function (m) { return m.row; }) : [];
+  if (!rows.length) throw new Error('nothing');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var runId, charged = false, out;
+  try {
+    var prev = lastRun_(trip.key);
+    if (prev && prev.status === 'Started' && Date.now() - new Date(prev.time).getTime() < RUN_AGAIN_MS) {
+      out = walletFor_(trip, ACCESS.email);
+      out.applied = { already: true, rows: rows.length, status: 'Started' };
+      return JSON.stringify(out);
+    }
+    var today = isoDay_(new Date());
+    var parts = creditTake_(creditState_(ACCESS.email, today), RUN_COST);
+    runId = newRef_('RUN');
+    creditRow_({ email: ACCESS.email, change: -RUN_COST, source: 'Run', ref: runId, trip: trip.key, by: ACCESS.email,
+      note: 'Apply now · ' + rows.length + ' request' + (rows.length === 1 ? '' : 's') });
+    charged = parts;
+    var status = 'Queued', session = '', note = '';
+    try {
+      session = fireRun_(trip, runId, rows, ACCESS.email);
+      if (session) status = 'Started';
+      else note = 'No run trigger set up (RUN_FIRE_URL): waits for the next scheduled run';
+    } catch (err) {
+      // couldn't start it: give the credit back (same lapse date) and leave the rows for the next scheduled run
+      status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
+      charged.forEach(function (pt) {
+        creditRow_({ email: ACCESS.email, change: pt.n, source: 'Refund', ref: runId, trip: trip.key, lapses: pt.lapses, note: 'Run couldn\'t start' });
+      });
+      logError_(err, { fn: 'applyNow', trip: trip.key, detail: note });
+    }
+    membersAppend_('Runs', { 'Time': isoNow_(), 'Run': runId, 'Trip': trip.key, 'Email': ACCESS.email, 'Rows': rows.join(','),
+      'Credits': status === 'Failed' ? 0 : RUN_COST, 'Status': status, 'Session': session === 'started' ? '' : session, 'Note': note });
+    out = walletFor_(trip, ACCESS.email);
+    out.applied = { rows: rows.length, status: status };
+    return JSON.stringify(out);
+  } finally { lock.releaseLock(); }
+}

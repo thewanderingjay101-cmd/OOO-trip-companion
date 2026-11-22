@@ -246,12 +246,17 @@ var API_FNS = {
   setTripIcon: function (a) { return setTripIcon(a[0], a[1], a[2]); },
   // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
   sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
-  createTrip: function (a) { return createTrip(a[0], a[1]); }
+  createTrip: function (a) { return createTrip(a[0], a[1]); },
+  // credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
+  getWallet: function (a) { return getWallet(a[0], a[1]); },
+  buyCredits: function (a) { return buyCredits(a[0], a[1], a[2]); },
+  giftCredits: function (a) { return giftCredits(a[0], a[1], a[2], a[3]); },
+  applyNow: function (a) { return applyNow(a[0], a[1]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
-  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed'];
+  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim'];
 
 function doPost(e) {
   var out, req = null;
@@ -447,6 +452,7 @@ function accessInfo_(data, trip) {
   if (a.kind === 'pin' || a.kind === 'key') data.deviceKey = deviceKey_(trip);
   if (a.kind === 'session') data.me = { email: a.email, name: a.name || '', role: a.role || 'Can edit' };
   if (a.kind === 'demo') data.demo = true;
+  if (a.kind === 'session' && creditsOn_()) data.credits = true;  // wallet and Apply now (Credits.js)
   data.access = pinOpen_(trip) ? 'pin' : 'signin';
 }
 
