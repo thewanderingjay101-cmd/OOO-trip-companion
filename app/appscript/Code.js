@@ -1,6 +1,8 @@
 /**
  * Trip Companion: one phone-friendly web app for every trip. Each trip is an
  * itinerary doc plus an expense sheet. It only reads those files; it never writes to them.
+ * The sheets it makes itself (each trip's inbox, the Members sheet) are moved into the right folder
+ * when they are created (fileBeside_).
  *
  * Trips come from the private "Trip Companion Trips" Google Sheet (tab Trips), one row per trip:
  *   Key | Name | Start | End | Doc | Sheet | PIN | Time zone | Place | Notes | Organiser email
@@ -414,9 +416,10 @@ function getTripData_(trip, fresh, fast) {
 }
 
 /* ---------- Inbox: trip members send expenses and requests; Claude applies them on a schedule ----------
- * Each trip gets its own "<name> Trip Inbox" spreadsheet, created by this script the first time
- * someone writes (the drive.file scope only lets the script write to files it created itself,
- * so the itinerary doc and expense sheet stay read-only). Its id is kept in script property INBOX_<key>.
+ * Each trip gets its own "<name> Trip Inbox" spreadsheet, created by this script the first time the trip
+ * is opened (or on the first message), and moved straight into the trip's own Drive folder (the folder
+ * of the trip's itinerary doc, see fileBeside_). The script only ever writes to sheets it created itself;
+ * the itinerary doc and expense sheet are only read. Its id is kept in script property INBOX_<key>.
  * Columns: Time | From | Message | Status | Reply | Done at | Re. Status starts as "Waiting".
  * Status: Waiting, Done, Pending (Claude asks a question in Reply), Skipped, Voting (a group vote is open, see
  * Votes.js; the scheduled run leaves it alone). Reply is left empty
@@ -452,6 +455,7 @@ function inboxId_(trip, create) {
     Sheets.Spreadsheets.Values.update({ values: [['Time', 'From', 'Message', 'Status', 'Reply', 'Done at', 'Re']] },
       id, 'Inbox!A1:G1', { valueInputOption: 'RAW' });
     props.setProperty('INBOX_' + trip.key, id);
+    fileBeside_(id, trip.doc || trip.sheet);  // into the trip's own folder, next to its itinerary doc
     return id;
   } finally { lock.releaseLock(); }
 }
@@ -497,12 +501,38 @@ function ensureInbox_(trip) {
   try { inboxId_(trip, true); } catch (err) { console.error('Inbox for ' + trip.key + ': ' + err.message); }
 }
 
-/** Optional: creates every trip's inbox now and logs the links (trips also get one automatically when first opened). */
+/** Optional: creates every trip's inbox now and logs the links (trips also get one automatically when first opened).
+ * Also moves any inbox that isn't in its trip's folder (e.g. one made before 22 Nov 2026) there. Never edits an inbox. */
 function setupInboxes() {
   getTrips_(true).forEach(function (t) {
     var id = inboxId_(t, true);
-    Logger.log('%s inbox: https://docs.google.com/spreadsheets/d/%s/edit', t.key, id);
+    var moved = fileBeside_(id, t.doc || t.sheet);
+    Logger.log('%s inbox: https://docs.google.com/spreadsheets/d/%s/edit%s', t.key, id, moved ? ' (moved into the trip folder)' : '');
   });
+}
+
+/**
+ * Moves a spreadsheet this script created (an inbox, the Members sheet) into the folder that holds another
+ * file: the trip's itinerary doc for an inbox, the Trips sheet for the Members sheet. That way every trip's
+ * files sit together in its "YY-MM Destination" folder with no setup step and no trip-specific code.
+ * Needs the drive scope (drive.file can't see the trip folders). Only moves; never copies, edits or shares.
+ * Never throws: if anything fails the sheet just stays where it is and the app works as before.
+ * Returns true if it moved the file.
+ */
+function fileBeside_(id, besideId) {
+  if (!id || !besideId) return false;
+  try {
+    var parents = DriveApp.getFileById(besideId).getParents();
+    if (!parents.hasNext()) return false;
+    var folder = parents.next();
+    var file = DriveApp.getFileById(id), cur = file.getParents();
+    while (cur.hasNext()) { if (cur.next().getId() === folder.getId()) return false; }
+    file.moveTo(folder);
+    return true;
+  } catch (err) {
+    console.error('Could not move ' + id + ' beside ' + besideId + ': ' + err.message);
+    return false;
+  }
 }
 
 /**
