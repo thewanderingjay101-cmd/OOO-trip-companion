@@ -10,7 +10,8 @@
  *                             personal Gmail). EMAIL_FROM's name part is used as the sender name.
  *                    outbox   Nothing is sent: the email is only written to the Email log tab. The test backend uses this
  *                             when EMAIL_PROVIDER is not set, so the beta can be tried before a domain is set up.
- *   EMAIL_REPLY_TO   optional: where replies go (e.g. JY's Gmail), since hello@ has no mailbox.
+ *   EMAIL_REPLY_TO   optional Reply-To. Left unset: Cloudflare Email Routing forwards hello@ to the admin Gmail,
+ *                    so people only ever see hello@justfollow.app.
  *   EMAIL_DAILY_CAP  optional: emails allowed per day (default 100 for resend, 90 for mailapp). Past it, sendEmail_
  *                    throws 'mailcap' and the page says to try again tomorrow, so a loop can never burn the quota.
  * Left unset on the live backend, the provider is mailapp (today's behaviour).
