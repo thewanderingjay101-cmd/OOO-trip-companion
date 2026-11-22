@@ -63,7 +63,7 @@ Automated (chosen by JY, 21 Nov 2026), with GitHub Actions and clasp (`.github/w
 
 ## The app's own data sheet, sessions and error log (Members.js)
 
-- **"Just Follow Members"**: a private spreadsheet the backend creates itself the first time it is needed (like the inboxes), id in script property `MEMBERS_SHEET`. Since 22 Nov 2026 the backend moves it straight into the folder that holds the Trips sheet ("00 Just Follow"), so it stays private with no hand step (see "Where the app's sheets go"). Run `setupMembers` once from the editor to create it now and log its link; it also moves an existing Members sheet there if it is somewhere else. The test backend makes its own "TEST Just Follow Members".
+- **"Just Follow Members"**: a private spreadsheet the backend creates itself the first time it is needed (like the inboxes), id in script property `MEMBERS_SHEET`. Since 22 Nov 2026 the backend moves it straight into the folder that holds the Trips sheet ("00 Just Follow/01 Build Project"), so it stays private with no hand step (see "Where the app's sheets go"). Run `setupMembers` once from the editor to create it now and log its link; it also moves an existing Members sheet there if it is somewhere else. The test backend makes its own "TEST Just Follow Members".
 - Tabs (columns matched by header name): People, Members, Sessions, Trip settings, Join requests, Votes, Ballots, Notification settings, Profiles, Error log. They are only ever added; nothing moves, clears or rebuilds a tab. A missing tab is added back by `setupMembers`.
 - Organisers: an optional **Organiser email** column at the end of the Trips sheet (header-matched, so nothing else moves). Each organiser is seeded as a People row and an "Organiser" Members row for that trip by `setupMembers`, and by `warmUp` every 6 hours once the sheet exists. The email is never sent to the page.
 - Sessions (for email sign-in, later): `newSession_(email)` returns a random token and stores only its SHA-256 hash; `checkSession_(token)` is cached for 10 minutes so checking it on every call costs a cache read; `endSession_(token)` signs out. Nothing uses sessions yet, so opening a trip is exactly as fast as before (openTrip, refreshTrip and the inbox calls never read this sheet).
@@ -92,14 +92,14 @@ Drive layout (JY, 22 Nov 2026). Everything for the build sits inside "02 Holiday
 | Folder | What's in it |
 |---|---|
 | `02 Holiday Itineraries/YY-MM Destination` | JY's own trips: itinerary doc, expense sheet, Trip Inbox. |
-| `00 Just Follow` | **Private** (does not inherit the parent's sharing). Holds the "Trip Companion Trips" sheet (PINs) and the "Just Follow Members" sheet at its top level. Never share it. |
-| `00 Just Follow/01 Build Project` | The live Apps Script project ("Trip Companion"), the icon PNG, `Templates/` (the expense template, script property `TEMPLATE_SHEET`) and `Demo trip/` (demo itinerary and expenses, `DEMO_DOC` / `DEMO_SHEET`). |
+| `00 Just Follow` | **Private** (does not inherit the parent's sharing), so everything below it is private unless a folder is shared on purpose. Never share this folder itself. |
+| `00 Just Follow/01 Build Project` | The private "Trip Companion Trips" sheet (PINs) and the "Just Follow Members" sheet (kept together: new Members sheets are filed beside the Trips sheet), the live Apps Script project ("Trip Companion"), the icon PNG, `Templates/` (the expense template, script property `TEMPLATE_SHEET`) and `Demo trip/` (demo itinerary and expenses, `DEMO_DOC` / `DEMO_SHEET`). |
 | `00 Just Follow/02 User Trips` | Other organisers' trips, one "YY-MM Destination" folder each (script property `NEW_TRIPS_FOLDER` points here). Each trip folder is shared with its own people only. |
 | `00 Just Follow/03 Test (beta)` | **Private**. The test backend's everything: "Just Follow test" Apps Script project, TEST Trips / Members sheets, TEST Kansai copies and the TEST inbox. |
 
 Moving a file keeps its id, so script properties and the Trips sheet keep working after any reshuffle.
 
-- The backend makes two kinds of sheet itself: each trip's "<Trip> Trip Inbox" and the one "Just Follow Members" sheet. Right after creating one it moves it (`fileBeside_` in Code.js): an inbox into the folder of the trip's itinerary doc (the Doc column; the expense sheet if there's no doc), so it lands in that trip's "YY-MM Destination" folder; the Members sheet into the folder of the Trips sheet, "00 Just Follow", so it stays private. Same rule for every trip, no folder column and no trip-specific code.
+- The backend makes two kinds of sheet itself: each trip's "<Trip> Trip Inbox" and the one "Just Follow Members" sheet. Right after creating one it moves it (`fileBeside_` in Code.js): an inbox into the folder of the trip's itinerary doc (the Doc column; the expense sheet if there's no doc), so it lands in that trip's "YY-MM Destination" folder; the Members sheet into the folder of the Trips sheet, "00 Just Follow/01 Build Project", so it stays private. Same rule for every trip, no folder column and no trip-specific code.
 - It only moves: never copies, edits or shares. If the folder can't be found the sheet is still created and stays in My Drive, and the app works as before; `setupInboxes` / `setupMembers` move it later.
 - An inbox in a trip folder gets that folder's sharing, like the doc and expense sheet next to it (the Kansai and Batam inboxes were already there).
 - This needs the full Drive scope (`https://www.googleapis.com/auth/drive` in appsscript.json, JY's choice, 22 Nov 2026). Before that the app had `drive.file`, which can't see the trip folders, so new inboxes landed in My Drive and had to be moved by hand or by the inbox run. Trade-off: the script, which runs as JY, could now technically change any file in JY's Drive; the code still only reads trip docs and expense sheets, writes only to the sheets it made, and the only Drive call it makes is this move. Anyone who can change the code (repo merges, the clasp token) already had that level of trust.
@@ -107,7 +107,7 @@ Moving a file keeps its id, so script properties and the Trips sheet keep workin
 
 ## Trips live in the Trips sheet (no Apps Script step to add one)
 
-Trips are rows in the private Google Sheet "Trip Companion Trips" (tab Trips; its link is in the project instructions, never in this public repo), in the folder "02 Holiday Itineraries/00 Just Follow". That folder does not inherit the parent folder's sharing, so the sheet stays private to JY: it holds the PINs. Never share it.
+Trips are rows in the private Google Sheet "Trip Companion Trips" (tab Trips; its link is in the project instructions, never in this public repo), in the folder "02 Holiday Itineraries/00 Just Follow/01 Build Project". "00 Just Follow" does not inherit the parent folder's sharing, so the sheet stays private to JY: it holds the PINs. Never share it.
 
 Columns (matched by header name): Key | Name | Start | End | Doc | Sheet | PIN | Time zone | Place | Notes, and optionally Organiser email at the end (see Members.js below). The tab is formatted as plain text so dates and PINs (e.g. 0123) stay as typed.
 
