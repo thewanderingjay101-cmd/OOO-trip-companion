@@ -27,7 +27,7 @@
   };
 })();
 </script>
-<style>#jf-beta{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:9999;background:#B23E1C;color:#fff;font:700 11px/1 Inter,system-ui,sans-serif;letter-spacing:.08em;padding:5px 10px;border-radius:999px;pointer-events:none;opacity:.9}</style>
+<style>#jf-beta{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:9999;background:#B23E1C;color:#fff;font:700 11px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;padding:5px 10px;border-radius:999px;pointer-events:none;opacity:.9}</style>
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://script.googleusercontent.com">
 <title>Just Follow Beta</title>
@@ -481,7 +481,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .person .pn { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .person .pn .hint { font-weight: 500; font-size: 13px; color: var(--ink-3); }
 .who .btn[aria-pressed="true"] { border-color: var(--accent); }
-.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-size: 13px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-family: inherit; font-size: 13px; }
 .who { display: flex; flex-wrap: wrap; gap: 8px; }
 .who .btn { cursor: pointer; min-height: 44px; padding: 0 16px; }
 .msg { border-top: 1px solid var(--line); padding: 10px 0 2px; display: flex; flex-direction: column; gap: 4px; }
@@ -514,6 +514,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .gate .btn.duck, .btn.duck { background: var(--duck); color: var(--on-duck); border-color: transparent; }
 .gate .alt { text-align: center; font-size: 14px; margin: 2px 0 0; }
 .gate .alt .linkbtn, .gate .alt a { font-size: 14px; }
+#gate-foot, #gate-foot .linkbtn, #gate-foot a { font-size: 14px; }
 .nocard { background: var(--persimmon-soft); color: var(--persimmon); border-radius: var(--r); padding: 12px 14px; font-size: 14px; }
 .nocard b { display: block; font-size: 16px; margin-bottom: 2px; }
 .okcard { background: var(--good-soft); color: var(--good); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
@@ -2336,6 +2337,8 @@ function startApp(DATA) {
         var m = String(err && err.message || err);
         var key = m.indexOf('needpin') > -1 ? 'needpin' : m.indexOf('locked') > -1 ? 'locked' : m.indexOf('setup') > -1 ? 'setup' : m.indexOf('wrong') > -1 ? 'wrong' : m === 'signin' ? 'signin' : null;
         if (key === 'needpin') { msg.textContent = ''; firstScreen(); return; }
+        // the demo isn't set up on this backend (or can't be read): say so on the sign-in screen, never ask for a PIN
+        if (pin === 'demo') { showSplash(false); history.replaceState(null, '', location.pathname); firstScreen(); siMsg("The demo trip isn't available right now. Please try again later."); return; }
         if (pin.indexOf('s:') === 0) {
           // signed in: the session ended, or the person isn't on that trip (any more), or has no trips yet
           if (m === 'signin') { store('jf-session', null); SESSION = ''; window.__jfSession = ''; siMsg('Your sign-in has ended. Enter your email for a new code.'); firstScreen(); return; }
@@ -2507,5 +2510,5 @@ function startApp(DATA) {
 })();
 </script>
 
-<div id="jf-beta">BETA · TEST DATA</div>
+<div id="jf-beta">Beta version</div>
 </html>

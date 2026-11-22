@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check('"api": "https://example.invalid/exec"' in beta, 'beta page calls the test /exec link')
     check('localStorage' not in beta[shim_end:], 'beta page never touches the live page\'s storage directly')
     check("var P = 'jfbeta:'" in beta, 'beta page prefixes its storage keys')
-    check('BETA' in beta and '../just-follow-180.png' in beta, 'beta page is labelled and finds the icons')
+    check('id="jf-beta">Beta version<' in beta and '../just-follow-180.png' in beta, 'beta page is labelled and finds the icons')
     for i, s in enumerate(re.findall(r'<script(?![^>]*type="application/json")[^>]*>(.*?)</script>', beta, re.S)):
         node_check(s, 'beta page script %d parses' % (i + 1))
 
