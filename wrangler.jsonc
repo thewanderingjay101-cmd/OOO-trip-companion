@@ -1,0 +1,9 @@
+// Cloudflare copy of the static site, used for per-PR preview links (see README "Preview links").
+// No "name" on purpose: Cloudflare's builds supply the Worker name themselves (production and previews
+// use different names), and a fixed name here makes preview builds fail.
+{
+  "compatibility_date": "2026-11-19",
+  "assets": {
+    "directory": "."
+  }
+}
