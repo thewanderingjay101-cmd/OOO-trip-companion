@@ -1773,7 +1773,7 @@ function startApp(DATA) {
     return '<section class="section"><h3>Credits</h3>' +
       '<div class="wal-bal"><b>' + W.balance + '</b><span>' + (W.balance === 1 ? 'credit' : 'credits') + '</span></div>' +
       '<p class="hint">1 credit = 1 update. Everything waiting goes in at once.</p>' +
-      (W.lapse ? '<p class="hint">' + W.lapse.n + ' lapse on ' + esc(fmtDay(W.lapse.on)) + ' (spent first).</p>' : '') +
+      (W.lapse ? '<p class="hint">' + W.lapse.n + ' lapse on ' + esc(fmtDay(W.lapse.on)) + '.</p>' : '') +
       '<div class="actions"><button type="button" class="btn duck" data-wal-buy>Buy credits</button><button type="button" class="btn" data-wal-gift' + (W.balance ? '' : ' disabled') + '>Gift credits</button></div>' +
       (tx.length ? '<h3 style="font-size:15px;margin-top:4px">Transactions</h3><div class="wal-tx">' + tx.slice(0, all ? 60 : 4).map(txHtml).join('') + '</div>' +
         (tx.length > 4 ? '<button type="button" class="linkbtn" data-wal-all style="align-self:flex-start">' + (all ? 'Show fewer' : 'See all') + '</button>' : '') : '') +
@@ -1925,20 +1925,26 @@ function startApp(DATA) {
   function renderMe() {
     var h = '', names = travellers();
     if (DATA.credits && CAN_RUN) h += renderWallet();
-    // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is until email sign-in)
-    h += '<section class="section"><h3>Who are you?</h3>' + (ME() && ME().name ?
-      '<p class="hint">You\'re <b>' + esc(ME().name) + '</b> on this trip. It\'s linked to your email, so every phone you sign in on uses it.' + (isOrganiser() ? '' : ' Your organiser can change it.') + '</p>' : meOk() ?
-      '<p class="hint">This phone is <b>' + esc(state.me) + '</b>. Requests and votes from it are sent under that name. It is set once per phone and can\'t be changed here.</p>' :
-      '<p class="hint">Pick your name. It is set once on this phone and can\'t be changed afterwards.</p>' +
-      '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') + '</section>';
     var B = DATA.boot;
-    // signed in with email (task 7)
     if (B && B.url && ME()) {
-      h += '<section class="section"><h3>Signed in</h3><p class="hint">As <b>' + esc(ME().email) + '</b>' + (isOrganiser() ? ' · organiser of this trip' : '') + '. This phone stays signed in for 60 days.</p>' +
-        '<div class="actions"><a class="btn" href="' + esc(B.url + '?trips=1' + (B.st ? '&st=' + B.st : '')) + '" target="_top">Your trips</a><button type="button" class="btn" data-signout>Sign out</button></div></section>';
-    } else if (B && B.url && B.pages && !DATA.demo) {
-      h += '<section class="section"><h3>Sign in with your email</h3><p class="hint">Got an invite from your organiser? Sign in with that email to see all your trips on any phone.</p>' +
-        '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in</a></section>';
+      // signed in (task 7): who you are and the sign-in in one place (JY, 22 Nov 2026)
+      var myName = ME().name || (meOk() ? state.me : '');
+      h += '<section class="section"><h3>You</h3>' + (myName ?
+        '<p class="hint"><b>' + esc(myName) + '</b> · ' + esc(ME().email) + (isOrganiser() ? ' · organiser' : '') + '</p>' +
+        '<p class="hint">Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
+        '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. Pick your name on this trip. It can\'t be changed afterwards.</p>' +
+        '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') +
+        '<button type="button" class="btn" data-signout style="align-self:flex-start">Sign out</button></section>';
+    } else {
+      // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is without email sign-in)
+      h += '<section class="section"><h3>Who are you?</h3>' + (meOk() ?
+        '<p class="hint">This phone is <b>' + esc(state.me) + '</b>. Requests and votes from it are sent under that name. It is set once per phone and can\'t be changed here.</p>' :
+        '<p class="hint">Pick your name. It is set once on this phone and can\'t be changed afterwards.</p>' +
+        '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') + '</section>';
+      if (B && B.url && B.pages && !DATA.demo) {
+        h += '<section class="section"><h3>Sign in with your email</h3><p class="hint">Got an invite from your organiser? Sign in with that email to see all your trips on any phone.</p>' +
+          '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in</a></section>';
+      }
     }
     if (B && B.url) {
       var ksq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + (B.st ? '&st=' + B.st : '');
@@ -1947,7 +1953,7 @@ function startApp(DATA) {
       var others = rest.filter(function (t) { return t.end >= today; }).concat(rest.filter(function (t) { return t.end < today; }).reverse());
       // same cards as Your trips: the trip picture (or region tile), dates, length and a countdown.
       // Signed in, the pictures come from myTrips once per page; a PIN-only phone shows the generated tiles.
-      if (others.length && B.st && state.otherIcons === undefined) loadOtherIcons(B.st);
+      if (B.st && state.otherIcons === undefined) loadOtherIcons(B.st);
       h += '<section class="section"><h3>Other trips</h3>' + (others.length ? '<div class="yt-list">' + others.map(function (t) {
         var x = (state.otherIcons || {})[t.key] || {};
         var on = t.start <= today && t.end >= today, done = t.end < today;
@@ -1960,6 +1966,7 @@ function startApp(DATA) {
           '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(rangeText(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
           (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
       }).join('') + '</div>' : '') +
+        (state.canCreate ? '<a class="btn duck" href="' + esc(B.url + '?trips=1&new=1' + (B.st ? '&st=' + B.st : '')) + '" target="_top" style="align-self:flex-start">＋ Start a new trip</a>' : '') +
         '<p class="hint"><a href="' + esc(B.url + '?add=1' + ksq) + '" target="_top">Open another trip with its PIN</a></p>' +
         '</section>';
       if (B.launcher) {
@@ -2363,7 +2370,9 @@ function startApp(DATA) {
     state.otherIcons = null;
     callServer('myTrips', [st], function (json) {
       var m = {};
-      (JSON.parse(json).trips || []).forEach(function (t) { m[t.key] = { icon: t.icon || '', place: t.place || '', role: t.role || '' }; });
+      var r = JSON.parse(json);
+      state.canCreate = !!r.canCreate;
+      (r.trips || []).forEach(function (t) { m[t.key] = { icon: t.icon || '', place: t.place || '', role: t.role || '' }; });
       state.otherIcons = m; if (state.tab === 'me') render();
     }, function () { state.otherIcons = {}; });
   }
@@ -2763,6 +2772,7 @@ function startApp(DATA) {
     boot.signin = q.get('signin') || '';
     boot.trips = q.get('trips') === '1';
     boot.login = q.has('signin');
+    boot.newTrip = q.get('new') === '1';  // Me > Other trips > Start a new trip
   }
   // Email sign-in: the session token is kept on the device and, like trip keys, in the link (st=), because a
   // Home Screen icon on iPhone forgets its storage when closed. Treat the link like a password.
@@ -3043,6 +3053,7 @@ function startApp(DATA) {
     document.getElementById('yt-out').addEventListener('click', signOutNow);
     var nb = document.getElementById('yt-new');
     if (nb) nb.addEventListener('click', function () { newTrip(r); });
+    if (boot.newTrip && r.canCreate) { boot.newTrip = false; newTrip(r); }
   }
   // Start a trip. Until the Start a trip flow (task 25) and the trip quiz (task 26) ship, this is the short form.
   function newTrip(r) {
