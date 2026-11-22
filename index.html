@@ -248,7 +248,35 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .todo-item ul { margin: 4px 0 0; padding-left: 16px; font-size: 14px; color: var(--ink-2); display: flex; flex-direction: column; gap: 2px; }
 .todo-item ul li.tb { color: var(--persimmon); font-weight: 600; }
 
-/* trip overview */
+/* trip overview (revamped 22 Nov 2026): header, weather, good to know */
+.ov-top { display: flex; align-items: center; gap: 14px; }
+.ov-head { font-family: var(--font-display); font-weight: 800; font-size: 22px; line-height: 1.1; color: var(--ink); }
+.ov-sub { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+.ov-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ov-chips span { background: var(--chip); color: var(--on-chip); border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 600; }
+.ov .ov-intro:not(.open) p { display: none; }
+.ov .ov-intro:not(.open) p:first-child { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.ov-more { align-self: flex-start; font-size: 13px; font-weight: 600; margin-top: -6px; }
+.wx { display: flex; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 2px 4px 4px; scrollbar-width: none; }
+.wx::-webkit-scrollbar { display: none; }
+.wxd { flex: none; width: 56px; border-radius: 14px; background: var(--surface-2); padding: 8px 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.wxd.typ { background: transparent; border: 1.5px dashed var(--line); }
+.wxd.today { background: var(--duck); color: var(--on-duck); border: 0; }
+.wxd .e { font-size: 22px; line-height: 1.2; }
+.wxd b { font-family: var(--font-display); font-size: 16px; color: inherit; }
+.wxd .lo { opacity: .7; }
+.wxd .rn { font-size: 11px; font-weight: 600; color: var(--good); min-height: 14px; }
+.wxd.today .rn { color: inherit; }
+.wx-tip { font-size: 14px; color: var(--ink-2); margin: 0; }
+.wx-src { font-size: 12px; color: var(--ink-3); margin: -8px 0 0; }
+.gtk { display: flex; flex-direction: column; }
+.gtk-row { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }
+.gtk-row:first-child { border-top: 0; padding-top: 2px; }
+.gtk-row .i { font-size: 20px; width: 28px; text-align: center; flex: none; }
+.gtk-row b { color: var(--ink); font-weight: 600; }
+.ppl { display: flex; flex-wrap: wrap; gap: 8px; }
+.ppl .av { width: 40px; height: 40px; border-radius: 20px; background: var(--chip); color: var(--on-chip); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.ppl .av.me { background: var(--duck); color: var(--on-duck); }
 .ov-intro { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink-2); }
 .ov-intro p { margin: 0; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -1270,16 +1298,213 @@ function startApp(DATA) {
     var P = DATA.plan, h = '';
     var first = days[0], last = days[days.length - 1];
     var n = first && last ? nights(first.date, last.date) : 0;
-    var who = ((DATA.expenses && DATA.expenses.by_person) || []).map(function (p) { return p.name; }).filter(Boolean);
-    h += '<section class="section"><h3>Overview</h3>';
-    if ((P.intro || []).length) h += '<div class="ov-intro">' + P.intro.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>';
-    h += '<div class="stats">' +
-      '<div class="stat"><b>' + days.length + '</b><span>' + (days.length === 1 ? 'day' : 'days') + '</span><span>' + n + (n === 1 ? ' night' : ' nights') + '</span></div>' +
-      '<div class="stat"><b>' + T.hotels.length + '</b><span>' + (T.hotels.length === 1 ? 'hotel' : 'hotels') + '</span></div>' +
-      '<div class="stat"><b>' + (who.length || '–') + '</b><span>travellers</span></div>' +
-      '</div>';
+    var today = tokyoToday(), head = '';
+    if (first && last) {
+      var len = days.length, until = dayDiff(today, first.date);
+      head = today > last.date ? 'Trip done' : until > 0 ? (until === 1 ? 'Tomorrow' : until < 60 ? 'In ' + until + ' days' : 'In ' + Math.round(until / 30) + ' months') :
+        'Day ' + (dayDiff(first.date, today) + 1) + ' of ' + len;
+    }
+    var cars = 0;
+    if (T.car) { cars = (T.car.lines || []).filter(function (l) { return /^.+?\s+-\s+\S*\d/.test(l) && !/deposit|insurance/i.test(l); }).length || 1; }
+    h += '<section class="section ov">';
+    h += '<div class="ov-top">' + window.TRIPICON({ key: META.key, name: META.name, place: META.place, icon: state.tripIcon || '' }) +
+      '<div><div class="ov-head">' + esc(head || META.name) + '</div><div class="ov-sub">' + esc(first && last ? rangeText(first.date, last.date) : '') +
+      (state.wx && state.wx.loc ? ' · ' + esc(state.wx.loc) : META.place ? ' · ' + esc(META.place) : '') + '</div></div></div>';
+    h += '<div class="ov-chips"><span>' + days.length + (days.length === 1 ? ' day' : ' days') + ' · ' + n + (n === 1 ? ' night' : ' nights') + '</span>' +
+      (T.hotels.length ? '<span>' + T.hotels.length + (T.hotels.length === 1 ? ' hotel' : ' hotels') + '</span>' : '') +
+      (cars ? '<span>' + cars + (cars === 1 ? ' car' : ' cars') + '</span>' : '') + '</div>';
+    if ((P.intro || []).length) {
+      h += '<div class="ov-intro' + (state.ovMore ? ' open' : '') + '">' + P.intro.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>' +
+        '<button type="button" class="linkbtn ov-more" data-ovmore>' + (state.ovMore ? 'Show less' : 'More about this trip') + '</button>';
+    }
     h += '</section>';
+    h += weatherHtml() + goodToKnowHtml();
     return h;
+  }
+
+  /* ---------- Overview weather: Open-Meteo (free, no key). Where: the trip's name, else its longest hotel stay,
+     looked up with Open-Meteo's place search and kept on the phone. Days within 16 days get the forecast;
+     later days show the average of the same dates over the last 3 years. Kept on the phone for 3 hours. ---------- */
+  var WX_STOP = /^(hotel|hotels|resort|resorts|inn|suites?|airport|the|and|park|oriental|by|spa|villas?|apartments?|hostel|ryokan|grand|plaza|international|residences?|boutique|house|lodge|kansai|stay|hub|city|central|centre|center|bay|beach|garden|gardens|tower|towers|new|old|club|collection|marriott|hilton|hyatt|novotel|ibis|sheraton|westin|intercontinental|holiday|express|mercure|pullman|sofitel|accor|apa|toyoko|dormy|airbnb|booking|com)$/i;
+  function wxEmoji(c) {
+    return c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 57 ? '🌦️' : c <= 67 ? '🌧️' : c <= 77 ? '🌨️' : c <= 82 ? '🌦️' : c <= 86 ? '🌨️' : '⛈️';
+  }
+  function getJSON(url) { return fetch(url, { credentials: 'omit' }).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); }); }
+  function isoAdd(iso, n) { var d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function wxPlaces() {
+    var out = [], seen = {};
+    function add(s) { s = String(s || '').trim(); var k = s.toLowerCase(); if (s.length > 2 && !seen[k] && !WX_STOP.test(s)) { seen[k] = 1; out.push(s); } }
+    add(META.name);
+    String(META.name || '').split(/[\s,&\/+-]+/).forEach(add);
+    // hotels, longest stay first
+    var hs = (DATA.trip.hotels || []).map(function (x, i, all) {
+      var d0 = days.filter(function (d) { return d.label === x.date; })[0], nx = all[i + 1] && days.filter(function (d) { return d.label === all[i + 1].date; })[0];
+      var a = d0 ? d0.date : '', b = nx ? nx.date : (days.length ? days[days.length - 1].date : a);
+      return { name: x.name, n: a && b ? dayDiff(a, b) : 0 };
+    }).sort(function (p, q) { return q.n - p.n; });
+    hs.forEach(function (x) { String(x.name || '').split(/[\s,&\/()+-]+/).forEach(function (w) { if (/^[A-ZÀ-ɏ]/.test(w)) add(w); }); });
+    add(META.place);
+    return out.slice(0, 10);
+  }
+  function wxFind(cands) {
+    var place = String(META.place || '').toLowerCase();
+    function next(i) {
+      if (i >= cands.length) return Promise.resolve(null);
+      return getJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=' + encodeURIComponent(cands[i])).then(function (r) {
+        var hit = (r.results || []).filter(function (x) {
+          var c = String(x.country || '').toLowerCase();
+          return /^PPL/.test(x.feature_code || '') && (!place || !c || c.indexOf(place) > -1 || place.indexOf(c) > -1);
+        })[0];
+        return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : next(i + 1);
+      }, function () { return next(i + 1); });
+    }
+    return next(0);
+  }
+  var wxLoading = false;
+  function loadWeather() {
+    if (wxLoading || !days.length || !window.fetch) return;
+    var last = days[days.length - 1].date, today = tokyoToday();
+    if (today > last) { state.wx = null; return; }
+    var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
+    if (c && c.days && c.end === last && Date.now() - c.at < 3 * 36e5) { state.wx = c; return; }
+    if (c && c.days) state.wx = c; // show the older copy while checking
+    wxLoading = true;
+    var where = null; try { where = JSON.parse(store(SK + 'wx-loc') || 'null'); } catch (e) {}
+    var sig = wxPlaces().join('|');
+    (where && where.sig === sig ? Promise.resolve(where) : wxFind(wxPlaces()).then(function (w) { if (w) { w.sig = sig; store(SK + 'wx-loc', JSON.stringify(w)); } return w; })).then(function (w) {
+      if (!w) return null;
+      var from = days[0].date > today ? days[0].date : today, fEnd = isoAdd(today, 15), q = '&latitude=' + w.lat + '&longitude=' + w.lon + '&timezone=' + encodeURIComponent(TZ);
+      var jobs = [], fcEnd = last < fEnd ? last : fEnd;
+      jobs.push(from <= fcEnd ? getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' + q + '&start_date=' + from + '&end_date=' + fcEnd) : Promise.resolve(null));
+      var tFrom = from > fEnd ? from : isoAdd(fEnd, 1);
+      [1, 2, 3].forEach(function (k) {
+        if (tFrom > last) { jobs.push(Promise.resolve(null)); return; }
+        function back(s) { return (+s.slice(0, 4) - k) + s.slice(4); }
+        jobs.push(getJSON('https://archive-api.open-meteo.com/v1/archive?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum' + q + '&start_date=' + back(tFrom) + '&end_date=' + back(last).replace(/-02-29$/, '-02-28')).catch(function () { return null; }));
+      });
+      return Promise.all(jobs).then(function (rs) {
+        var out = [], f = rs[0] && rs[0].daily;
+        if (f) f.time.forEach(function (t, i) { out.push({ d: t, c: f.weather_code[i], hi: f.temperature_2m_max[i], lo: f.temperature_2m_min[i], rain: f.precipitation_probability_max[i] }); });
+        for (var t = tFrom; t <= last; t = isoAdd(t, 1)) {
+          var hi = [], lo = [], wet = 0, n = 0, codes = [];
+          rs.slice(1).forEach(function (r) {
+            var D = r && r.daily; if (!D) return;
+            var i = D.time.indexOf((+t.slice(0, 4) - (+D.time[0].slice(0, 4) < +t.slice(0, 4) ? +t.slice(0, 4) - +D.time[0].slice(0, 4) : 0)) + t.slice(4));
+            if (i < 0 || D.temperature_2m_max[i] == null) return;
+            n++; hi.push(D.temperature_2m_max[i]); lo.push(D.temperature_2m_min[i]); codes.push(D.weather_code[i]);
+            if (D.precipitation_sum[i] >= 1) wet++;
+          });
+          if (!n) continue;
+          var avg = function (a) { return a.reduce(function (s, x) { return s + x; }, 0) / a.length; }, rain = Math.round(wet / n * 100);
+          var dry = codes.filter(function (x) { return x < 51; }).sort(function (a, b) { return a - b; });
+          out.push({ d: t, typ: 1, c: rain >= 67 ? 63 : rain >= 34 ? 80 : dry.length ? dry[Math.floor(dry.length / 2)] : 2, hi: avg(hi), lo: avg(lo), rain: rain });
+        }
+        if (!out.length) return null;
+        var now = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+        return { at: Date.now(), end: last, loc: w.name, upd: f ? now : '', days: out };
+      });
+    }).then(function (wx) {
+      wxLoading = false;
+      if (wx) { state.wx = wx; store(SK + 'wx', JSON.stringify(wx)); }
+      else if (!state.wx) state.wx = null;
+      if (state.tab === 'group') render();
+    }, function () { wxLoading = false; if (!state.wx) state.wx = null; if (state.tab === 'group') render(); });
+  }
+  function wxTip(ds) {
+    var hi = Math.max.apply(null, ds.map(function (x) { return x.hi; })), lo = Math.min.apply(null, ds.map(function (x) { return x.lo; }));
+    var mean = ds.reduce(function (s, x) { return s + x.hi; }, 0) / ds.length;
+    var feel = mean >= 30 ? 'Hot' : mean >= 25 ? 'Warm' : mean >= 18 ? 'Mild' : mean >= 10 ? 'Cool' : 'Cold';
+    // forecast rain days are named; rain on typical days (from past years) is only called common
+    var today = tokyoToday(), wet = ds.filter(function (x) { return !x.typ && x.rain >= 50; }).map(function (x) {
+      var k = dayDiff(today, x.d), dt = new Date(x.d + 'T12:00:00Z');
+      return k === 0 ? 'today' : k === 1 ? 'tomorrow' : k < 7 ? dt.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }) :
+        dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+    });
+    var typWet = ds.filter(function (x) { return x.typ && x.rain >= 50; }).length;
+    var t = feel + ', ' + Math.round(lo) + '–' + Math.round(hi) + '°C.';
+    if (wet.length > 3) t += ' Rain likely on several days, so pack umbrellas.';
+    else if (wet.length) t += ' Rain likely ' + (wet.length === 1 ? wet[0] : wet.slice(0, -1).join(', ') + ' and ' + wet[wet.length - 1]) + ', so pack umbrellas.';
+    else if (typWet) t += ' Rain is ' + (typWet > 1 ? 'common' : 'possible') + ' around then, so pack umbrellas.';
+    if (lo < 12) t += ' Jackets for the evenings.';
+    else if (hi >= 31) t += ' Sunscreen and water.';
+    return t;
+  }
+  function weatherHtml() {
+    if (state.wx === undefined) loadWeather();
+    var W = state.wx, today = tokyoToday();
+    if (!W || !W.days) return '';
+    var ds = W.days.filter(function (x) { return x.d >= today; });
+    if (!ds.length) return '';
+    return '<section class="section"><div class="sec-h"><h3>Weather</h3><span class="hint" style="margin:0">' + esc(W.loc) + '</span></div>' +
+      '<div class="wx" role="list">' + ds.map(function (x) {
+        var dt = new Date(x.d + 'T12:00:00Z'), isT = x.d === today;
+        return '<div class="wxd' + (isT ? ' today' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
+          '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
+          '<span class="rn">' + (x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
+      }).join('') + '</div>' +
+      '<p class="wx-tip">' + esc(wxTip(ds)) + '</p>' +
+      '<p class="wx-src">' + (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') + '</p></section>';
+  }
+
+  /* ---------- Good to know: time difference (from this phone), the group's exchange rate, plugs ---------- */
+  var PLUGS = [
+    [/japan|kansai|osaka|kyoto|tokyo|hokkaido|okinawa/, 'Type A plugs', '100V'],
+    [/korea|seoul|busan|jeju/, 'Type C and F plugs', '220V'],
+    [/taiwan|taipei/, 'Type A plugs', '110V'],
+    [/hong kong|macau/, 'Type G plugs', '220V'],
+    [/china|beijing|shanghai|chengdu|guangzhou|shenzhen/, 'Type A and I plugs', '220V'],
+    [/vietnam|danang|da nang|hoi an|hanoi|saigon|ho chi minh|nha trang|phu quoc/, 'Type A and C plugs', '220V'],
+    [/thailand|bangkok|phuket|chiang|krabi|samui/, 'Type A and C plugs', '220V'],
+    [/cambodia|siem reap|laos/, 'Type A and C plugs', '230V'],
+    [/indonesia|bali|batam|bintan|jakarta|lombok/, 'Type C and F plugs', '230V'],
+    [/malaysia|kuala lumpur|penang|langkawi|malacca|melaka|johor|sabah/, 'Type G plugs', '240V'],
+    [/singapore/, 'Type G plugs', '230V'],
+    [/philippines|manila|cebu|boracay|palawan/, 'Type A and C plugs', '220V'],
+    [/maldives/, 'Type D and G plugs', '230V'],
+    [/india|delhi|mumbai|goa|sri lanka|nepal/, 'Type C, D and M plugs', '230V'],
+    [/australia|sydney|melbourne|perth|brisbane|new zealand|auckland|queenstown/, 'Type I plugs', '230V'],
+    [/united kingdom|\buk\b|england|london|scotland|ireland|dubai|uae/, 'Type G plugs', '230V'],
+    [/switzerland|zurich/, 'Type C and J plugs', '230V'],
+    [/france|paris|italy|rome|spain|portugal|germany|austria|netherlands|belgium|iceland|norway|finland|sweden|denmark|turkey|greece|europe/, 'Type C and F plugs', '230V'],
+    [/usa|united states|america|new york|california|hawaii|canada|vancouver|toronto/, 'Type A and B plugs', '120V']
+  ];
+  function localFx() {
+    var E = DATA.expenses || {}, base = E.currency || 'SGD', fx = {};
+    (E.recent || []).forEach(function (x) {
+      var c = String(x.currency || '').toUpperCase();
+      if (!/^[A-Z]{3}$/.test(c) || c === base || !(x.amount > 0) || !(x.sgd > 0)) return;
+      var f = fx[c] || (fx[c] = { n: 0, a: 0, b: 0 }); f.n++; f.a += x.amount; f.b += x.sgd;
+    });
+    var local = Object.keys(fx).sort(function (a, b) { return fx[b].n - fx[a].n; })[0] || null;
+    return { base: base, local: local, rate: local ? fx[local].a / fx[local].b : 1 };
+  }
+  function money(cur, n) {
+    try { return new Intl.NumberFormat('en-SG', { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', maximumFractionDigits: n >= 100 ? 0 : 2 }).format(n); }
+    catch (e) { return cur + ' ' + n.toFixed(2); }
+  }
+  function goodToKnowHtml() {
+    var rows = [];
+    try {
+      var now = new Date(), d = new Date(), name = META.place || 'Local time';
+      function off(tz) { var p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(d), o = {}; p.forEach(function (x) { o[x.type] = +x.value; }); return (Date.UTC(o.year, o.month - 1, o.day, o.hour % 24, o.minute) - d.getTime()) / 36e5; }
+      var mine = Intl.DateTimeFormat().resolvedOptions().timeZone, diff = Math.round((off(TZ) - off(mine)) * 4) / 4, n = Math.abs(diff);
+      var clock = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+      var hrs = n % 1 ? n + ' hours' : n === 1 ? '1 hour' : n + ' hours';
+      rows.push(['🕐', diff ? '<b>' + hrs + ' ' + (diff > 0 ? 'ahead' : 'behind') + '</b> of your time. Now ' + clock + (META.place ? ' in ' + esc(META.place) : ' there') + '.' :
+        '<b>Same time</b> as your phone. Now ' + clock + '.']);
+    } catch (e) {}
+    var F = localFx();
+    if (F.local) rows.push(['💱', '<b>' + esc(money(F.base, 1)) + ' ≈ ' + esc(money(F.local, F.rate)) + '</b>, from the group\'s expenses.']);
+    var txt = ((META.place || '') + ' ' + (META.name || '')).toLowerCase();
+    for (var i = 0; i < PLUGS.length; i++) if (PLUGS[i][0].test(txt)) {
+      var p = PLUGS[i];
+      rows.push(['🔌', '<b>' + p[1] + '</b>, ' + p[2] + '.' + (/G\b/.test(p[1]) ? '' : ' Bring an adapter.')]);
+      break;
+    }
+    if (!rows.length) return '';
+    return '<section class="section"><h3>Good to know</h3><div class="gtk">' + rows.map(function (r) {
+      return '<div class="gtk-row"><span class="i" aria-hidden="true">' + r[0] + '</span><span>' + r[1] + '</span></div>';
+    }).join('') + '</div></section>';
   }
   /* ---------- Bookings: flights, hotels and the car (task 5 adds Tonight, check-in and Still to book) ---------- */
   function renderBookings() {
@@ -1525,17 +1750,10 @@ function startApp(DATA) {
 
   /* ---------- expenses ---------- */
   function renderExpenses() {
-    var E = DATA.expenses, base = E.currency || 'SGD', h = '';
+    var E = DATA.expenses, h = '';
     // Show amounts in the trip's base currency or the local one. The local rate is the average of the
     // sheet's own conversions (amount / base amount on the foreign-currency rows), so it matches the sheet.
-    var fx = {};
-    (E.recent || []).forEach(function (x) {
-      var c = String(x.currency || '').toUpperCase();
-      if (!/^[A-Z]{3}$/.test(c) || c === base || !(x.amount > 0) || !(x.sgd > 0)) return;
-      var f = fx[c] || (fx[c] = { n: 0, a: 0, b: 0 }); f.n++; f.a += x.amount; f.b += x.sgd;
-    });
-    var local = Object.keys(fx).sort(function (a, b) { return fx[b].n - fx[a].n; })[0] || null;
-    var rate = local ? fx[local].a / fx[local].b : 1;
+    var F = localFx(), base = F.base, local = F.local, rate = F.rate;
     var cur = local && state.cur === local ? local : base, k = cur === base ? 1 : rate;
     var dec = 2; try { dec = new Intl.NumberFormat('en', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits; } catch (e) {}
     function m(n) { return (n * k).toLocaleString('en-SG', { minimumFractionDigits: dec, maximumFractionDigits: dec }); }
@@ -1846,10 +2064,11 @@ function startApp(DATA) {
         '<button type="button" class="btn" data-go="requests" style="justify-content:center">My requests</button></section>';
     }
     if (names.length) {
-      h += '<section class="section">' + (isOrganiser() ? '<div class="sec-h"><h3>People</h3><span class="orgchip">You\'re the organiser</span></div>' : '<h3>People</h3>') + '<div class="list">' + names.map(function (n) {
-        var me = n === state.me;
-        return '<div class="person"><span class="av">' + esc(n.slice(0, 3)) + '</span><span class="pn">' + esc(n) + (me ? ' <span class="hint">(you)</span>' : '') + '</span></div>';
-      }).join('') + '</div>' + (meOk() ? '' : '<p class="hint">Tell us which one is you in <a href="#me" data-go="me">Me</a>.</p>') +
+      h += '<section class="section"><div class="sec-h"><h3>People</h3>' + (isOrganiser() ? '<span class="orgchip">You\'re the organiser</span>' : '<span class="hint" style="margin:0">' + names.length + (names.length === 1 ? ' traveller' : ' travellers') + '</span>') + '</div>' +
+        '<div class="ppl">' + names.map(function (n) {
+          var me = n === state.me;
+          return '<span class="av' + (me ? ' me' : '') + '" title="' + esc(n) + (me ? ' (you)' : '') + '">' + esc(n.slice(0, 4)) + '</span>';
+        }).join('') + '</div>' + (meOk() ? '' : '<p class="hint">Tell us which one is you in <a href="#me" data-go="me">Me</a>.</p>') +
         (isOrganiser() && CAN_RUN ? '<button type="button" class="btn primary" data-go="manage" style="justify-content:center">Manage people</button>' : '') + '</section>';
     } else if (isOrganiser() && CAN_RUN) {
       h += '<section class="section"><div class="sec-h"><h3>People</h3><span class="orgchip">You\'re the organiser</span></div>' +
@@ -2148,6 +2367,7 @@ function startApp(DATA) {
     var nav = e.target.closest('nav.tabbar a');
     if (nav) { e.preventDefault(); goTab(nav.getAttribute('href').slice(1)); return; }
     if (e.target.closest('#chat-hist')) { e.preventDefault(); goTab(state.tab === 'requests' ? (state.from || 'plan') : 'requests'); return; }
+    if (e.target.closest('[data-ovmore]')) { state.ovMore = !state.ovMore; render(); return; }
     var go = e.target.closest('[data-go]');
     if (go) { e.preventDefault(); goTab(go.getAttribute('data-go')); return; }
     var b = e.target.closest('[data-day]');
