@@ -1350,6 +1350,8 @@ function startApp(DATA) {
     var out = [], seen = {};
     function add(s) { s = String(s || '').trim(); var k = s.toLowerCase(); if (s.length > 2 && !seen[k] && !WX_STOP.test(s)) { seen[k] = 1; out.push(s); } }
     add(META.name);
+    // phrases first ("Danang & Hoi An" gives "Danang" and "Hoi An"), then single words
+    String(META.name || '').split(/\s*[,&\/+]\s*|\s+-\s+/).forEach(add);
     String(META.name || '').split(/[\s,&\/+-]+/).forEach(add);
     // hotels, longest stay first
     var hs = (DATA.trip.hotels || []).map(function (x, i, all) {
@@ -1366,9 +1368,14 @@ function startApp(DATA) {
     function next(i) {
       if (i >= cands.length) return Promise.resolve(null);
       return getJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=' + encodeURIComponent(cands[i])).then(function (r) {
+        // a town or city in the trip's time zone, or matching Place (a country, region or the town itself)
         var hit = (r.results || []).filter(function (x) {
-          var c = String(x.country || '').toLowerCase();
-          return /^PPL/.test(x.feature_code || '') && (!place || !c || c.indexOf(place) > -1 || place.indexOf(c) > -1);
+          if (!/^PPL/.test(x.feature_code || '')) return false;
+          if (TZ && x.timezone === TZ) return true;
+          if (!place) return true;
+          return [x.country, x.admin1, x.name].some(function (v) {
+            v = String(v || '').toLowerCase(); return v && (v.indexOf(place) > -1 || place.indexOf(v) > -1);
+          });
         })[0];
         return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : next(i + 1);
       }, function () { return next(i + 1); });
@@ -1390,7 +1397,7 @@ function startApp(DATA) {
       if (!w) return null;
       var from = days[0].date > today ? days[0].date : today, fEnd = isoAdd(today, 15), q = '&latitude=' + w.lat + '&longitude=' + w.lon + '&timezone=' + encodeURIComponent(TZ);
       var jobs = [], fcEnd = last < fEnd ? last : fEnd;
-      jobs.push(from <= fcEnd ? getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' + q + '&start_date=' + from + '&end_date=' + fcEnd) : Promise.resolve(null));
+      jobs.push(from <= fcEnd ? getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' + q + '&start_date=' + from + '&end_date=' + fcEnd).catch(function () { return null; }) : Promise.resolve(null));
       var tFrom = from > fEnd ? from : isoAdd(fEnd, 1);
       [1, 2, 3].forEach(function (k) {
         if (tFrom > last) { jobs.push(Promise.resolve(null)); return; }
