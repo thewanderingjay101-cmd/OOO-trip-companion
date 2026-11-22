@@ -1,0 +1,211 @@
+/**
+ * Trip setup engine (upgrade task 24). One server function makes a whole new trip, for any trip, with no
+ * trip-specific code:
+ *   1. a trip folder "YY-MM Destination" inside the Just Follow Trips folder (JY, 22 Nov 2026: new organisers' trips
+ *      live in their own folder, never in "02 Holiday Itineraries")
+ *   2. the itinerary doc in the Kansai Itinerary V2 layout (title, intro, "Daily Schedule", one "11 November 2026
+ *      Wednesday" heading and 3-column Time | Activity / Details | Notes & Logistics table per day, "Back-up Food List"),
+ *      with placeholders where nothing is known yet
+ *   3. the expense sheet, copied from a blank template that has the Kansai layout (Expenses, Summary, Settlement and
+ *      Setup tabs with the same columns and formulas, and no entries), with this trip's travellers, currency and dates
+ *   4. a registration row on the Members sheet's "Trips" tab (never the private Trips sheet) and an Organiser row
+ *
+ * Script properties:
+ *   NEW_TRIPS_FOLDER  the "02 Holiday Itineraries / 00 Just Follow / 02 User Trips" folder's id (if not set, the script
+ *                     makes a "Just Follow Trips" folder in My Drive on first use,
+ *                     or "TEST Just Follow Trips" on the test backend)
+ *   TEMPLATE_SHEET    the blank expense sheet template's id (required: 'notemplate' until it is set)
+ *
+ * The doc is written as HTML and converted by Drive, so its headings are real Heading 1/2/3 paragraphs and its days
+ * are real tables, which is exactly what Parser.js reads. Nothing here opens, copies or writes any existing trip file.
+ */
+var SETUP_MAX_DAYS = 31;
+var SETUP_MAX_TRAVELLERS = 7;  // the expense template has 7 traveller slots (Setup!B6:B12)
+var MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function setupFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty('NEW_TRIPS_FOLDER');
+  if (id) return DriveApp.getFolderById(id);
+  var f = DriveApp.createFolder((isTest_() ? 'TEST ' : '') + 'Just Follow Trips');
+  props.setProperty('NEW_TRIPS_FOLDER', f.getId());
+  return f;
+}
+
+function esc_(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+/** Every date from start to end (YYYY-MM-DD), as [{iso, heading: '11 November 2026 Wednesday', short: '11 Nov'}]. */
+function tripDays_(start, end) {
+  var out = [], d = new Date(start + 'T12:00:00Z'), last = new Date(end + 'T12:00:00Z');
+  while (d <= last && out.length < SETUP_MAX_DAYS) {
+    out.push({ iso: d.toISOString().slice(0, 10),
+      heading: d.getUTCDate() + ' ' + MONTHS_LONG[d.getUTCMonth()] + ' ' + d.getUTCFullYear() + ' ' + WEEKDAYS[d.getUTCDay()],
+      short: d.getUTCDate() + ' ' + MONTH_ABBR[d.getUTCMonth()] });
+    d = new Date(d.getTime() + 864e5);
+  }
+  return out;
+}
+
+/** The itinerary doc as HTML in the Kansai Itinerary V2 layout. */
+function tripDocHtml_(spec) {
+  var days = tripDays_(spec.start, spec.end);
+  var first = days[0], last = days[days.length - 1];
+  var a = first.heading.split(' '), z = last.heading.split(' ');
+  // "11–20 November 2026", "28 November – 3 December 2026", "30 December 2026 – 2 January 2027" (like the Kansai title)
+  var range = a[1] === z[1] && a[2] === z[2] ? a[0] + '–' + z.slice(0, 3).join(' ') :
+    a[2] === z[2] ? a[0] + ' ' + a[1] + ' – ' + z.slice(0, 3).join(' ') : a.slice(0, 3).join(' ') + ' – ' + z.slice(0, 3).join(' ');
+  var cell = 'style="border:1px solid #999;padding:4px;vertical-align:top"';
+  function row(t, a, n) { return '<tr><td ' + cell + '>' + t + '</td><td ' + cell + '>' + a + '</td><td ' + cell + '>' + (n || '') + '</td></tr>'; }
+  var h = '<html><head><meta charset="utf-8"></head><body>' +
+    '<h1>' + esc_(spec.name) + ' Trip Itinerary (' + esc_(range) + ')</h1>' +
+    '<p>' + esc_(spec.intro || 'A few lines about the trip go here: who is going, where you are based and what it is for.') + '</p>' +
+    '<h2>Daily Schedule</h2>';
+  days.forEach(function (d, i) {
+    h += '<h3><b>' + esc_(d.heading) + '</b></h3><table style="border-collapse:collapse;width:100%">' +
+      row('<b>Time</b>', '<b>Activity / Details</b>', '<b>Notes &amp; Logistics</b>');
+    if (i === 0) h += row('TBC', 'Departure from ' + esc_(spec.from || 'home') + '<br><i>Flight: TBC</i>', '') +
+      row('TBC', 'Arrival at ' + esc_(spec.place || spec.name), '') +
+      row('TBC', 'Check-in to hotel<br><i>Hotel: TBC</i>', '');
+    else h += row('0900hr', 'Breakfast', '');
+    if (i > 0 && i < days.length - 1) h += row('1000hr', 'Activity<br><i>TBC</i>', '');
+    if (i < days.length - 1) h += row('1230hr', 'Lunch', '') + row('1900hr', 'Dinner', '');
+    else h += row('TBC', 'Check-out', '') + row('TBC', 'Departure from ' + esc_(spec.place || spec.name) + '<br><i>Flight: TBC</i>', '');
+    h += '</table>';
+  });
+  h += '<h2>Back-up Food List</h2><p><i>Back-up places go here: the name in bold, then italic lines starting with "For: ' +
+    esc_(first.short) + ' lunch" and any opening hours, ratings and booking notes.</i></p></body></html>';
+  return h;
+}
+
+/** Creates a Google Doc from HTML in a folder (Drive converts it). Returns the doc id. */
+function createDocFromHtml_(name, html, folderId) {
+  var b = 'jf' + Utilities.getUuid().replace(/-/g, '');
+  var body = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify({ name: name, mimeType: 'application/vnd.google-apps.document', parents: [folderId] }) +
+    '\r\n--' + b + '\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n' + html + '\r\n--' + b + '--';
+  var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+    method: 'post', contentType: 'multipart/related; boundary=' + b, payload: Utilities.newBlob(body).getBytes(),
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+  });
+  if (res.getResponseCode() >= 300) throw new Error('Doc create failed ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  return JSON.parse(res.getContentText()).id;
+}
+
+/** The expense sheet's Setup tab values for a trip (travellers, groups, shares, currency, dates). */
+function setupSheetValues_(spec) {
+  var names = spec.travellers.slice(0, SETUP_MAX_TRAVELLERS);
+  var rows = [];
+  for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) rows.push(names[i] ? [names[i], 'Everyone', 1] : ['', '', '']);
+  return [
+    { range: 'Setup!B6:D12', values: rows },
+    { range: 'Setup!B15:B17', values: [['Everyone'], [''], ['']] },
+    { range: 'Setup!C20', values: [[spec.currency || 'SGD']] },
+    { range: 'Setup!B22:C22', values: [['Local currency', spec.local || spec.currency || 'SGD']] },
+    { range: 'Setup!C35:C36', values: [[spec.start], [spec.end]] }
+  ];
+}
+
+/** Checks and tidies a setup request. Throws 'badtrip' when it can't be a trip. */
+function cleanSpec_(spec) {
+  spec = spec || {};
+  var s = {
+    name: String(spec.name || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+    place: String(spec.place || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+    start: cellDate_(spec.start), end: cellDate_(spec.end),
+    tz: String(spec.tz || 'Asia/Singapore').trim(),
+    currency: String(spec.currency || 'SGD').trim().toUpperCase().slice(0, 3),
+    local: String(spec.local || spec.currency || 'SGD').trim().toUpperCase().slice(0, 3),
+    from: String(spec.from || '').trim().slice(0, 60),
+    intro: String(spec.intro || '').trim().slice(0, 600),
+    organiser: normEmail_(spec.organiser),
+    travellers: (Array.isArray(spec.travellers) ? spec.travellers : String(spec.travellers || '').split(/[,\n]+/))
+      .map(function (t) { return String(t).replace(/\s+/g, ' ').trim().slice(0, 20); }).filter(Boolean)
+  };
+  var ok = s.name && /^\d{4}-\d\d-\d\d$/.test(s.start) && /^\d{4}-\d\d-\d\d$/.test(s.end) && s.end >= s.start &&
+    tripDays_(s.start, s.end).length <= SETUP_MAX_DAYS && s.organiser && /^[A-Z]{3}$/.test(s.currency) && /^[A-Z]{3}$/.test(s.local) &&
+    /^[A-Za-z_]+\/[A-Za-z_\/-]+$|^UTC$/.test(s.tz);
+  if (!ok) throw new Error('badtrip');
+  if (!s.travellers.length) s.travellers = [s.organiser.split('@')[0].slice(0, 20)];
+  return s;
+}
+
+/** A key that isn't taken: 27-03-tokyo, then 27-03-tokyo-2, ... */
+function newTripKey_(spec) {
+  var base = spec.start.slice(2, 7) + '-' + spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  var taken = {};
+  getTrips_(true).forEach(function (t) { taken[t.key] = 1; });
+  membersRows_('Trips').forEach(function (t) { taken[String(t.Key)] = 1; });
+  var key = base, n = 1;
+  while (taken[key]) key = base + '-' + (++n);
+  return key;
+}
+
+/** Makes a trip (folder, doc, sheet, registration, organiser). Returns {key, folder, doc, sheet}. */
+function createTrip_(spec) {
+  spec = cleanSpec_(spec);
+  var tpl = PropertiesService.getScriptProperties().getProperty('TEMPLATE_SHEET');
+  if (!tpl) throw new Error('notemplate');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var key = newTripKey_(spec);
+    var folder = setupFolder_().createFolder(spec.start.slice(2, 4) + '-' + spec.start.slice(5, 7) + ' ' + spec.name);
+    var docId = createDocFromHtml_(spec.name + ' Itinerary', tripDocHtml_(spec), folder.getId());
+    var sheetId = DriveApp.getFileById(tpl).makeCopy(spec.name + ' Expenses', folder).getId();
+    Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: setupSheetValues_(spec) }, sheetId);
+    membersAppend_('Trips', { 'Key': key, 'Name': spec.name, 'Start': spec.start, 'End': spec.end, 'Doc': docId, 'Sheet': sheetId,
+      'PIN': '', 'Time zone': spec.tz, 'Place': spec.place, 'Organiser email': spec.organiser, 'Folder': folder.getId(),
+      'Created': nowText_(), 'Status': 'Active' });
+    membersAppend_('Members', { 'Trip': key, 'Email': spec.organiser, 'Role': 'Organiser', 'Name': spec.travellers[0] || '',
+      'Added': nowText_(), 'Added by': 'Trip setup', 'Status': 'Active' });
+    memberCacheClear_(key, spec.organiser);
+    CacheService.getScriptCache().remove('trips-list');
+    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId };
+  } finally { lock.releaseLock(); }
+}
+
+/** API: a signed-in person on the TRIP_CREATORS list sets up a new trip; they become its organiser. spec is JSON text. */
+function createTrip(token, specJson) {
+  var s = checkSession_(token);
+  if (!s) throw new Error('signin');
+  if (!canCreateTrips_(s.email)) throw new Error('notallowed');
+  rateLimit_('create-' + emailHash_(s.email), 5, 86400, 'toomany');
+  var spec = {};
+  try { spec = JSON.parse(String(specJson || '{}')); } catch (err) { throw new Error('badtrip'); }
+  spec.organiser = s.email;
+  var t = createTrip_(spec);
+  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email) });
+}
+
+/**
+ * Run from the editor: makes a trip from script property SETUP_SPEC (JSON like
+ * {"name":"Tokyo","place":"Japan","start":"2027-03-20","end":"2027-03-27","tz":"Asia/Tokyo","local":"JPY","currency":"SGD",
+ *  "organiser":"you@example.com","travellers":["JY","KA"]}) and logs the links.
+ */
+function setupTrip() {
+  var spec = JSON.parse(PropertiesService.getScriptProperties().getProperty('SETUP_SPEC') || '{}');
+  var t = createTrip_(spec);
+  Logger.log('Trip %s: folder https://drive.google.com/drive/folders/%s doc https://docs.google.com/document/d/%s sheet https://docs.google.com/spreadsheets/d/%s',
+    t.key, t.folder, t.doc, t.sheet);
+}
+
+/**
+ * Run from the editor once: registers the demo trip (task 37) from script properties DEMO_DOC and DEMO_SHEET (a cleaned
+ * copy of the TEST Kansai files with made-up names and amounts, never the live ones). It gets a Trips tab row with no
+ * PIN and no members, and DEMO_TRIP is set to its key, so ?demo=1 opens it read-only. Running it again only updates
+ * DEMO_TRIP.
+ */
+function setupDemo() {
+  var props = PropertiesService.getScriptProperties();
+  var doc = String(props.getProperty('DEMO_DOC') || '').trim(), sheet = String(props.getProperty('DEMO_SHEET') || '').trim();
+  if (!doc || !sheet) throw new Error('Set script properties DEMO_DOC and DEMO_SHEET to the demo copy\'s doc and sheet ids first');
+  var key = 'demo-kansai';
+  if (!membersRows_('Trips').some(function (t) { return String(t.Key) === key; })) {
+    membersAppend_('Trips', { 'Key': key, 'Name': 'Kansai (demo)', 'Start': '2026-11-11', 'End': '2026-11-20', 'Doc': doc, 'Sheet': sheet,
+      'PIN': '', 'Time zone': 'Asia/Tokyo', 'Place': 'Kansai, Japan', 'Organiser email': '', 'Folder': '',
+      'Created': nowText_(), 'Status': 'Active' });
+  }
+  props.setProperty('DEMO_TRIP', key);
+  CacheService.getScriptCache().remove('trips-list');
+  Logger.log('Demo trip registered as %s. Open the app with ?demo=1 to check it.', key);
+}

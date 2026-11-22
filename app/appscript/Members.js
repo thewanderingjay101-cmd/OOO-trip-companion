@@ -23,9 +23,14 @@ var MEMBERS_TABS = {
   'Ballots': ['Vote', 'Email', 'Choice', 'Time'],
   'Notification settings': ['Email', 'Trip', 'Setting', 'Value', 'Updated'],
   'Profiles': ['Email', 'Answers', 'Type', 'Updated'],
-  'Error log': ['Time', 'Ref', 'Function', 'Trip', 'Person', 'Message', 'Detail']
+  'Error log': ['Time', 'Ref', 'Function', 'Trip', 'Person', 'Message', 'Detail'],
+  // added 22 Nov 2026 (beta gate): emails sent (task 35), help requests (task 17), trips set up in the app (task 24)
+  'Email log': ['Time', 'To', 'Kind', 'Trip', 'Provider', 'Status', 'Id', 'Count today', 'Body'],
+  'Support': ['Time', 'Ref', 'Kind', 'Trip', 'Name', 'Email', 'Message', 'Details', 'Sent to', 'Status'],
+  'Trips': ['Key', 'Name', 'Start', 'End', 'Doc', 'Sheet', 'PIN', 'Time zone', 'Place', 'Organiser email', 'Folder', 'Created', 'Status']
 };
-var SESSION_DAYS = 90;            // how long a sign-in lasts
+var MEMBERS_TABS_VERSION = 'v2';  // bump when a tab is added above, so existing sheets get it on first use
+var SESSION_DAYS = 60;            // how long a sign-in lasts (60 days, plan 22 Nov 2026)
 var SESSION_CACHE_SECONDS = 600;  // a checked session is trusted from the cache for 10 minutes
 
 function membersTitle_() {
@@ -75,9 +80,17 @@ function ensureMembersTabs_(id) {
   return missing;
 }
 
+/** Adds tabs that were introduced after the sheet was made, once per MEMBERS_TABS_VERSION (cached 6 h). */
+function membersReady_(id) {
+  var cache = CacheService.getScriptCache(), ck = 'members-tabs-' + MEMBERS_TABS_VERSION;
+  if (cache.get(ck)) return;
+  try { ensureMembersTabs_(id); cache.put(ck, '1', 21600); } catch (err) { console.error('ensureMembersTabs: ' + err.message); }
+}
+
 /** Rows of a tab as objects keyed by header name, each with its sheet row number in _row. */
 function membersRows_(tab) {
   var id = membersId_(true);
+  membersReady_(id);
   var res = Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!A1:Z", { valueRenderOption: 'UNFORMATTED_VALUE' });
   var rows = res.values || [];
   var head = (rows[0] || []).map(String);
@@ -91,6 +104,7 @@ function membersRows_(tab) {
 /** Appends one row to a tab, placing values by header name (columns it doesn't know stay empty). */
 function membersAppend_(tab, obj) {
   var id = membersId_(true);
+  membersReady_(id);
   var head = (Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!1:1").values || [[]])[0].map(String);
   var row = head.map(function (h) { return obj[h] == null ? '' : obj[h]; });
   Sheets.Spreadsheets.Values.append({ values: [row] }, id, "'" + tab + "'!A:A",

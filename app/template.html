@@ -475,6 +475,39 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .ptr.done { transition: transform .25s, opacity .25s; }
 @keyframes ptrspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+/* sign-in, Your trips, Manage people, Get help, demo (beta gate, 22 Nov 2026) */
+.gate label.fl { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 4px 0 -4px; }
+.gate input.em { letter-spacing: 0; font-size: 17px; }
+.gate input.code { letter-spacing: .5em; font-size: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.gate .btn.duck, .btn.duck { background: var(--duck); color: var(--on-duck); border-color: transparent; }
+.gate .alt { text-align: center; font-size: 14px; margin: 2px 0 0; }
+.gate .alt .linkbtn, .gate .alt a { font-size: 14px; }
+.nocard { background: var(--persimmon-soft); color: var(--persimmon); border-radius: var(--r); padding: 12px 14px; font-size: 14px; }
+.nocard b { display: block; font-size: 16px; margin-bottom: 2px; }
+.okcard { background: var(--good-soft); color: var(--good); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
+.tripcard { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); text-decoration: none; color: var(--ink); }
+.tripcard:first-child { border-top: 0; }
+.tripcard .tn { font-weight: 700; font-size: 17px; }
+.tripcard .td { font-size: 13px; color: var(--ink-3); }
+.tripcard .go { margin-left: auto; color: var(--ink-3); }
+.nowpill { background: var(--duck); color: var(--on-duck); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; margin-left: auto; }
+.orgchip { background: var(--accent); color: var(--duck); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.sec-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sec-h h3 { margin: 0; }
+.pcount { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pcount div { background: var(--surface-2); border-radius: 14px; padding: 8px 10px; font-size: 13px; color: var(--ink-2); }
+.pcount b { display: block; font-family: var(--font-display); font-size: 22px; color: var(--ink); }
+.person .pd { display: block; font-size: 13px; font-weight: 500; color: var(--ink-3); overflow-wrap: anywhere; }
+.person .pa { margin-left: auto; flex: none; }
+.person .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); }
+.mg-in textarea, .help-in textarea, .mg-in select, .newtrip input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
+.mg-in textarea, .help-in textarea { min-height: 84px; resize: vertical; }
+.help-opt { text-align: left; justify-content: flex-start; min-height: 52px; cursor: pointer; }
+.help-det { font-size: 12px; color: var(--ink-3); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; }
+.demo-bar { background: var(--accent-soft); color: var(--ink); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
+.newtrip { display: flex; flex-direction: column; gap: 8px; }
+.newtrip .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.errref { font-size: 13px; color: var(--ink-3); }
 </style>
 
 <header class="top">
@@ -573,7 +606,12 @@ function callServer(fn, args, ok, fail) {
   fetch(window.__api, { method: 'POST', redirect: 'follow', credentials: 'omit',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args }) })
     .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
-    .then(function (j) { if (j && j.ok) ok(j.result); else fail(new Error((j && j.error) || 'error')); })
+    .then(function (j) {
+      if (j && j.ok) { ok(j.result); return; }
+      // an unexpected error carries a reference (JF-XXXXXX) that Get help sends along
+      var e = new Error((j && j.error) || 'error'); if (j && j.ref) { e.ref = j.ref; window.__lastRef = j.ref; }
+      fail(e);
+    })
     .catch(function (err) { fail(err); });
 }
 function startApp(DATA) {
@@ -1333,13 +1371,22 @@ function startApp(DATA) {
   function renderMe() {
     var h = '', names = travellers();
     // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is until email sign-in)
-    h += '<section class="section"><h3>Who are you?</h3>' + (meOk() ?
+    h += '<section class="section"><h3>Who are you?</h3>' + (ME() && ME().name ?
+      '<p class="hint">You\'re <b>' + esc(ME().name) + '</b> on this trip. It\'s linked to your email, so every phone you sign in on uses it.' + (isOrganiser() ? '' : ' Your organiser can change it.') + '</p>' : meOk() ?
       '<p class="hint">This phone is <b>' + esc(state.me) + '</b>. Requests and votes from it are sent under that name. It is set once per phone and can\'t be changed here.</p>' :
       '<p class="hint">Pick your name. It is set once on this phone and can\'t be changed afterwards.</p>' +
       '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') + '</section>';
     var B = DATA.boot;
+    // signed in with email (task 7)
+    if (B && B.url && ME()) {
+      h += '<section class="section"><h3>Signed in</h3><p class="hint">As <b>' + esc(ME().email) + '</b>' + (isOrganiser() ? ' · organiser of this trip' : '') + '. This phone stays signed in for 60 days.</p>' +
+        '<div class="actions"><a class="btn" href="' + esc(B.url + '?trips=1' + (B.st ? '&st=' + B.st : '')) + '" target="_top">Your trips</a><button type="button" class="btn" data-signout>Sign out</button></div></section>';
+    } else if (B && B.url && B.pages && !DATA.demo) {
+      h += '<section class="section"><h3>Sign in with your email</h3><p class="hint">Got an invite from your organiser? Sign in with that email to see all your trips on any phone.</p>' +
+        '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in</a></section>';
+    }
     if (B && B.url) {
-      var ksq = B.ks ? '&ks=' + encodeURIComponent(B.ks) : '';
+      var ksq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + (B.st ? '&st=' + B.st : '');
       var others = (B.trips || []).filter(function (t) { return t.key !== META.key; }).slice().reverse();
       h += '<section class="section"><h3>Other trips</h3>' + (others.length ? '<div class="list">' + others.map(function (t) {
         return '<div class="li"><a class="t" href="' + esc(B.url + '?trip=' + encodeURIComponent(t.key) + ksq) + '" target="_top">' + esc(t.name) + '</a><span class="r">' + esc(rangeText(t.start, t.end)) + '</span></div>';
@@ -1359,6 +1406,8 @@ function startApp(DATA) {
         return '<button type="button" data-theme-set="' + o[0] + '" aria-pressed="' + (thm === o[0]) + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
       '<p class="hint">Auto follows your phone\'s setting. Saved on this phone only.</p></section>';
+    h += '<section class="section"><h3>Help</h3><div class="actions"><button type="button" class="btn" data-help>Get help</button>' +
+      '<a class="btn" href="' + esc(window.__jfPolicies || '#') + '" target="_blank" rel="noopener">Privacy, credits and terms</a></div></section>';
     return h;
   }
 
@@ -1449,6 +1498,13 @@ function startApp(DATA) {
   function snip(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
   function inboxRow(r) { return (state.inbox || []).filter(function (m) { return m.row === r; })[0]; }
   function meOk() { return !!state.me && travellers().indexOf(state.me) > -1; }
+  // signed in (task 7): the member's linked name is "who" on every phone they sign in on
+  function ME() { return DATA.me || null; }
+  function isOrganiser() { return !!(ME() && ME().role === 'Organiser'); }
+  function syncMe() { if (ME() && ME().name) { state.me = ME().name; store(SK + 'me', state.me); } }
+  var DEMO_MSG = 'This is the demo trip, so nothing is sent. Sign in to your own trip to send requests.';
+  // an unexpected server error carries a reference (JF-XXXXXX) that Get help sends along
+  function refT(err) { return err && err.ref ? ' (Ref ' + err.ref + ')' : ''; }
   // still open messages sent from this phone's name: the number on the clock button
   function openCount() {
     if (!state.inbox || !meOk()) return 0;
@@ -1523,6 +1579,7 @@ function startApp(DATA) {
   function sendDraft() {
     var text = (state.draft || '').trim();
     if (!text || state.sending || !CAN_RUN) return;
+    if (DATA.demo) { state.toast = DEMO_MSG; drawChat(); return; }
     if (!meOk()) { askWho(); return; }
     state.sending = true; state.toast = ''; drawChat();
     if (state.ask && !state.replyTo) {
@@ -1536,7 +1593,7 @@ function startApp(DATA) {
         },
         function (err) {
           state.sending = false;
-          state.toast = /busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't start the vote. Check your connection and try again.";
+          state.toast = /busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't start the vote. Check your connection and try again." + refT(err);
           drawChat();
         });
       return;
@@ -1550,14 +1607,14 @@ function startApp(DATA) {
       },
       function (err) {
         state.sending = false;
-        state.toast = /busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again.";
+        state.toast = /busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again." + refT(err);
         drawChat();
       });
   }
   // the chat bar is drawn once and only updated here, so typing is never interrupted by a re-render
   function drawChat() {
     var bar = document.getElementById('chatbar');
-    var show = CAN_RUN && state.tab !== 'me';
+    var show = CAN_RUN && state.tab !== 'me' && state.tab !== 'manage';
     bar.hidden = !show; document.body.classList.toggle('has-chat', show);
     if (!show) return;
     var n = openCount(), hb = document.getElementById('chat-hist');
@@ -1660,10 +1717,11 @@ function startApp(DATA) {
     return '<section class="section"><h3>' + (live.length ? 'Open votes' : 'Recent votes') + '</h3>' + live.concat(past).map(voteHtml).join('') + '</section>';
   }
   function sendVote(fn, id, choice) {
+    if (DATA.demo) { state.toast = DEMO_MSG; drawChat(); return; }
     if (!meOk()) { goTab('me'); return; }
     callServer(fn, [window.__tripKey || META.key, window.__tripCred, id, state.me, choice],
       function (json) { state.votes = JSON.parse(json).votes || []; render(); },
-      function (err) { state.toast = /closed/.test(String(err && err.message || err)) ? 'That vote has closed.' : "Couldn't save your vote. Try again."; votesLoading = false; loadVotes(); drawChat(); });
+      function (err) { state.toast = /closed/.test(String(err && err.message || err)) ? 'That vote has closed.' : "Couldn't save your vote. Try again." + refT(err); votesLoading = false; loadVotes(); drawChat(); });
   }
   function renderGroup() {
     var h = votesSection() + overviewHtml(DATA.trip), names = travellers();
@@ -1676,12 +1734,188 @@ function startApp(DATA) {
         '<button type="button" class="btn" data-go="requests" style="justify-content:center">My requests</button></section>';
     }
     if (names.length) {
-      h += '<section class="section"><h3>People</h3><div class="list">' + names.map(function (n) {
+      h += '<section class="section">' + (isOrganiser() ? '<div class="sec-h"><h3>People</h3><span class="orgchip">You\'re the organiser</span></div>' : '<h3>People</h3>') + '<div class="list">' + names.map(function (n) {
         var me = n === state.me;
         return '<div class="person"><span class="av">' + esc(n.slice(0, 3)) + '</span><span class="pn">' + esc(n) + (me ? ' <span class="hint">(you)</span>' : '') + '</span></div>';
-      }).join('') + '</div>' + (meOk() ? '' : '<p class="hint">Tell us which one is you in <a href="#me" data-go="me">Me</a>.</p>') + '</section>';
+      }).join('') + '</div>' + (meOk() ? '' : '<p class="hint">Tell us which one is you in <a href="#me" data-go="me">Me</a>.</p>') +
+        (isOrganiser() && CAN_RUN ? '<button type="button" class="btn primary" data-go="manage" style="justify-content:center">Manage people</button>' : '') + '</section>';
+    } else if (isOrganiser() && CAN_RUN) {
+      h += '<section class="section"><div class="sec-h"><h3>People</h3><span class="orgchip">You\'re the organiser</span></div>' +
+        '<button type="button" class="btn primary" data-go="manage" style="justify-content:center">Manage people</button></section>';
     }
     return h;
+  }
+
+  /* ---------- Manage people (organisers only, task 8; every call is checked again on the server) ---------- */
+  var peopleLoading = false;
+  function loadPeople() {
+    if (peopleLoading || !CAN_RUN) return;
+    peopleLoading = true;
+    callServer('getPeople', [window.__tripKey || META.key, window.__tripCred],
+      function (json) { peopleLoading = false; state.people = JSON.parse(json); if (state.tab === 'manage') render(); },
+      function (err) { peopleLoading = false; state.people = { people: [], failed: true }; state.mgMsg = mgErr(err); if (state.tab === 'manage') render(); });
+  }
+  function mgErr(err) {
+    var c = String(err && err.message || err);
+    return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
+      bademail: 'Check the email addresses.', mailcap: 'The app has sent its emails for today. Try again tomorrow.',
+      taken: 'Someone else on the trip already has that name.', self: 'You can\'t remove the organiser.',
+      notallowed: 'This trip never had a PIN, so it stays sign-in only.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
+      'Couldn\'t do that. Check your connection and try again.' + refT(err);
+  }
+  function mgCall(fn, extra, okMsg) {
+    if (state.mgBusy) return;
+    state.mgBusy = true; sheetClose(); render();
+    callServer(fn, [window.__tripKey || META.key, window.__tripCred].concat(extra), function (json) {
+      var r = JSON.parse(json);
+      state.mgBusy = false;
+      if (r.people) state.people = r; else if (r.access && state.people) state.people.access = r.access;
+      state.mgMsg = typeof okMsg === 'function' ? okMsg(r) : okMsg || '';
+      render();
+    }, function (err) { state.mgBusy = false; state.mgMsg = mgErr(err); render(); });
+  }
+  function mgPerson(email) { return ((state.people && state.people.people) || []).filter(function (p) { return p.email === email; })[0]; }
+  function shortWhen(s) { return String(s || '').replace(/:\d\d$/, '').slice(0, 16); }
+  function renderManage() {
+    var P = state.people;
+    if (!P) { loadPeople(); return '<section class="section"><p class="hint">Loading…</p></section>'; }
+    var ppl = P.people || [], h = '';
+    var wait = ppl.filter(function (p) { return p.status === 'Invited'; });
+    var joined = ppl.filter(function (p) { return p.status === 'Active'; });
+    var removed = ppl.filter(function (p) { return p.status === 'Removed'; });
+    var phones = joined.reduce(function (a, p) { return a + (p.phones || 0); }, 0);
+    if (state.mgMsg) h += '<p class="hint" role="status" style="margin:0 0 4px">' + esc(state.mgMsg) + '</p>';
+    if (state.mgBusy) h += '<p class="hint" role="status">Working…</p>';
+    h += '<section class="section"><div class="pcount"><div><b>' + joined.length + '</b>Joined</div><div><b>' + wait.length + '</b>Waiting</div><div><b>' + phones + '</b>Phones signed in</div></div></section>';
+    h += '<section class="section mg-in"><h3>Invite people</h3><p class="hint">Type their emails, one per line or separated by commas. Each gets an email with a link to sign in. They can see and edit the trip.</p>' +
+      '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com">' + esc(state.mgDraft || '') + '</textarea>' +
+      '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>Send invites</button></section>';
+    if (wait.length) {
+      h += '<section class="section"><h3>Waiting to join</h3><div class="list">' + wait.map(function (p) {
+        return '<div class="person"><span class="av dash" aria-hidden="true"></span><span class="pn">' + esc(p.email) + '<span class="pd">Invited ' + esc(shortWhen(p.invited)) + '</span></span>' +
+          '<button type="button" class="btn pa" data-mg-resend="' + esc(p.email) + '">Resend</button></div>';
+      }).join('') + '</div></section>';
+    }
+    h += '<section class="section"><h3>Joined</h3>' + (joined.length ? '<div class="list">' + joined.map(function (p) {
+      var bits = [p.email, p.phones ? p.phones + ' phone' + (p.phones === 1 ? '' : 's') : 'not signed in', p.seen ? 'seen ' + shortWhen(p.seen) : ''].filter(Boolean);
+      return '<div class="person"><span class="av">' + esc((p.name || p.email).slice(0, 3)) + '</span><span class="pn">' + esc(p.name || p.email.split('@')[0]) +
+        (p.me ? ' <span class="hint">(you)</span>' : '') + (p.role === 'Organiser' ? ' <span class="orgchip">Organiser</span>' : '') + '<span class="pd">' + esc(bits.join(' · ')) + '</span></span>' +
+        '<button type="button" class="btn pa" data-mg-more="' + esc(p.email) + '" aria-label="Options for ' + esc(p.name || p.email) + '">…</button></div>';
+    }).join('') + '</div>' : '<p class="hint">Nobody has joined yet.</p>') + '</section>';
+    h += '<section class="section"><h3>How people open the trip</h3>' + (P.access === 'pin' ?
+      '<p class="hint">With the trip PIN, or by signing in. Anyone who has the PIN can open the trip, and you can\'t see who they are. Move to sign-in only once everyone has joined.</p>' +
+      '<button type="button" class="btn" data-mg-access="signin" style="align-self:flex-start">Move to sign-in only</button>' :
+      '<p class="hint">Sign-in only. Only the people above can open the trip, each with their own email.</p>' +
+      (P.hasPin ? '<button type="button" class="btn" data-mg-access="pin" style="align-self:flex-start">Turn the PIN back on</button>' : '')) + '</section>';
+    if (removed.length) h += '<section class="section"><h3>Removed</h3><p class="hint">' + removed.map(function (p) { return esc(p.name || p.email); }).join(', ') +
+      '. Their past expenses and votes stay. Invite them again to bring them back.</p></section>';
+    return h;
+  }
+  function mgClick(e) {
+    var el;
+    if ((el = e.target.closest('[data-mg-invite]'))) {
+      var ta = document.getElementById('mg-emails'), v = ta ? ta.value.trim() : '';
+      if (!v) { state.mgMsg = 'Type at least one email.'; render(); return true; }
+      state.mgDraft = v;
+      mgCall('invitePeople', [v], function (r) {
+        state.mgDraft = '';
+        var out = [];
+        if (r.sent) out.push('Sent ' + r.sent + ' invite' + (r.sent === 1 ? '' : 's') + '.');
+        if (r.already && r.already.length) out.push(r.already.join(', ') + (r.already.length === 1 ? ' is' : ' are') + ' already on the trip.');
+        if (r.failed && r.failed.length) { out.push('Couldn\'t email ' + r.failed.join(', ') + '. Try Resend later.'); }
+        return out.join(' ');
+      });
+      return true;
+    }
+    if ((el = e.target.closest('[data-mg-resend]'))) { var em = el.getAttribute('data-mg-resend'); mgCall('resendInvite', [em], 'Sent again to ' + em + '.'); return true; }
+    if ((el = e.target.closest('[data-mg-more]'))) {
+      var p = mgPerson(el.getAttribute('data-mg-more')); if (!p) return true;
+      state.mgEmail = p.email;
+      var self = p.me || p.role === 'Organiser';
+      sheetOpen('<h3>' + esc(p.name || p.email) + '</h3><p class="hint">' + esc(p.email) + '</p>' +
+        '<button type="button" class="btn help-opt" data-mg-name>' + (p.name ? 'Change their name on the trip (' + esc(p.name) + ')' : 'Link their name on the trip') + '</button>' +
+        '<button type="button" class="btn help-opt" data-mg-resend="' + esc(p.email) + '">Email them a sign-in link</button>' +
+        (p.phones ? '<button type="button" class="btn help-opt" data-mg-signout>Sign out of all phones (' + p.phones + ')</button>' : '') +
+        (self ? '' : '<button type="button" class="btn help-opt" data-mg-remove style="color:var(--persimmon)">Remove from the trip</button>') +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+      return true;
+    }
+    if (e.target.closest('[data-mg-name]')) {
+      var q = mgPerson(state.mgEmail); if (!q) return true;
+      var taken = ((state.people && state.people.people) || []).filter(function (x) { return x.status !== 'Removed' && x.email !== q.email; }).map(function (x) { return x.name; });
+      sheetOpen('<h3>Which name is ' + esc(q.email) + '?</h3><p class="hint">Their expenses, requests and votes stay under this name on every phone.</p><div class="who">' +
+        travellers().map(function (n) { var t = taken.indexOf(n) > -1; return '<button type="button" class="btn" data-mg-link="' + esc(n) + '"' + (t ? ' disabled title="Already linked"' : '') + ' aria-pressed="' + (q.name === n) + '">' + esc(n) + '</button>'; }).join('') + '</div>' +
+        (q.name ? '<button type="button" class="linkbtn" data-mg-link="" style="align-self:flex-start">Unlink ' + esc(q.name) + '</button>' : '') +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+      return true;
+    }
+    if ((el = e.target.closest('[data-mg-link]'))) { var nm = el.getAttribute('data-mg-link'); mgCall('linkName', [state.mgEmail, nm], nm ? state.mgEmail + ' is now ' + nm + '.' : 'Name unlinked.'); return true; }
+    if (e.target.closest('[data-mg-signout]')) { mgCall('signOutPerson', [state.mgEmail], 'Signed ' + state.mgEmail + ' out of every phone. They can sign back in with a new code.'); return true; }
+    if (e.target.closest('[data-mg-remove]')) {
+      sheetOpen('<h3>Remove ' + esc(state.mgEmail) + '?</h3><p class="hint">Their phones lose this trip at once. Their past expenses and votes stay as they are.</p>' +
+        '<button type="button" class="btn primary" data-mg-remove-ok style="justify-content:center;min-height:44px">Remove</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+      return true;
+    }
+    if (e.target.closest('[data-mg-remove-ok]')) { mgCall('removePerson', [state.mgEmail], 'Removed ' + state.mgEmail + '.'); return true; }
+    if ((el = e.target.closest('[data-mg-access]'))) {
+      var mode = el.getAttribute('data-mg-access'), w = ((state.people && state.people.people) || []).filter(function (x) { return x.status === 'Invited'; }).length;
+      sheetOpen((mode === 'signin' ?
+        '<h3>Move to sign-in only?</h3><p class="hint">The PIN stops working, and so does every Home Screen icon set up with it. Everyone opens the trip by signing in with the email you invited.' +
+          (w ? ' <b>' + w + ' ' + (w === 1 ? 'person hasn\'t' : 'people haven\'t') + ' joined yet.</b>' : '') + ' You can turn the PIN back on later.</p>' +
+          '<button type="button" class="btn primary" data-mg-access-ok="signin" style="justify-content:center;min-height:44px">Move to sign-in only</button>' :
+        '<h3>Turn the PIN back on?</h3><p class="hint">Anyone with the trip PIN can open the trip again.</p>' +
+          '<button type="button" class="btn primary" data-mg-access-ok="pin" style="justify-content:center;min-height:44px">Turn the PIN back on</button>') +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+      return true;
+    }
+    if ((el = e.target.closest('[data-mg-access-ok]'))) {
+      var md = el.getAttribute('data-mg-access-ok');
+      mgCall('setTripAccess', [md], md === 'signin' ? 'This trip is now sign-in only.' : 'The PIN works again.');
+      return true;
+    }
+    return false;
+  }
+
+  /* ---------- Get help inside a trip (task 17): "A question about the plan" just opens the chat bar ---------- */
+  function helpDetails() {
+    var how = DATA.demo ? 'demo' : ME() ? 'email ' + ME().email : 'PIN';
+    return { trip: META.key, signedIn: how, phone: navigator.userAgent.slice(0, 120), version: String(DATA.generated_at || ''), lastRef: window.__lastRef || '', where: state.tab };
+  }
+  function helpClick(e) {
+    if (e.target.closest('[data-help]')) {
+      sheetOpen('<h3>Get help</h3><p class="hint">What\'s it about?</p>' +
+        '<button type="button" class="btn help-opt" data-hk="plan"><span><b>A question about the plan</b><br><span class="hint">Ask in the chat bar. It goes to the trip.</span></span></button>' +
+        '<button type="button" class="btn help-opt" data-hk="access"><span><b>Someone can\'t get in</b><br><span class="hint">Goes to the trip\'s organiser.</span></span></button>' +
+        '<button type="button" class="btn help-opt" data-hk="bug"><span><b>Something isn\'t working</b><br><span class="hint">Goes to the Just Follow team.</span></span></button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+      return true;
+    }
+    var k = e.target.closest('[data-hk]');
+    if (k) {
+      var kind = k.getAttribute('data-hk');
+      if (kind === 'plan') { sheetClose(); if (state.tab === 'me' || state.tab === 'manage') goTab('plan'); var ta = document.getElementById('chat-text'); if (ta) ta.focus(); return true; }
+      state.helpKind = kind;
+      var d = helpDetails();
+      sheetOpen('<form class="help-in" id="help-f" style="display:flex;flex-direction:column;gap:10px"><h3>' + (kind === 'access' ? 'Someone can\'t get in' : 'Something isn\'t working') + '</h3>' +
+        '<label for="help-t" class="sr">What happened?</label><textarea id="help-t" maxlength="1500" required placeholder="' + (kind === 'access' ? 'Who can\'t get in, and what do they see?' : 'What happened, and what did you expect?') + '"></textarea>' +
+        (ME() ? '' : '<input class="em" id="help-e" type="email" autocomplete="email" placeholder="Your email, so we can reply" style="font:inherit;font-size:16px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink)">') +
+        '<div class="help-det">We\'ll send along: trip ' + esc(META.name) + ', signed in with ' + esc(d.signedIn) + ', this phone (' + esc(d.phone.slice(0, 60)) + ')' + (d.lastRef ? ', last error ' + esc(d.lastRef) : '') + '.</div>' +
+        '<button type="submit" class="btn duck" style="justify-content:center">Send</button><p class="hint" id="help-msg" role="status" aria-live="polite"></p>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+      document.getElementById('help-f').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var t = document.getElementById('help-t').value.trim(), em = document.getElementById('help-e'), m = document.getElementById('help-msg');
+        if (!t) return;
+        m.textContent = 'Sending…';
+        callServer('sendHelp', [window.__tripKey || META.key, window.__tripCred, state.helpKind, t, JSON.stringify(helpDetails()), em ? em.value : ''],
+          function (json) { var r = JSON.parse(json); sheetOpen('<h3>Sent</h3><p class="hint">' + (r.to === 'organiser' ? 'Your organiser' : 'The Just Follow team') + ' will get back to you. Your reference is <b>' + esc(r.ref) + '</b>.</p><button type="button" class="btn" data-sheet-close style="justify-content:center">Done</button>'); },
+          function (err) { m.textContent = /busy/.test(String(err && err.message)) ? 'Lots of help requests just now. Try again in a few minutes.' : 'Couldn\'t send. Check your connection and try again.' + refT(err); });
+      });
+      setTimeout(function () { var ta = document.getElementById('help-t'); if (ta) ta.focus(); }, 50);
+      return true;
+    }
+    return false;
   }
 
   /* ---------- shell ---------- */
@@ -1694,17 +1928,19 @@ function startApp(DATA) {
   var TABS = ['group', 'bookings', 'plan', 'expenses', 'me'];
   function render() {
     var t = state.tab, n = travellers().length;
-    var eyebrows = { group: 'Group', bookings: 'Bookings', plan: 'Plan', expenses: 'Expenses', me: 'Me', requests: 'Only you see this list' };
+    if (t === 'manage' && !isOrganiser()) t = state.tab = 'group';
+    var eyebrows = { group: 'Group', bookings: 'Bookings', plan: 'Plan', expenses: 'Expenses', me: 'Me', requests: 'Only you see this list', manage: 'Group · organiser' };
     document.getElementById('eyebrow').textContent = eyebrows[t];
     document.getElementById('title').textContent = t === 'group' ? META.name + (n ? ' · ' + n + ' traveller' + (n === 1 ? '' : 's') : '') :
-      t === 'me' ? (meOk() ? state.me : 'Me') : t === 'requests' ? 'My requests' : tripTitle();
+      t === 'me' ? (meOk() ? state.me : 'Me') : t === 'requests' ? 'My requests' : t === 'manage' ? 'Manage people' : tripTitle();
     TABS.forEach(function (x) {
       var a = document.getElementById('tab-' + x);
-      if (x === t || (t === 'requests' && x === state.from)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      if (x === t || (t === 'requests' && x === state.from) || (t === 'manage' && x === 'group')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     renderDays();
     var body = t === 'plan' ? renderPlan() : t === 'group' ? renderGroup() : t === 'bookings' ? renderBookings() :
-      t === 'me' ? renderMe() : t === 'requests' ? renderRequests() : renderExpenses();
+      t === 'me' ? renderMe() : t === 'requests' ? renderRequests() : t === 'manage' ? renderManage() : renderExpenses();
+    if (DATA.demo) body = '<div class="demo-bar"><b>Demo trip.</b> Made-up names and amounts. Look around: nothing here can be changed. <a href="' + esc((DATA.boot && DATA.boot.url) || '') + '" target="_top">Sign in</a></div>' + body;
     body += '<div class="foot"><div class="trailrow" aria-hidden="true"><i></i>' + DUCKS('pair', 22) + '</div><span class="tag">We plan. You just follow.</span><span>' + esc(refreshedText()) + (LIVE ? ' · Pull down to refresh' : '') + '</span></div>';
     view.innerHTML = body;
     document.getElementById('group-dot').hidden = !needsMyVote();
@@ -1715,7 +1951,7 @@ function startApp(DATA) {
     var h = (location.hash || '').replace('#', '');
     if (h === 'trip') h = 'bookings';
     if (h === 'inbox') h = 'requests';
-    state.tab = TABS.indexOf(h) > -1 || h === 'requests' ? h : 'plan';
+    state.tab = TABS.indexOf(h) > -1 || h === 'requests' || h === 'manage' ? h : 'plan';
   }
   function pickDay() {
     var today = tokyoToday();
@@ -1729,6 +1965,7 @@ function startApp(DATA) {
   function goTab(t) {
     if (t === 'requests' && state.tab !== 'requests') state.from = state.tab;
     if (t !== 'requests') state.toast = '';
+    if (t === 'manage') { state.people = null; state.mgMsg = ''; }
     state.tab = t;
     try { history.replaceState(null, '', '#' + t); } catch (err) {}
     render(); window.scrollTo(0, 0);
@@ -1754,12 +1991,19 @@ function startApp(DATA) {
     }
     var mo = e.target.closest('[data-me-ok]');
     if (mo) {
-      if (!meOk()) { state.me = mo.getAttribute('data-me-ok'); store(SK + 'me', state.me); }
+      if (!meOk()) {
+        state.me = mo.getAttribute('data-me-ok'); store(SK + 'me', state.me);
+        if (ME() && !ME().name && CAN_RUN) callServer('setMyName', [window.__tripKey || META.key, window.__tripCred, state.me],
+          function (json) { DATA.me.name = JSON.parse(json).name; syncMe(); render(); },
+          function (err) { if (/taken/.test(String(err && err.message))) { state.me = null; store(SK + 'me', ''); state.toast = 'Someone else on this trip already has that name. Ask your organiser.'; render(); } });
+      }
       sheetClose(); render();
       if (mo.hasAttribute('data-me-send')) sendDraft();
       return;
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { sheetClose(); return; }
+    if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
+    if (helpClick(e) || mgClick(e)) return;
     var rr = e.target.closest('[data-ibx-re]');
     if (rr) { state.replyTo = Number(rr.getAttribute('data-ibx-re')) || 0; drawChat(); var t = document.getElementById('chat-text'); if (t) t.focus(); return; }
     if (e.target.closest('[data-ibx-cancel]')) { state.replyTo = 0; drawChat(); return; }
@@ -1796,6 +2040,7 @@ function startApp(DATA) {
   state.cur = store(SK + 'cur');
   state.shares = store(SK + 'shares') === 'people' ? 'people' : 'groups';
   state.me = store(SK + 'me');
+  syncMe();
   fromHash();
   render();
   if (CAN_RUN && state.inbox === null) loadInbox();
@@ -1807,6 +2052,7 @@ function startApp(DATA) {
       nd.boot = nd.boot || DATA.boot;
       markFerries(nd.plan && nd.plan.days);
       DATA = nd; days = DATA.plan.days; LIVE = DATA.mode === 'live';
+      syncMe();
       document.getElementById('sub').textContent = '';
       if (!days.some(function (d) { return d.date === state.day; })) state.day = pickDay();
       if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); }
@@ -1849,7 +2095,7 @@ function startApp(DATA) {
   });
 }
 
-/* ---------- PIN gate (Apps Script build: data is fetched only after the PIN checks out) ---------- */
+/* ---------- Gate: email sign-in (task 7), the trip PIN, the demo trip (task 37). Data is fetched only after a check passes ---------- */
 (function () {
   'use strict';
   var raw = document.getElementById('trip-data').textContent.trim();
@@ -1857,8 +2103,9 @@ function startApp(DATA) {
   var boot = null;
   try { boot = JSON.parse(document.getElementById('trip-boot').textContent.trim() || 'null'); } catch (e) {}
   // GitHub Pages copy: the page is static, so it reads the link itself and talks to Apps Script's JSON API
+  var q = new URLSearchParams(location.search);
   if (boot && boot.api) {
-    var q = new URLSearchParams(location.search), ksMap = {};
+    var ksMap = {};
     String(q.get('ks') || '').split(',').slice(0, 30).forEach(function (part) {
       var m = /^([A-Za-z0-9_.-]{1,64}):([A-Za-z0-9_-]{16,64})$/.exec(part.trim());
       if (m) ksMap[m[1]] = m[2];
@@ -1875,14 +2122,28 @@ function startApp(DATA) {
   var view = document.getElementById('view');
   document.getElementById('days').hidden = true;
   document.querySelector('nav.tabbar').hidden = true;
-  document.getElementById('eyebrow').textContent = 'Trips';
-  document.getElementById('title').textContent = 'Just Follow';
+  document.getElementById('eyebrow').textContent = 'Just Follow';
+  document.getElementById('title').textContent = 'Sign in';
   if (!boot || !boot.any) {
     document.getElementById('sub').textContent = '';
     view.innerHTML = '<div class="section gate"><h3>No trip set up yet</h3><p class="hint">Ask your organiser to add the trip.</p></div>';
     return;
   }
-  // Trips this device has unlocked before: localStorage 'trip-<key>-pin' holds 'k:<key>'. Only these are ever listed.
+  if (boot.pages) {
+    boot.demo = q.get('demo') === '1';
+    boot.signin = q.get('signin') || '';
+    boot.trips = q.get('trips') === '1';
+    boot.login = q.has('signin');
+  }
+  // Email sign-in: the session token is kept on the device and, like trip keys, in the link (st=), because a
+  // Home Screen icon on iPhone forgets its storage when closed. Treat the link like a password.
+  var stQ = /^[a-f0-9]{64}$/.test(q.get('st') || '') ? q.get('st') : '';
+  var SESSION = stQ || (/^[a-f0-9]{64}$/.test(store('jf-session') || '') ? store('jf-session') : '');
+  if (stQ) store('jf-session', stQ);
+  window.__jfSession = SESSION;
+  var POLICIES = 'https://thewanderingjay101-cmd.github.io/OOO-trip-companion/policies/';
+  window.__jfPolicies = POLICIES;
+  // Trips this device has unlocked with a PIN before: localStorage 'trip-<key>-pin' holds 'k:<key>'. Only these are ever listed.
   function savedCreds() {
     var out = {};
     try {
@@ -1897,7 +2158,7 @@ function startApp(DATA) {
     return out;
   }
   var want = boot.trip || '';
-  // Add to Home Screen steps (Trip tab and the ?setup=1 screen)
+  // Add to Home Screen steps (Me tab and the ?setup=1 screen)
   var SHARE_IC = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Share"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
   var HS_IPHONE = '<b>iPhone:</b> in Safari, tap Share ' + SHARE_IC + ', then <b>Add to Home Screen</b> and <b>Add</b>.';
   var HS_ANDROID = '<b>Android:</b> in Chrome, tap the menu <b>⋮</b>, then <b>Add to Home screen</b> (it may say <b>Install app</b>). It is named Just Follow.';
@@ -1908,14 +2169,37 @@ function startApp(DATA) {
     '<ellipse cx="70" cy="44" rx="10" ry="6" fill="#F6B92B"/><circle cx="77" cy="36" r="5" fill="#F6B92B"/><path d="M81 34.5l7 1.5l-7 2z" fill="#F2643D"/><circle cx="78.5" cy="34.5" r="1.3" fill="#1B2340"/></g></svg>';
   window.__oooLogo = LOGO;
   view.innerHTML = '<div class="splash" id="splash" hidden>' + LOGO + '<h3>Just Follow</h3><p>Lining up the ducklings…</p>' + DUCKS('row', 40) + '</div>' +
-    '<form class="section gate" id="gate" autocomplete="off">' +
+    // sign in with an email code (task 7)
+    '<div id="signin" hidden><div class="splash" style="padding-top:16px">' + LOGO + '<h3>Just Follow</h3><p>We plan. You just follow.</p></div>' +
+    '<form class="section gate" id="si-email" autocomplete="on">' +
+    '<h3>Sign in</h3><p class="hint">We\'ll email you a 6-digit code. No password needed.</p>' +
+    '<label for="si-em" class="fl">Email</label>' +
+    '<input id="si-em" class="em" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" required>' +
+    '<button type="submit" class="btn duck" id="si-send">Email me a code</button>' +
+    '<p class="hint" id="si-msg" role="status" aria-live="polite"></p></form>' +
+    '<form class="section gate" id="si-code" autocomplete="off" hidden>' +
+    '<h3>Check your email</h3><p class="hint" id="si-sent"></p>' +
+    '<label for="si-c" class="sr">6-digit code</label>' +
+    '<input id="si-c" class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required>' +
+    '<button type="submit" class="btn duck" id="si-go">Sign in</button>' +
+    '<p class="hint" id="si-cmsg" role="status" aria-live="polite"></p>' +
+    '<p class="alt">No email? Check spam. <button type="button" class="linkbtn" id="si-again">Send a new code</button> · <button type="button" class="linkbtn" id="si-other">Use a different email</button></p></form>' +
+    '<div class="gate" id="si-none" hidden></div>' +
+    '<p class="alt gate"><button type="button" class="linkbtn" id="to-pin">Have a trip PIN? Open with the PIN</button></p></div>' +
+    // the trip PIN (still works for trips that haven't moved to sign-in)
+    '<form class="section gate" id="gate" autocomplete="off" hidden>' +
     '<h3>Open your trip</h3><p class="hint">Enter the PIN your organiser shared. We’ll remember it after that, so you can just follow.</p>' +
     '<label for="pin" class="sr">Trip PIN</label>' +
     '<input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN" required>' +
     '<button type="submit" class="btn primary" id="unlock">Open trip</button>' +
-    '<p class="hint" id="gate-msg" role="status" aria-live="polite"></p></form>';
+    '<p class="hint" id="gate-msg" role="status" aria-live="polite"></p>' +
+    '<p class="alt"><button type="button" class="linkbtn" id="to-signin">Sign in with your email instead</button></p></form>' +
+    '<div id="yourtrips" hidden></div>' +
+    '<div id="gate-help" hidden></div>' +
+    '<p class="alt gate" id="gate-foot"><button type="button" class="linkbtn" id="gh-open">Get help</button> · <a href="?demo=1">See a demo trip</a> · <a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy and terms</a></p>';
   var form = document.getElementById('gate'), input = document.getElementById('pin'), msg = document.getElementById('gate-msg'), btn = document.getElementById('unlock');
   var splash = document.getElementById('splash'), sub = document.getElementById('sub');
+  var signin = document.getElementById('signin'), yourtrips = document.getElementById('yourtrips'), foot = document.getElementById('gate-foot');
   if (boot.setup) {
     var keepQ = new URLSearchParams(location.search); keepQ.delete('setup');
     try { history.replaceState(null, '', location.pathname + (keepQ.toString() ? '?' + keepQ.toString() : '')); } catch (e) {}
@@ -1924,58 +2208,73 @@ function startApp(DATA) {
       '<p class="hint">The icon opens every trip you have unlocked. Keep it to yourself: it works like your PINs.</p>' +
       '<p class="hint"><a href="' + esc(location.pathname + (keepQ.toString() ? '?' + keepQ.toString() : '')) + '">Done, open Just Follow</a></p></div>');
     document.getElementById('days').hidden = true;
-    document.getElementById('gate').hidden = true;
+    foot.hidden = true;
     sub.textContent = '';
     return;
   }
-  function showSplash(on) {
-    splash.hidden = !on; form.hidden = on;
-    sub.textContent = on ? '' : (boot.add ? 'Enter the PIN of the trip you want to add.' : 'Enter the trip PIN to open the plan.');
+  // which screen shows: 'splash', 'signin', 'pin', 'trips'
+  function screen(which) {
+    splash.hidden = which !== 'splash'; signin.hidden = which !== 'signin'; form.hidden = which !== 'pin'; yourtrips.hidden = which !== 'trips';
+    foot.hidden = which === 'splash';
+    document.getElementById('gate-help').hidden = true;
+    document.getElementById('title').textContent = which === 'trips' ? 'Your trips' : which === 'pin' ? 'Open your trip' : 'Sign in';
+    sub.textContent = which === 'pin' ? (boot.add ? 'Enter the PIN of the trip you want to add.' : 'Enter the trip PIN to open the plan.') : '';
   }
+  function showSplash(on) { screen(on ? 'splash' : 'pin'); }
   // Pages copy: the last trip opened on this device, shown at once next time while the server checks for changes
   function saveLast(d) {
-    if (!boot.pages) return;
+    if (!boot.pages || d.demo) return;
     try { var c = JSON.parse(JSON.stringify(d)); delete c.boot; localStorage.setItem('ooo-last', JSON.stringify(c)); } catch (e) {}
   }
   function forgetLast() { store('ooo-last', null); }
-  window.__tripSaveLast = function (nd) { if (boot.pages) { try { var c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); if (c && c.meta && nd.meta && c.meta.key === nd.meta.key) { nd.deviceKey = c.deviceKey; nd.mine = c.mine; nd.keys = c.keys; saveLast(nd); delete nd.mine; delete nd.keys; } } catch (e) {} } };
+  window.__tripSaveLast = function (nd) { if (boot.pages && !nd.demo) { try { var c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); if (c && c.meta && nd.meta && c.meta.key === nd.meta.key) { nd.deviceKey = c.deviceKey; nd.mine = c.mine; nd.keys = c.keys; saveLast(nd); delete nd.mine; delete nd.keys; } } catch (e) {} } };
   function lastCopy() {
-    if (!boot.pages || boot.add) return null;
+    if (!boot.pages || boot.add || boot.demo || boot.trips) return null;
     var c = null; try { c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); } catch (e) {}
-    if (!c || !c.meta || !c.deviceKey) return null;
+    if (!c || !c.meta) return null;
     var k = c.meta.key, creds = savedCreds();
     // only a trip this device (or this link) still holds a key for, and the one the link asks for if it names one
     if (want && want !== k) return null;
-    if (creds[k] !== 'k:' + c.deviceKey && !(want === k && boot.k === c.deviceKey)) return null;
-    return c;
+    if (c.deviceKey && (creds[k] === 'k:' + c.deviceKey || (want === k && boot.k === c.deviceKey))) { c.cred = 'k:' + c.deviceKey; return c; }
+    // a signed-in copy: shown while the session is checked again
+    if (!c.deviceKey && c.me && SESSION) { c.cred = 's:' + SESSION; return c; }
+    return null;
   }
-  var MSG = { wrong: "That PIN didn't work. Check it and try again.", locked: 'Too many wrong tries. Take a 10-minute paddle, then try again.', setup: "This trip isn’t ready yet. Ask your organiser to finish setting it up." };
+  var MSG = { wrong: "That PIN didn't work. Check it and try again.", locked: 'Too many wrong tries. Take a 10-minute paddle, then try again.', setup: "This trip isn’t ready yet. Ask your organiser to finish setting it up.",
+    signin: 'This trip now uses email sign-in. Sign in with the email your organiser invited.' };
+  // The page's own link: trip keys (k / ks) and, when signed in, the session (st), so a Home Screen icon opens without asking
+  function linkFor(d, key) {
+    var ks = Object.keys(d.keys || {}).map(function (k) { return k + ':' + d.keys[k]; }).join(',');
+    var p = [];
+    var nk = Object.keys(d.keys || {}).length;
+    if (nk > 1 || (nk === 1 && !d.keys[key])) p.push('ks=' + encodeURIComponent(ks).replace(/%3A/g, ':').replace(/%2C/g, ','));
+    else p.push('trip=' + encodeURIComponent(key) + (d.deviceKey ? '&k=' + d.deviceKey : ''));
+    if (SESSION && d.me) p.push('st=' + SESSION);
+    if (d.demo) p = ['demo=1'];
+    return { q: '?' + p.join('&'), ks: ks };
+  }
   // Server answered with the trip: remember its keys, put them in the link, show it.
   // A stale answer (last good copy from the cache) is shown at once, then refreshed in the background.
   function opened(d, pin, saved) {
     var key = d.meta.key;
     var cred = d.deviceKey ? 'k:' + d.deviceKey : pin;
-    // forget saved keys that no longer work (that trip's PIN was changed)
-    var ok = {}; (d.mine || []).forEach(function (t) { ok[t.key] = 1; });
-    Object.keys(saved).forEach(function (k) { if (!ok[k]) store('trip-' + k + '-pin', null); });
+    // forget saved keys that no longer work (that trip's PIN was changed, or it moved to sign-in)
+    if (!d.stale && d.keys) Object.keys(saved).forEach(function (k) { if (!d.keys[k]) store('trip-' + k + '-pin', null); });
     // a PIN shared by several trips unlocks all of them: remember each one
     Object.keys(d.keys || {}).forEach(function (k) { store('trip-' + k + '-pin', 'k:' + d.keys[k]); });
-    store('trip-' + key + '-pin', cred); window.__tripCred = cred; window.__tripKey = key;
-    // Put the trip and key in the page link, so a Home Screen icon added from here opens this trip without the PIN
-    // With several trips, the link carries all their keys (ks) and no trip, so the icon opens the current trip and lists the rest
-    var ks = Object.keys(d.keys || {}).map(function (k) { return k + ':' + d.keys[k]; }).join(',');
+    if (cred.indexOf('k:') === 0) store('trip-' + key + '-pin', cred);
+    window.__tripCred = cred; window.__tripKey = key;
+    var L = linkFor(d, key);
     if (d.deviceKey && window.google && google.script && google.script.history) {
-      try {
-        google.script.history.replace(null, (d.mine || []).length > 1 ? { ks: ks } : { trip: key, k: d.deviceKey }, '');
-      } catch (e) {}
-    } else if (d.deviceKey && boot.pages) {
-      var lq = (d.mine || []).length > 1 ? '?ks=' + encodeURIComponent(ks).replace(/%3A/g, ':').replace(/%2C/g, ',') : '?trip=' + encodeURIComponent(key) + '&k=' + d.deviceKey;
-      try { history.replaceState(null, '', location.pathname + lq + location.hash); } catch (e) {}
+      try { google.script.history.replace(null, (d.mine || []).length > 1 ? { ks: L.ks } : { trip: key, k: d.deviceKey }, ''); } catch (e) {}
+    } else if (boot.pages && !d.stale) {
+      try { history.replaceState(null, '', location.pathname + L.q + location.hash); } catch (e) {}
     }
     var stale = d.stale;
     if (!stale) saveLast(d);
-    d.boot = { url: boot.url, trips: d.mine || [], ks: ks, launcher: boot.launcher || '', pages: !!boot.pages };
-    delete d.mine; delete d.keys; delete d.stale;
+    d.boot = { url: boot.url, trips: d.mine || [], ks: L.ks, st: d.me ? SESSION : '', launcher: boot.launcher || '', pages: !!boot.pages };
+    delete d.mine; delete d.keys; delete d.stale; delete d.cred;
+    foot.hidden = true;
     startApp(d);
     if (stale && canCallServer()) {
       sub.textContent = 'Checking for changes…';
@@ -1983,8 +2282,13 @@ function startApp(DATA) {
       callServer('openTrip', [key, cred, all, false],
         function (json) { if (json) opened(JSON.parse(json), cred, all); },
         function (err) {
-          // the trip's PIN was changed since this copy was kept: drop it and ask again
-          if (boot.pages && /wrong|needpin|setup/.test(String(err && err.message || err))) { forgetLast(); store('trip-' + key + '-pin', null); location.replace(location.pathname); return; }
+          var m = String(err && err.message || err);
+          // the trip's PIN was changed, it moved to sign-in, the session ended or the person was removed: drop the copy and ask again
+          if (boot.pages && /wrong|needpin|setup|signin|nomember/.test(m)) {
+            forgetLast(); store('trip-' + key + '-pin', null);
+            if (/signin/.test(m) && cred.indexOf('s:') === 0) store('jf-session', null);
+            location.replace(location.pathname); return;
+          }
           sub.textContent = "Couldn't check for changes. Pull down to refresh.";
         });
     }
@@ -1996,24 +2300,177 @@ function startApp(DATA) {
     callServer('openTrip', [want, pin, saved, true],
       function (json) { opened(JSON.parse(json), pin, saved); },
       function (err) {
-        showSplash(false);
         btn.disabled = false;
         var m = String(err && err.message || err);
-        var key = m.indexOf('needpin') > -1 ? 'needpin' : m.indexOf('locked') > -1 ? 'locked' : m.indexOf('setup') > -1 ? 'setup' : m.indexOf('wrong') > -1 ? 'wrong' : null;
-        if (key === 'needpin') { msg.textContent = ''; input.focus(); return; }
+        var key = m.indexOf('needpin') > -1 ? 'needpin' : m.indexOf('locked') > -1 ? 'locked' : m.indexOf('setup') > -1 ? 'setup' : m.indexOf('wrong') > -1 ? 'wrong' : m === 'signin' ? 'signin' : null;
+        if (key === 'needpin') { msg.textContent = ''; firstScreen(); return; }
+        if (pin.indexOf('s:') === 0) {
+          // signed in: the session ended, or the person isn't on that trip (any more), or has no trips yet
+          if (m === 'signin') { store('jf-session', null); SESSION = ''; window.__jfSession = ''; siMsg('Your sign-in has ended. Enter your email for a new code.'); firstScreen(); return; }
+          if (m === 'nomember' || m === 'notrips' || m === 'setup') { loadTrips(); return; }
+        }
+        if (key === 'signin') { if (want) store('trip-' + want + '-pin', null); siMsg(MSG.signin); screen('signin'); return; }
+        showSplash(false);
         if (key === 'wrong' && want && pin.indexOf('k:') === 0) store('trip-' + want + '-pin', null);
-        msg.textContent = key ? (auto && key === 'wrong' ? 'The saved PIN no longer works. Enter the new one, then add the page to your Home Screen again.' : MSG[key]) : 'Could not load the trip. Check your connection and try again.';
+        msg.textContent = key ? (auto && key === 'wrong' ? 'The saved PIN no longer works. Enter the new one, then add the page to your Home Screen again.' : MSG[key]) : 'Could not load the trip. Check your connection and try again.' + refText(err);
         input.focus();
       });
   }
+  function refText(err) { return err && err.ref ? ' (Ref ' + err.ref + ')' : ''; }
   form.addEventListener('submit', function (e) { e.preventDefault(); var v = input.value.trim(); if (v) attempt(v, false); });
-  // Home Screen link carries its own key; otherwise try this device's saved keys (no PIN typed)
+
+  /* ---- email sign-in ---- */
+  var siEmail = '';
+  function siMsg(t) { document.getElementById('si-msg').textContent = t || ''; }
+  var SI_ERR = { bademail: 'Check the email address and try again.', toomany: 'Too many tries. Wait a few minutes, then ask for a new code.',
+    busy: 'Lots of people are signing in right now. Try again in a minute.', mailcap: "We can't send more emails today. Try again tomorrow, or open the trip with its PIN.",
+    codeexpired: 'That code has expired. Send a new one.', badcode: "That code didn't work. Check it and try again." };
+  function siError(err, where) {
+    var m = String(err && err.message || err);
+    var t = SI_ERR[m] || 'Something went wrong. Check your connection and try again.' + refText(err);
+    if (where === 'code') document.getElementById('si-cmsg').textContent = t; else siMsg(t);
+  }
+  function sendCode(email) {
+    var b = document.getElementById('si-send');
+    b.disabled = true; siMsg('Sending…'); document.getElementById('si-none').hidden = true;
+    callServer('requestCode', [email, navigator.userAgent.slice(0, 80)], function (json) {
+      b.disabled = false; siMsg('');
+      var r = JSON.parse(json);
+      if (!r.sent) {
+        var nb = document.getElementById('si-none');
+        nb.innerHTML = '<div class="nocard"><b>No trips for this email yet</b>' + esc(email) + ' isn\'t on any trip. Ask your organiser to invite this address, or try the email your invite was sent to.</div>';
+        nb.hidden = false; return;
+      }
+      siEmail = email;
+      document.getElementById('si-email').hidden = true; document.getElementById('si-code').hidden = false;
+      document.getElementById('si-sent').innerHTML = 'We sent a 6-digit code to <b>' + esc(email) + '</b>. It works for 10 minutes.';
+      document.getElementById('si-cmsg').textContent = '';
+      var c = document.getElementById('si-c'); c.value = ''; c.focus();
+    }, function (err) { b.disabled = false; siError(err, 'email'); });
+  }
+  document.getElementById('si-email').addEventListener('submit', function (e) {
+    e.preventDefault(); var v = document.getElementById('si-em').value.trim().toLowerCase(); if (v) sendCode(v);
+  });
+  document.getElementById('si-code').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var code = document.getElementById('si-c').value.replace(/\D/g, ''), b = document.getElementById('si-go');
+    if (code.length !== 6) { document.getElementById('si-cmsg').textContent = 'Enter all 6 digits.'; return; }
+    b.disabled = true; document.getElementById('si-cmsg').textContent = 'Checking…';
+    callServer('verifyCode', [siEmail, code, navigator.userAgent.slice(0, 80)], function (json) {
+      b.disabled = false;
+      var r = JSON.parse(json);
+      SESSION = r.token; window.__jfSession = SESSION; store('jf-session', SESSION);
+      var mine = r.trips || [];
+      var pick = want && mine.some(function (t) { return t.key === want; }) ? want : (mine.length === 1 ? mine[0].key : '');
+      if (pick) { want = pick; screen('splash'); attempt('s:' + SESSION, true); }
+      else showTrips(r, true);
+    }, function (err) { b.disabled = false; siError(err, 'code'); });
+  });
+  document.getElementById('si-c').addEventListener('input', function (e) {
+    if (e.target.value.replace(/\D/g, '').length === 6) document.getElementById('si-go').click();
+  });
+  document.getElementById('si-again').addEventListener('click', function () { if (siEmail) { document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true; sendCode(siEmail); } });
+  document.getElementById('si-other').addEventListener('click', function () { document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true; document.getElementById('si-em').focus(); });
+  document.getElementById('to-pin').addEventListener('click', function () { screen('pin'); input.focus(); });
+  document.getElementById('to-signin').addEventListener('click', function () { screen('signin'); document.getElementById('si-em').focus(); });
+
+  /* ---- Your trips ---- */
+  function fmtRange(a, b) {
+    var M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var x = a.split('-').map(Number), y = b.split('-').map(Number);
+    if (x[0] !== y[0]) return x[2] + ' ' + M[x[1] - 1] + ' ' + x[0] + ' – ' + y[2] + ' ' + M[y[1] - 1] + ' ' + y[0];
+    if (x[1] !== y[1]) return x[2] + ' ' + M[x[1] - 1] + ' – ' + y[2] + ' ' + M[y[1] - 1] + ' ' + y[0];
+    return x[2] + '–' + y[2] + ' ' + M[y[1] - 1] + ' ' + y[0];
+  }
+  function tripLink(k) { return location.pathname + '?trip=' + encodeURIComponent(k) + (SESSION ? '&st=' + SESSION : ''); }
+  function showTrips(r, justIn) {
+    var today = new Date().toISOString().slice(0, 10), mine = (r.trips || []).slice();
+    var now = mine.filter(function (t) { return t.end >= today; }), past = mine.filter(function (t) { return t.end < today; }).reverse();
+    function card(t) {
+      var on = t.start <= today && t.end >= today;
+      return '<a class="tripcard" href="' + esc(tripLink(t.key)) + '"><div><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(fmtRange(t.start, t.end)) +
+        (t.role === 'Organiser' ? ' · you organise' : '') + '</div></div>' + (on ? '<span class="nowpill">Now</span>' : '<span class="go">›</span>') + '</a>';
+    }
+    var h = (justIn ? '<div class="okcard gate" style="margin-top:12px">✓ You\'re in. This phone stays signed in, so next time the app just opens.</div>' : '') +
+      '<p class="hint gate" style="margin-top:12px">Signed in as <b>' + esc(r.email) + '</b></p>';
+    if (now.length) h += '<section class="section gate"><h3>Coming up</h3><div>' + now.map(card).join('') + '</div></section>';
+    if (past.length) h += '<section class="section gate"><h3>Past</h3><div>' + past.map(card).join('') + '</div></section>';
+    if (!mine.length) h += '<div class="gate"><div class="nocard"><b>No trips yet</b>When your organiser invites ' + esc(r.email) + ', the trip shows up here.</div></div>';
+    if (r.canCreate) h += '<form class="section gate newtrip" id="nt"><h3>Set up a new trip</h3><p class="hint">Makes the trip\'s folder, itinerary doc and expense sheet. You\'ll be its organiser.</p>' +
+      '<input name="name" placeholder="Destination, e.g. Tokyo" required maxlength="40"><input name="place" placeholder="Country, e.g. Japan" maxlength="60">' +
+      '<div class="row2"><input name="start" type="date" required aria-label="First day"><input name="end" type="date" required aria-label="Last day"></div>' +
+      '<div class="row2"><input name="local" placeholder="Local currency, e.g. JPY" maxlength="3"><input name="tz" placeholder="Time zone, e.g. Asia/Tokyo"></div>' +
+      '<input name="travellers" placeholder="Travellers, e.g. JY, KA, MW (up to 7)">' +
+      '<button type="submit" class="btn duck">Set up the trip</button><p class="hint" id="nt-msg" role="status" aria-live="polite"></p></form>';
+    h += '<p class="alt gate"><button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
+    yourtrips.innerHTML = h;
+    screen('trips');
+    document.getElementById('yt-out').addEventListener('click', signOutNow);
+    var nt = document.getElementById('nt');
+    if (nt) nt.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var f = nt.elements, spec = { name: f.name.value, place: f.place.value, start: f.start.value, end: f.end.value,
+        local: (f.local.value || 'SGD').toUpperCase(), currency: 'SGD', tz: f.tz.value || 'Asia/Singapore', travellers: f.travellers.value };
+      var m = document.getElementById('nt-msg'); m.textContent = 'Setting it up… (this takes about half a minute)';
+      callServer('createTrip', [SESSION, JSON.stringify(spec)], function (json) { location.href = tripLink(JSON.parse(json).key); },
+        function (err) { var c = String(err && err.message || err); m.textContent = c === 'badtrip' ? 'Check the dates, currency and time zone.' : c === 'notemplate' ? 'Trip setup isn\'t switched on yet.' : 'Couldn\'t set up the trip.' + refText(err); });
+    });
+  }
+  function signOutNow() {
+    var t = SESSION; SESSION = ''; window.__jfSession = ''; store('jf-session', null); forgetLast();
+    if (t && canCallServer()) callServer('signOut', [t], function () { location.replace(location.pathname); }, function () { location.replace(location.pathname); });
+    else location.replace(location.pathname);
+  }
+  window.__jfSignOut = signOutNow;
+  function loadTrips() {
+    screen('splash');
+    callServer('myTrips', [SESSION], function (json) { showTrips(JSON.parse(json), false); },
+      function (err) { if (String(err && err.message) === 'signin') { store('jf-session', null); SESSION = ''; } screen('signin'); });
+  }
+
+  /* ---- Get help from the sign-in screens (task 17): no trip needed ---- */
+  document.getElementById('gh-open').addEventListener('click', function () {
+    var box = document.getElementById('gate-help');
+    box.innerHTML = '<form class="section gate help-in" id="gh"><h3>Get help</h3>' +
+      '<div class="seg" role="group" aria-label="What is it about?"><button type="button" data-ghk="access" aria-pressed="true">I can\'t get in</button><button type="button" data-ghk="bug" aria-pressed="false">Something isn\'t working</button></div>' +
+      '<textarea name="t" maxlength="1500" placeholder="What happened? Which trip?" required></textarea>' +
+      '<input class="em" name="e" type="email" placeholder="Your email, so we can reply" style="font:inherit;font-size:16px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink)">' +
+      '<div class="help-det">We\'ll attach: this phone (' + esc(navigator.userAgent.slice(0, 60)) + ')' + (window.__lastRef ? ', last error ' + esc(window.__lastRef) : '') + (want ? ', trip ' + esc(want) : '') + '.</div>' +
+      '<button type="submit" class="btn duck">Send</button><p class="hint" id="gh-msg" role="status" aria-live="polite"></p></form>';
+    box.hidden = false;
+    var kind = 'access';
+    box.querySelectorAll('[data-ghk]').forEach(function (b) { b.addEventListener('click', function () { kind = b.getAttribute('data-ghk'); box.querySelectorAll('[data-ghk]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); }); }); });
+    document.getElementById('gh').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var f = e.target.elements, m = document.getElementById('gh-msg');
+      m.textContent = 'Sending…';
+      callServer('sendHelp', [want, '', kind, f.t.value, JSON.stringify({ phone: navigator.userAgent.slice(0, 120), lastRef: window.__lastRef || '', trip: want, where: 'sign-in' }), f.e.value],
+        function (json) { var r = JSON.parse(json); box.innerHTML = '<div class="okcard gate">Sent. ' + (r.to === 'organiser' ? 'Your organiser' : 'The Just Follow team') + ' will get back to you. Reference ' + esc(r.ref) + '.</div>'; },
+        function (err) { m.textContent = "Couldn't send. Check your connection and try again." + refText(err); });
+    });
+    box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  /* ---- what opens first ---- */
+  // the first screen for someone not signed in: sign-in, unless they came for a PIN (add=1)
+  function firstScreen() {
+    if (boot.add) { screen('pin'); input.focus(); return; }
+    if (boot.signin) document.getElementById('si-em').value = boot.signin;
+    screen('signin');
+  }
   var first = boot.k && want ? 'k:' + boot.k : '';
-  if (boot.add) { showSplash(false); input.focus(); }
+  var creds = savedCreds();
+  if (boot.demo) { screen('splash'); attempt('demo', true); }
+  else if (boot.add) firstScreen();
+  else if (boot.trips && SESSION) loadTrips();
+  else if (boot.login && !SESSION) firstScreen();
   // the server already put the cached trip in the page (Home Screen link): show it now, refresh in the background
-  else if (boot.pre && boot.pre.meta) { var pre = boot.pre; pre.stale = true; opened(pre, first, savedCreds()); }
-  else if (lastCopy()) { var lc = lastCopy(); lc.stale = true; opened(lc, 'k:' + lc.deviceKey, savedCreds()); }
-  else if (first || Object.keys(savedCreds()).length) { showSplash(true); attempt(first, true); }
-  else showSplash(false), input.focus();
+  else if (boot.pre && boot.pre.meta) { var pre = boot.pre; pre.stale = true; opened(pre, first, creds); }
+  else if (lastCopy()) { var lc = lastCopy(); lc.stale = true; opened(lc, lc.cred, creds); }
+  // a link to a trip this device holds a PIN key for opens with that key; otherwise a signed-in phone opens with its session
+  else if (first || (want && creds[want])) { screen('splash'); attempt(first || creds[want], true); }
+  else if (SESSION) { screen('splash'); attempt('s:' + SESSION, true); }
+  else if (Object.keys(creds).length) { screen('splash'); attempt('', true); }
+  else firstScreen();
 })();
 </script>

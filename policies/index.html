@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Just Follow · Privacy, credits and terms</title>
+<meta name="description" content="What Just Follow keeps about you, how credits and refunds work, and the simple terms of using the app.">
+<link rel="icon" href="../just-follow-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap">
+<style>
+:root {
+  --bg: #FCFAF6; --surface: #FFFFFF; --surface-2: #F3EEE6; --line: #E8E0D4;
+  --ink: #1B2340; --ink-2: #4A4A5A; --ink-3: #6E5D4F; --duck: #F6B92B; --trail: #F2643D; --link: #1B2340;
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #1B2340; --surface: #252E52; --surface-2: #2E3860; --line: #3A4470; --ink: #F3ECE2; --ink-2: #D3C6B6; --ink-3: #CFC5B8; --link: #F6B92B; }
+}
+:root[data-theme="dark"] { --bg: #1B2340; --surface: #252E52; --surface-2: #2E3860; --line: #3A4470; --ink: #F3ECE2; --ink-2: #D3C6B6; --ink-3: #CFC5B8; --link: #F6B92B; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--font); }
+.wrap { max-width: 680px; margin: 0 auto; padding: 28px 16px 64px; }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+header svg { width: 48px; height: 48px; border-radius: 12px; flex: none; }
+header .brand { font: 800 20px/1.1 var(--font-display); }
+header .tag { font-size: 13px; color: var(--ink-3); }
+h1 { font: 800 clamp(28px, 7vw, 40px)/1.1 var(--font-display); margin: 28px 0 8px; letter-spacing: -0.01em; }
+.lede { color: var(--ink-2); margin: 0 0 8px; }
+.updated { font-size: 13px; color: var(--ink-3); margin: 0 0 20px; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 28px; }
+nav.toc a { background: var(--surface-2); color: var(--ink); text-decoration: none; border-radius: 999px; padding: 6px 14px; font-weight: 600; font-size: 14px; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 20px 20px 8px; margin: 0 0 16px; scroll-margin-top: 16px; }
+h2 { font: 700 22px/1.2 var(--font-display); margin: 0 0 12px; }
+h3 { font-size: 16px; margin: 18px 0 4px; }
+p, li { color: var(--ink-2); }
+p { margin: 0 0 12px; }
+ul { margin: 0 0 12px; padding-left: 20px; }
+li { margin: 0 0 6px; }
+b, strong { color: var(--ink); }
+a { color: var(--link); text-underline-offset: 2px; }
+.short { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; margin: 0 0 14px; }
+.short p { margin: 0; color: var(--ink); }
+footer { text-align: center; font-size: 13px; color: var(--ink-3); margin-top: 28px; }
+footer .trail { display: inline-block; width: 60px; border-top: 3px dotted var(--trail); vertical-align: middle; margin-right: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" fill="#1B2340"/><g transform="translate(35 113) scale(4.6)"><ellipse cx="28" cy="38" rx="20" ry="12" fill="#F6B92B"/><circle cx="44" cy="22" r="10" fill="#F6B92B"/><path d="M53 20l10 3l-10 3z" fill="#F2643D"/><circle cx="47" cy="19" r="2.2" fill="#1B2340"/><ellipse cx="70" cy="44" rx="10" ry="6" fill="#F6B92B"/><circle cx="77" cy="36" r="5" fill="#F6B92B"/><path d="M81 34.5l7 1.5l-7 2z" fill="#F2643D"/><circle cx="78.5" cy="34.5" r="1.3" fill="#1B2340"/></g></svg>
+    <div><div class="brand">Just Follow</div><div class="tag">We plan. You just follow.</div></div>
+  </header>
+
+  <h1>Privacy, credits and terms</h1>
+  <p class="lede">The short version: we keep only what your trip needs, we never sell it, and your group's trip is never shown publicly without the group's OK.</p>
+  <p class="updated">Beta version · last updated 22 November 2026</p>
+  <nav class="toc" aria-label="On this page"><a href="#privacy">Privacy</a><a href="#credits">Credits and refunds</a><a href="#terms">Terms</a><a href="#contact">Contact</a></nav>
+
+  <section id="privacy">
+    <h2>Privacy</h2>
+    <div class="short"><p>We keep your email, your name on the trip and the trip itself. Your group and the Just Follow team can see them. Nobody else can.</p></div>
+
+    <h3>What we keep</h3>
+    <ul>
+      <li><b>Your email address</b>, so you can sign in with a code and your organiser can invite you. We don't use passwords.</li>
+      <li><b>Your name on the trip</b> (the one you pick under "Who are you?"), so requests, votes and expenses show who they're from.</li>
+      <li><b>The trip</b>: the plan, bookings, shared expenses, the requests you send in the chat bar and the votes you cast.</li>
+      <li><b>Sign-ins</b>: when each phone signed in and when you were last seen. The sign-in itself is stored only in a scrambled form that can't be turned back into a working sign-in.</li>
+      <li><b>Help requests</b> you send, with the details shown to you before sending (which trip, how you signed in, your phone type and app version).</li>
+      <li><b>A record of emails sent</b> (who to, when and what kind, such as a sign-in code or an invite), so we can see that emails arrive and keep within daily limits. We don't keep the contents of those emails.</li>
+      <li><b>Error notes</b> when something breaks, with a reference like JF-ABC123 so we can find and fix it.</li>
+    </ul>
+
+    <h3>Who can see it</h3>
+    <ul>
+      <li><b>People on your trip</b> see the plan, bookings, expenses, votes and who has joined. They don't see your email address.</li>
+      <li><b>Your trip's organiser</b> also sees the email addresses they invited, who has joined, and how many phones each person is signed in on. They can remove someone or sign them out.</li>
+      <li><b>The Just Follow team</b> can see everything above, to plan your trip, fix problems and answer help requests.</li>
+    </ul>
+
+    <h3>Where it's kept</h3>
+    <p>Trip plans and expense sheets are Google Docs and Sheets in the Just Follow Google Drive, in a folder for your trip. The app runs on Google Apps Script. Emails are sent through an email service (Resend) from a justfollow.app address. The app page itself is served by GitHub Pages. Each of these companies handles the data only to provide that service.</p>
+    <p>On your phone, the app keeps your sign-in and a copy of the trip, so it opens quickly and works with a weak signal. Signing out clears your sign-in from that phone.</p>
+
+    <h3>What we never do</h3>
+    <ul>
+      <li>We never sell your information or use it for advertising.</li>
+      <li>There are no ads and no tracking across other websites.</li>
+      <li>We never show your trip publicly, for example as an example of our work, without the group's OK. The demo trip uses made-up names and amounts.</li>
+      <li>We only email you sign-in codes you asked for, invites from your organiser and messages about your trip. We never email people who aren't on a trip.</li>
+    </ul>
+
+    <h3>How long we keep it</h3>
+    <p>A phone stays signed in for 60 days unless you sign out. Trips stay available after you travel so you can look back and settle up. If you're removed from a trip, the expenses and votes you already added stay, because the rest of the group still needs them to settle up.</p>
+
+    <h3>Your choices</h3>
+    <p>You can ask us to show you what we hold about you, correct it, or delete it: use <b>Get help</b> in the app or email us (see <a href="#contact">Contact</a>). We'll reply within 14 days. If you ask us to delete your account, we remove your email and sign-ins. The expenses you shared with your group stay on the trip, so the group's totals still add up.</p>
+  </section>
+
+  <section id="credits">
+    <h2>Credits and refunds</h2>
+    <div class="short"><p>During the beta nothing is charged. When credits arrive, unused packs can be refunded within 14 days. Credits are never cashed out.</p></div>
+    <h3>What credits are</h3>
+    <p>Credits pay for planning work on a trip, such as building the itinerary and making the changes your group asks for. A pack of credits is bought for one person's account and used on their trips.</p>
+    <h3>Refunds</h3>
+    <ul>
+      <li>An <b>unused pack</b> can be refunded in full within <b>14 days</b> of buying it. Ask through Get help or by email.</li>
+      <li>Credits already used on planning can't be refunded, because the work has been done.</li>
+      <li>If something on our side goes wrong and a request you paid for isn't done, we'll return those credits.</li>
+    </ul>
+    <h3>What credits aren't</h3>
+    <ul>
+      <li>Credits are never exchanged for cash and can't be sold.</li>
+      <li>Credits don't pay for flights, hotels or anything else you book. Those are between you and the airline, hotel or other provider.</li>
+    </ul>
+  </section>
+
+  <section id="terms">
+    <h2>Terms</h2>
+    <div class="short"><p>Use Just Follow to plan and enjoy trips with your group. Check the important things yourself, and be kind to the people you travel with.</p></div>
+    <h3>The plan is a guide</h3>
+    <p>We work hard to get times, places and bookings right, but opening hours, prices and timetables change. Before you rely on something important, like a flight time, a booking or a visa rule, check it with the airline, hotel or official source. Just Follow isn't a travel agent and doesn't make bookings for you unless your group arranges that with us separately.</p>
+    <h3>Your trip, your group</h3>
+    <ul>
+      <li>Your trip's organiser decides who is on the trip and can remove people.</li>
+      <li>Keep your sign-in to yourself. Anyone with your phone or your sign-in link can open your trips.</li>
+      <li>Only add things to a trip that you have the right to share, and don't use the app to harass anyone or to send spam.</li>
+    </ul>
+    <h3>The beta</h3>
+    <p>Just Follow is in beta. Things may change, break or be switched off while we improve them. We'll tell organisers before we make a change that affects their trips.</p>
+    <h3>If things go wrong</h3>
+    <p>We're responsible for what we do, but not for losses caused by services we don't control (like an airline or a hotel) or by plans changing on the ground. Nothing here takes away rights you have under the law where you live.</p>
+    <h3>Changes to these pages</h3>
+    <p>If we change these pages in a way that matters, we'll update the date at the top and tell signed-in members in the app.</p>
+  </section>
+
+  <section id="contact">
+    <h2>Contact</h2>
+    <p>The quickest way is <b>Get help</b> in the app (on the Me tab, or on the sign-in screen if you can't get in). You'll get a reference number. You can also email <a href="mailto:hello@justfollow.app">hello@justfollow.app</a>.</p>
+  </section>
+
+  <footer><span class="trail" aria-hidden="true"></span>Just Follow · We plan. You just follow.</footer>
+</div>
+</body>
+</html>

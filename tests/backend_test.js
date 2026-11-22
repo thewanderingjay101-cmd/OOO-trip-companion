@@ -9,6 +9,7 @@ function check(ok, msg) { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) 
 
 function makeWorld(props) {
   const files = {};  // id -> {title, tabs: {name: rows[][]}}
+  const sent = [];   // emails sent through the fakes
   const parents = {};  // file id -> folder id (a new file starts in 'root', like My Drive)
   let n = 0;
   const cacheStore = {};
@@ -79,7 +80,9 @@ function makeWorld(props) {
       base64Encode: bytes => Buffer.from(bytes).toString('base64')
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
-    HtmlService: {}, ScriptApp: {},
+    HtmlService: {}, ScriptApp: { getOAuthToken: () => 'tok' },
+    UrlFetchApp: { fetch(url, o) { sent.push({ via: 'fetch', url, body: JSON.parse(o.payload) }); return { getResponseCode: () => 200, getContentText: () => '{"id":"em_1"}' }; } },
+    MailApp: { sendEmail(to, subject, text, o) { sent.push({ via: 'mailapp', to, subject, text }); } },
     DriveApp: {
       getFileById(id) {
         if (!(id in parents)) throw new Error('No item with the given ID could be found');
@@ -93,7 +96,7 @@ function makeWorld(props) {
   };
   vm.createContext(ctx);
   fs.readdirSync(dir).filter(f => f.endsWith('.js')).sort().forEach(f => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
-  return { ctx, files, props, cacheStore, parents };
+  return { ctx, files, props, cacheStore, parents, sent };
 }
 
 // A Trips sheet with the optional Organiser email column at the end
@@ -268,6 +271,129 @@ function tripsSheet(world, withOrganiser) {
   let threw = null;
   try { w.ctx.startVote('t-one', '9999', 'KA', 'x', 'hour'); } catch (e) { threw = e; }
   check(threw && /wrong/.test(threw.message), 'votes need the trip PIN');
+}
+
+
+// 6. Beta gate: email sender (35), sign-in (7), organiser Manage (8), demo trip (37), Get help (17), trip setup (24)
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one has organiser@example.com
+  w.ctx.setupMembers();
+  const mid = w.props.MEMBERS_SHEET, M = w.files[mid].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const fakeData = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [{ name: 'KA' }, { name: 'MW' }, { name: 'JY' }] } });
+  w.ctx.getTripData_ = fakeData;
+  check(['Email log', 'Support', 'Trips'].every(t => t in M), 'new tabs: Email log, Support, Trips');
+
+  // 35: the test backend with no provider writes to the outbox; nothing is sent
+  let r = api('requestCode', ['stranger@example.com', 'test']);
+  check(r.ok && JSON.parse(r.result).sent === false && !w.sent.length, 'no code is sent to an email that is on no trip');
+  r = api('requestCode', ['Organiser@Example.com', 'test']);
+  check(r.ok && JSON.parse(r.result).sent === true, 'a code is sent to a trip member');
+  const log = M['Email log'], lh = log[0];
+  const last = log[log.length - 1];
+  check(last[lh.indexOf('Status')] === 'Not sent (test outbox)' && last[lh.indexOf('Count today')] === 1 && !w.sent.length, 'test outbox: logged with the day count, not sent');
+  const code = /(\d{6}) is your Just Follow code/.exec(last[lh.indexOf('Body')])[1];
+  // provider resend: goes through UrlFetchApp with the key, from and reply-to
+  w.props.EMAIL_PROVIDER = 'resend'; w.props.RESEND_API_KEY = 're_test'; w.props.EMAIL_REPLY_TO = 'jy@example.com';
+  w.ctx.sendEmail_({ to: 'a@example.com', subject: 's', text: 't', kind: 'test' });
+  check(w.sent[0] && w.sent[0].via === 'fetch' && /resend\.com/.test(w.sent[0].url) && w.sent[0].body.reply_to === 'jy@example.com' && /justfollow\.app/.test(w.sent[0].body.from), 'Resend: sent from justfollow.app with Reply-To');
+  w.ctx.sendEmail_({ to: 'a@example.com', subject: 's', text: 't', kind: 'help', replyTo: 'Asker@Example.com' });
+  check(w.sent[1] && w.sent[1].body.reply_to === 'asker@example.com', 'a help email replies to the person who asked, not EMAIL_REPLY_TO');
+  w.props.EMAIL_DAILY_CAP = '2';
+  let threw = null; try { w.ctx.sendEmail_({ to: 'b@example.com', subject: 's', text: 't' }); } catch (e) { threw = e; }
+  check(threw && threw.message === 'mailcap', 'past the daily cap nothing is sent ("mailcap")');
+  delete w.props.EMAIL_PROVIDER; delete w.props.EMAIL_DAILY_CAP;
+
+  // 7: wrong code, then the right one; session opens the trip; PIN still works
+  r = api('verifyCode', ['organiser@example.com', '000000' === code ? '111111' : '000000', 'x']);
+  check(!r.ok && r.error === 'badcode', 'a wrong code is refused ("badcode")');
+  r = api('verifyCode', ['organiser@example.com', code, 'iPhone']);
+  const v = JSON.parse(r.result);
+  check(r.ok && /^[a-f0-9]{64}$/.test(v.token) && v.trips.length === 1 && v.trips[0].key === 't-one' && v.trips[0].role === 'Organiser', 'the right code signs in and lists Your trips');
+  check(!api('verifyCode', ['organiser@example.com', code, 'x']).ok, 'a code works once');
+  const S = 's:' + v.token;
+  let o = JSON.parse(api('openTrip', ['', S, {}, false]).result);
+  check(o.me && o.me.role === 'Organiser' && !o.deviceKey && Object.keys(o.keys).length === 0, 'signed-in open: me is set, no PIN key is handed out');
+  check(JSON.parse(api('openTrip', ['t-one', '1111', {}, false]).result).deviceKey, 'the PIN still opens the trip');
+  check(!api('openTrip', ['t-two', S, {}, false]).ok, 'a session cannot open a trip the person is not on');
+
+  // 8: invite, join, link name, remove, organiser-only
+  r = api('invitePeople', ['t-one', S, 'ev@example.com, KA@example.com, bad']);
+  let pp = JSON.parse(r.result);
+  check(r.ok && pp.sent === 2 && pp.people.filter(p => p.status === 'Invited').length === 2, 'organiser invites two emails');
+  const inv = M['Email log'].filter(x => x[2] === 'invite');
+  check(inv.length === 2 && /\?signin=ev%40example\.com&trip=t-one/.test(inv[0][8]), 'invite email links to the app with the email filled in');
+  api('requestCode', ['ev@example.com', 'x']);
+  const evCode = /(\d{6})/.exec(M['Email log'][M['Email log'].length - 1][8])[1];
+  const ev = JSON.parse(api('verifyCode', ['ev@example.com', evCode, 'x']).result);
+  const E = 's:' + ev.token;
+  check(ev.trips.length === 1 && M.Members.some(m => m[1] === 'ev@example.com' && m[6] === 'Active'), 'an invited person joins on first sign-in');
+  check(api('getPeople', ['t-one', E]).ok && !JSON.parse(api('getPeople', ['t-one', E]).result).people.some(p => p.email), 'members see the joined list without emails');
+  check(api('invitePeople', ['t-one', E, 'x@example.com']).error === 'notorganiser', 'non-organisers cannot invite (checked on the server)');
+  check(api('linkName', ['t-one', S, 'ev@example.com', 'KA']).ok, 'organiser links EV to the name KA');
+  check(api('linkName', ['t-one', S, 'ka@example.com', 'KA']).error === 'taken', 'a name can only be linked once');
+  api('postInbox', ['t-one', E, 'Someone else', 'Dinner at 7']);
+  const inbox = w.files[w.props['INBOX_t-one']].tabs.Inbox;
+  check(inbox[inbox.length - 1][1] === 'KA', 'a signed-in message is sent under the linked name');
+  check(api('removePerson', ['t-one', S, 'organiser@example.com']).error === 'self', 'the organiser cannot remove themselves');
+  api('removePerson', ['t-one', S, 'ev@example.com']);
+  check(api('getInbox', ['t-one', E]).error === 'nomember', 'a removed person loses the trip at once');
+  check(inbox.some(x => x[1] === 'KA' && x[2] === 'Dinner at 7'), 'their earlier messages stay');
+
+  // 8: move the PIN trip to sign-in, then back
+  api('setTripAccess', ['t-one', S, 'signin']);
+  check(api('openTrip', ['t-one', '1111', {}, false]).error === 'signin', 'after moving to sign-in the PIN stops working');
+  check(api('openTrip', ['', '1111', {}, false]).error === 'wrong', 'and the plain-link PIN no longer finds it');
+  check(api('openTrip', ['t-one', S, {}, false]).ok, 'signed-in members still open it');
+  api('setTripAccess', ['t-one', S, 'pin']);
+  check(api('openTrip', ['t-one', '1111', {}, false]).ok, 'moving back to PIN works');
+  api('signOutPerson', ['t-one', S, 'ka@example.com']);
+  api('signOut', [v.token]);
+  check(api('myTrips', [v.token]).error === 'signin', 'signing out ends the session');
+
+  // 37: demo trip is read-only, opens with no PIN, never hands out keys
+  w.files[mid].tabs.Trips.push(['demo-kansai', 'Kansai (demo)', '2026-11-11', '2026-11-20', 'docdemo0000000000000000', 'sheetdemo000000000000000', '', 'Asia/Tokyo', 'Japan', '', '', '', 'Active']);
+  w.cacheStore['trips-list'] && delete w.cacheStore['trips-list'];
+  check(!api('openTrip', ['', 'demo', {}, false]).ok, 'no demo until DEMO_TRIP is set');
+  w.props.DEMO_TRIP = 'demo-kansai';
+  o = api('openTrip', ['', 'demo', {}, false]);
+  const od = JSON.parse(o.result || '{}');
+  check(o.ok && od.demo === true && !od.deviceKey && od.mine.length === 1, 'the demo opens with no PIN and lists only itself');
+  check(api('postInbox', ['demo-kansai', 'demo', 'KA', 'hi']).error === 'demo', 'the demo trip cannot be changed');
+  check(api('openTrip', ['t-one', 'demo', {}, false]).error === 'wrong', '"demo" never opens a real trip');
+  check(api('openTrip', ['demo-kansai', 'k:' + w.ctx.deviceKey_({ key: 'demo-kansai', pin: '' }), {}, false]).error === 'signin', 'a forged key for a PIN-less trip is refused');
+
+  // 17: help goes to the organiser for access problems, to ADMIN_EMAIL for bugs, always to the Support tab
+  w.props.ADMIN_EMAIL = 'team@example.com';
+  r = JSON.parse(api('sendHelp', ['t-one', '', 'access', 'My aunt cannot get in', 'trip t-one; iPhone', 'aunt@example.com']).result);
+  const sl = M['Email log'][M['Email log'].length - 1];
+  check(r.to === 'organiser' && /^JF-/.test(r.ref) && sl[1] === 'organiser@example.com', 'an access problem goes to the trip organiser');
+  r = JSON.parse(api('sendHelp', ['', '', 'bug', 'The map button does nothing', '{}', '']).result);
+  check(r.to === 'team' && M['Email log'][M['Email log'].length - 1][1] === 'team@example.com', 'a bug goes to the Just Follow team');
+  check(M.Support.length === 3 && M.Support[1][6] === 'My aunt cannot get in', 'both are in the Support tab');
+
+  // 24: trip setup engine (spec check, doc layout through the real parser, sheet values, registration)
+  threw = null; try { w.ctx.cleanSpec_({ name: 'X', start: '2027-03-20', end: '2027-03-10', organiser: 'a@example.com' }); } catch (e) { threw = e; }
+  check(threw && threw.message === 'badtrip', 'a trip that ends before it starts is refused');
+  const spec = w.ctx.cleanSpec_({ name: 'Tokyo', place: 'Japan', start: '2027-03-20', end: '2027-03-23', tz: 'Asia/Tokyo', local: 'jpy', organiser: 'JY@example.com', travellers: 'JY, KA, MW' });
+  const html = w.ctx.tripDocHtml_(spec);
+  check(/<h1>Tokyo Trip Itinerary \(20–23 March 2027\)<\/h1>/.test(html) && (html.match(/<h3>/g) || []).length === 4 && /<h2>Back-up Food List<\/h2>/.test(html), 'doc: title, one heading per day, Back-up Food List');
+  check(html.indexOf('20 March 2027 Saturday') > -1 && html.indexOf('23 March 2027 Tuesday') > -1, 'day headings read "20 March 2027 Saturday"');
+  const sv = w.ctx.setupSheetValues_(spec);
+  check(sv[0].values[0].join() === 'JY,Everyone,1' && sv[0].values[3].join() === ',,' && sv[3].values[0][1] === 'JPY', 'sheet: travellers, shares and the local currency');
+  check((() => { try { w.ctx.createTrip_(spec); return false; } catch (e) { return e.message === 'notemplate'; } })(), 'setup refuses until TEMPLATE_SHEET is set');
+  w.ctx.createTrip_ = s2 => ({ key: '27-03-tokyo' });
+  w.props.TRIP_CREATORS = 'organiser@example.com';
+  check(api('createTrip', ['0'.repeat(64), '{}']).error === 'signin', 'only a live session can set up a trip');
+  check(api('createTrip', [ev.token, '{}']).error === 'notallowed', 'only emails on TRIP_CREATORS can set up a trip');
+
+  // 37: setupDemo registers the demo once from DEMO_DOC / DEMO_SHEET
+  const tripsBefore = M.Trips.length; delete w.props.DEMO_TRIP;
+  check((() => { try { w.ctx.setupDemo(); return false; } catch (e) { return /DEMO_DOC/.test(e.message); } })(), 'setupDemo asks for DEMO_DOC and DEMO_SHEET first');
+  w.props.DEMO_DOC = 'docdemo0000000000000000'; w.props.DEMO_SHEET = 'sheetdemo000000000000000';
+  w.ctx.setupDemo();
+  check(M.Trips.length === tripsBefore && w.props.DEMO_TRIP === 'demo-kansai', 'setupDemo keeps an existing demo row and sets DEMO_TRIP');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
