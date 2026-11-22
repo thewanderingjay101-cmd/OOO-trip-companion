@@ -2358,7 +2358,8 @@ function startApp(DATA) {
   /* ---- email sign-in ---- */
   var siEmail = '';
   function siMsg(t) { document.getElementById('si-msg').textContent = t || ''; }
-  var SI_ERR = { bademail: 'Check the email address and try again.', toomany: 'Too many tries. Wait a few minutes, then ask for a new code.',
+  var SI_ERR = { bademail: 'Check the email address and try again.', toomany: 'Too many wrong codes. Ask for a new code.',
+    codelimit: "You've asked for 5 codes in the last hour. Use the newest code you got, or try again in an hour.",
     busy: 'Lots of people are signing in right now. Try again in a minute.', mailcap: "We can't send more emails today. Try again tomorrow, or open the trip with its PIN.",
     codeexpired: 'That code has expired. Send a new one.', badcode: "That code didn't work. Check it and try again." };
   function siError(err, where) {

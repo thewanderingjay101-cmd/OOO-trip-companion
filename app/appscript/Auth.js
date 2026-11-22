@@ -29,11 +29,16 @@ function sixDigits_() {
   return ('000000' + (parseInt(hex, 16) % 1000000)).slice(-6);
 }
 
-/** Bumps a counter in the cache and throws `code` once it reaches max within the window. */
+/**
+ * Bumps a counter in the cache and throws `code` once it reaches max within the window. The window is fixed from
+ * the first call (stored as "count|ends at"), so each new call doesn't push the reset further away.
+ */
 function rateLimit_(key, max, seconds, code) {
-  var cache = CacheService.getScriptCache(), n = Number(cache.get(key) || 0);
+  var cache = CacheService.getScriptCache(), v = String(cache.get(key) || '').split('|');
+  var n = Number(v[0]) || 0, until = Number(v[1]) || 0, now = Date.now();
+  if (!(until > now)) { n = 0; until = now + seconds * 1000; }
   if (n >= max) throw new Error(code || 'toomany');
-  cache.put(key, String(n + 1), seconds);
+  cache.put(key, (n + 1) + '|' + until, Math.max(1, Math.ceil((until - now) / 1000)));
 }
 
 /** The person's Members rows (any trip), newest status per trip; Removed rows are left out. */
@@ -113,7 +118,7 @@ function canCreateTrips_(email) {
 function requestCode(email, device) {
   email = normEmail_(email);
   if (!email) throw new Error('bademail');
-  rateLimit_('code-rate-' + emailHash_(email), CODES_PER_HOUR, 3600, 'toomany');
+  rateLimit_('code-rate-' + emailHash_(email), CODES_PER_HOUR, 3600, 'codelimit');
   rateLimit_('code-rate-all', CODES_ALL_PER_HOUR, 3600, 'busy');
   if (!memberRowsFor_(email).length && !canCreateTrips_(email)) return JSON.stringify({ sent: false, reason: 'notrips' });
   var code = sixDigits_();

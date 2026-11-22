@@ -396,5 +396,25 @@ function tripsSheet(world, withOrganiser) {
   check(M.Trips.length === tripsBefore && w.props.DEMO_TRIP === 'demo-kansai', 'setupDemo keeps an existing demo row and sets DEMO_TRIP');
 }
 
+// 7. Rate limits use a fixed window: blocked or repeated calls never push the reset further away
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  let t = Date.now();
+  w.ctx.__now = () => t;
+  vm.runInContext('Date.now = function () { return __now(); };', w.ctx);  // the backend's own Date (vm context)
+  for (let i = 0; i < 5; i++) { api('requestCode', ['stranger@example.com', 'x']); t += 60000; }
+  let r = api('requestCode', ['stranger@example.com', 'x']);
+  check(!r.ok && r.error === 'codelimit', 'the 6th code request in an hour is refused with codelimit');
+  t += 50 * 60000;  // 55 minutes after the first request: still inside the hour
+  r = api('requestCode', ['stranger@example.com', 'x']);
+  check(!r.ok && r.error === 'codelimit', 'still refused inside the hour');
+  t += 6 * 60000;   // 61 minutes after the first request
+  r = api('requestCode', ['stranger@example.com', 'x']);
+  check(r.ok, 'allowed again an hour after the first request, however many tries came in between');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
