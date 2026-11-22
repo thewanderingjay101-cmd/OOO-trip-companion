@@ -107,7 +107,7 @@ BETA_SHIM = '''<script>
   };
 })();
 </script>
-<style>#jf-beta{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:9999;background:#B23E1C;color:#fff;font:700 11px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;padding:5px 10px;border-radius:999px;pointer-events:none;opacity:.9}</style>
+<style>#jf-beta{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:9999;background:#B23E1C;color:#fff;font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;padding:4px 8px;border-radius:999px;pointer-events:none;opacity:.9}</style>
 '''
 if BETA_URL:
     beta = pages(BETA_URL)
