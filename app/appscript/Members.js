@@ -2,7 +2,7 @@
  * The app's own data sheet ("Just Follow Members"), session helpers and the error log.
  *
  * The script creates the spreadsheet itself the first time it is needed (like the trip inboxes) and moves
- * it into the folder that holds the Trips sheet ("00 Just Follow"), so it stays private.
+ * it into the folder that holds the Trips sheet ("00 Just Follow/01 Build Project"), so it stays private.
  * The script only writes to sheets it made; trip docs and expense sheets are only read.
  * Its id is kept in script property MEMBERS_SHEET. The test backend (APP_ENV = test) makes its own
  * "TEST Just Follow Members", so testing never touches the live one.
