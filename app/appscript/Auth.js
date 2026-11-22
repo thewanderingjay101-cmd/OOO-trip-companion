@@ -1,0 +1,189 @@
+/**
+ * Email code sign-in and Your trips (upgrade task 7).
+ *
+ * A person types their email, gets a 6-digit code (valid 10 minutes, 5 tries), and the phone gets a session token
+ * (60 days, see Members.js). Codes are only sent to emails that are on at least one trip (a Members row that isn't
+ * Removed): anyone else is told "No trips for this email yet", so the app never emails strangers.
+ *
+ * A session opens a trip with the credential "s:<token>" in place of a PIN, through the same checkAccess_ as before,
+ * so every existing call (openTrip, refreshTrip, inbox, votes) works signed in with no change. Each call checks:
+ * the session (cached 10 minutes), then that the email is a member of that trip (cached 10 minutes; removing someone
+ * clears it at once). The PIN path keeps working for trips that still have a PIN and haven't moved to sign-in.
+ *
+ * ACCESS describes who made the current call: {kind: 'pin' | 'key' | 'session' | 'demo', email, role, name}.
+ * Apps Script runs every request on its own, so it never leaks between calls.
+ */
+var CODE_SECONDS = 600;       // a code works for 10 minutes
+var CODE_TRIES = 5;           // wrong codes allowed before the code is thrown away
+var CODES_PER_HOUR = 5;       // codes one email can ask for in an hour
+var CODES_ALL_PER_HOUR = 300; // codes everyone together can ask for in an hour
+var MEMBER_CACHE_SECONDS = 600;
+var ACCESS = null;
+
+function emailHash_(email) { return tokenHash_('email|' + normEmail_(email)).slice(0, 24); }
+function codeKey_(email) { return 'code-' + emailHash_(email); }
+function codeHash_(email, code) { return tokenHash_('code|' + normEmail_(email) + '|' + String(code).replace(/\D/g, '')); }
+
+function sixDigits_() {
+  var hex = Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+  return ('000000' + (parseInt(hex, 16) % 1000000)).slice(-6);
+}
+
+/** Bumps a counter in the cache and throws `code` once it reaches max within the window. */
+function rateLimit_(key, max, seconds, code) {
+  var cache = CacheService.getScriptCache(), n = Number(cache.get(key) || 0);
+  if (n >= max) throw new Error(code || 'toomany');
+  cache.put(key, String(n + 1), seconds);
+}
+
+/** The person's Members rows (any trip), newest status per trip; Removed rows are left out. */
+function memberRowsFor_(email) {
+  email = normEmail_(email);
+  if (!email || !membersId_(false)) return [];
+  return membersRows_('Members').filter(function (m) {
+    return normEmail_(m.Email) === email && String(m.Status || 'Active') !== 'Removed';
+  });
+}
+
+/** {role, name, status} if email is on the trip (Active or Invited), else null. Cached 10 minutes. */
+function memberOf_(tripKey, email) {
+  email = normEmail_(email);
+  if (!email) return null;
+  var cache = CacheService.getScriptCache(), ck = 'mem-' + tripKey + '-' + emailHash_(email);
+  var hit = cache.get(ck);
+  if (hit === 'none') return null;
+  if (hit) { try { return JSON.parse(hit); } catch (err) { /* read again */ } }
+  var row = memberRowsFor_(email).filter(function (m) { return m.Trip === tripKey; })[0];
+  var m = row ? { role: String(row.Role || 'Can edit'), name: String(row.Name || ''), status: String(row.Status || 'Active') } : null;
+  cache.put(ck, m ? JSON.stringify(m) : 'none', MEMBER_CACHE_SECONDS);
+  return m;
+}
+
+function memberCacheClear_(tripKey, email) {
+  CacheService.getScriptCache().remove('mem-' + tripKey + '-' + emailHash_(email));
+}
+
+/** Throws unless cred ("s:<token>") is a live session of a member of the trip. Sets ACCESS. */
+function sessionAccess_(trip, cred) {
+  var s = checkSession_(String(cred).slice(2));
+  if (!s) throw new Error('signin');
+  var m = memberOf_(trip.key, s.email);
+  if (!m) throw new Error('nomember');
+  ACCESS = { kind: 'session', email: s.email, role: m.role, name: m.name, trip: trip.key };
+  return trip;
+}
+
+/** The trips an email is on, for Your trips: [{key, name, start, end, role}], soonest first. */
+function myTripsFor_(email) {
+  var rows = memberRowsFor_(email), trips = getTrips_();
+  var out = [];
+  trips.forEach(function (t) {
+    var r = rows.filter(function (m) { return m.Trip === t.key; })[0];
+    if (r) out.push({ key: t.key, name: t.name, start: t.start, end: t.end, tz: t.tz, role: String(r.Role || 'Can edit') });
+  });
+  return out;
+}
+
+/** Turns this email's invites into joined members (Status Active, Joined time). */
+function joinInvites_(email) {
+  var rows = memberRowsFor_(email).filter(function (m) { return String(m.Status) === 'Invited'; });
+  if (!rows.length) return 0;
+  membersEnsureCols_('Members', ['Joined']);
+  rows.forEach(function (m) {
+    membersUpdate_('Members', m._row, { 'Status': 'Active', 'Joined': nowText_() });
+    memberCacheClear_(m.Trip, email);
+  });
+  return rows.length;
+}
+
+/** Adds the person to People, or updates Last seen. */
+function touchPerson_(email) {
+  var row = membersRows_('People').filter(function (p) { return normEmail_(p.Email) === email; })[0];
+  if (row) membersUpdate_('People', row._row, { 'Last seen': nowText_() });
+  else membersAppend_('People', { 'Email': email, 'Created': nowText_(), 'Last seen': nowText_(), 'Status': 'Active' });
+}
+
+/** Whether this email may set up new trips in the beta (script property TRIP_CREATORS, comma-separated emails). */
+function canCreateTrips_(email) {
+  var list = String(PropertiesService.getScriptProperties().getProperty('TRIP_CREATORS') || '').split(/[\s,;]+/).map(normEmail_);
+  return !!email && list.indexOf(normEmail_(email)) > -1;
+}
+
+/** API: emails a sign-in code. Returns {sent: true} or {sent: false, reason: 'notrips'}. */
+function requestCode(email, device) {
+  email = normEmail_(email);
+  if (!email) throw new Error('bademail');
+  rateLimit_('code-rate-' + emailHash_(email), CODES_PER_HOUR, 3600, 'toomany');
+  rateLimit_('code-rate-all', CODES_ALL_PER_HOUR, 3600, 'busy');
+  if (!memberRowsFor_(email).length && !canCreateTrips_(email)) return JSON.stringify({ sent: false, reason: 'notrips' });
+  var code = sixDigits_();
+  CacheService.getScriptCache().put(codeKey_(email), JSON.stringify({ h: codeHash_(email, code), tries: 0, exp: Date.now() + CODE_SECONDS * 1000 }), CODE_SECONDS);
+  sendEmail_({ to: email, kind: 'code', subject: code + ' is your Just Follow code',
+    text: code + ' is your Just Follow sign-in code. It works for 10 minutes.\n\nIf you didn\'t ask for it, you can ignore this email. Nobody can sign in without the code.' });
+  return JSON.stringify({ sent: true });
+}
+
+/** API: checks the code and starts a session. Returns {token, email, trips, canCreate}. */
+function verifyCode(email, code, device) {
+  email = normEmail_(email);
+  if (!email) throw new Error('bademail');
+  var cache = CacheService.getScriptCache(), ck = codeKey_(email);
+  var c = null;
+  try { c = JSON.parse(cache.get(ck) || 'null'); } catch (err) { c = null; }
+  if (!c || !(c.exp > Date.now())) throw new Error('codeexpired');
+  if (c.tries >= CODE_TRIES) { cache.remove(ck); throw new Error('toomany'); }
+  if (codeHash_(email, code) !== c.h) {
+    c.tries++;
+    var left = Math.max(1, Math.floor((c.exp - Date.now()) / 1000));
+    if (c.tries >= CODE_TRIES) cache.remove(ck); else cache.put(ck, JSON.stringify(c), left);
+    Utilities.sleep(500);
+    throw new Error(c.tries >= CODE_TRIES ? 'toomany' : 'badcode');
+  }
+  cache.remove(ck);
+  var token = newSession_(email, device);
+  joinInvites_(email);
+  try { touchPerson_(email); } catch (err) { console.error('touchPerson: ' + err.message); }
+  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: canCreateTrips_(email) });
+}
+
+/** API: the signed-in person's trips. */
+function myTrips(token) {
+  var s = checkSession_(token);
+  if (!s) throw new Error('signin');
+  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: canCreateTrips_(s.email) });
+}
+
+/** API: signs this phone out. */
+function signOut(token) {
+  if (checkSession_(token)) endSession_(token);
+  return JSON.stringify({ ok: true });
+}
+
+/** API: a signed-in member picks their "Who are you?" name once (one of the expense sheet's travellers, not taken). */
+function setMyName(key, cred, name) {
+  var trip = checkAccess_(key, cred);
+  if (!ACCESS || ACCESS.kind !== 'session') throw new Error('signin');
+  name = cleanName_(name);
+  if (ACCESS.name) return JSON.stringify({ name: ACCESS.name });
+  var data = getTripData_(trip, false, true);
+  var names = ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; });
+  if (names.indexOf(name) < 0) throw new Error('empty');
+  var rows = membersRows_('Members').filter(function (m) { return m.Trip === trip.key && String(m.Status) !== 'Removed'; });
+  if (rows.some(function (m) { return m.Name === name && normEmail_(m.Email) !== ACCESS.email; })) throw new Error('taken');
+  var mine = rows.filter(function (m) { return normEmail_(m.Email) === ACCESS.email; })[0];
+  if (mine) membersUpdate_('Members', mine._row, { 'Name': name });
+  memberCacheClear_(trip.key, ACCESS.email);
+  return JSON.stringify({ name: name });
+}
+
+/** The demo trip's key (script property DEMO_TRIP), or ''. */
+function demoKey_() {
+  return String(PropertiesService.getScriptProperties().getProperty('DEMO_TRIP') || '').trim();
+}
+
+/** Call before any write: the demo trip is read-only. Returns the "from" name to record (a signed-in member's own name wins). */
+function writeAs_(from) {
+  if (ACCESS && ACCESS.kind === 'demo') throw new Error('demo');
+  if (ACCESS && ACCESS.kind === 'session' && ACCESS.name) return ACCESS.name;
+  return from;
+}

@@ -164,7 +164,7 @@ function getVotes(key, cred) {
 /** "Ask the group first": the request goes to the inbox as Voting, and a vote opens. closes: hour | tonight | tomorrow. */
 function startVote(key, cred, from, text, closes) {
   var trip = checkAccess_(key, cred);
-  from = cleanName_(from);
+  from = cleanName_(writeAs_(from));
   text = String(text || '').trim().slice(0, 1500);
   if (!from || !text) throw new Error('empty');
   var cache = CacheService.getScriptCache(), rk = 'inbox-rate-' + trip.key;
@@ -190,7 +190,7 @@ function startVote(key, cred, from, text, closes) {
 /** One person's vote (changing it replaces the earlier one) while the vote is open. */
 function castVote(key, cred, voteId, name, choice) {
   var trip = checkAccess_(key, cred);
-  name = cleanName_(name);
+  name = cleanName_(writeAs_(name));
   choice = Number(choice);
   if (!name || !(choice === 0 || choice === 1)) throw new Error('empty');
   votesReady_();

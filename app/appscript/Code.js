@@ -37,9 +37,10 @@ var LAUNCHER_URL = 'https://thewanderingjay101-cmd.github.io/OOO-trip-companion/
 var APP_ICON_URL = 'https://lh3.googleusercontent.com/d/1ZonX6GfUv2dBmzkg8cprNABw9Xeb-oOc=s512';
 
 /** Fills defaults; returns null if the trip lacks a required field. */
-function cleanTrip_(t) {
+function cleanTrip_(t, noPinOk) {
   if (!t.key || !/^[A-Za-z0-9_.-]{1,64}$/.test(t.key)) return null;
-  if (!t.doc || !t.sheet || !t.pin || !/^\d{4}-\d\d-\d\d$/.test(t.start || '') || !/^\d{4}-\d\d-\d\d$/.test(t.end || '')) return null;
+  // trips set up in the app (Members sheet "Trips" tab) are sign-in only and may have no PIN
+  if (!t.doc || !t.sheet || (!t.pin && !noPinOk) || !/^\d{4}-\d\d-\d\d$/.test(t.start || '') || !/^\d{4}-\d\d-\d\d$/.test(t.end || '')) return null;
   t.name = t.name || t.key;
   t.tz = t.tz || 'Asia/Singapore';
   t.place = t.place || '';
@@ -82,14 +83,15 @@ function cellFileId_(v) {
 }
 
 /** Trips from the Trips sheet. Header row names the columns, so their order doesn't matter. Throws on read errors. */
-function sheetTrips_(sheetId) {
+function sheetTrips_(sheetId, own) {
   var res = Sheets.Spreadsheets.Values.get(sheetId, 'Trips!A1:Z300',
     { valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
   var rows = res.values || [];
   if (!rows.length) return [];
   var alias = { key: 'key', name: 'name', trip: 'name', start: 'start', end: 'end', doc: 'doc', itinerary: 'doc',
     sheet: 'sheet', expenses: 'sheet', pin: 'pin', tz: 'tz', timezone: 'tz', place: 'place',
-    organiseremail: 'organiser', organizeremail: 'organiser', organiser: 'organiser', organizer: 'organiser' };
+    organiseremail: 'organiser', organizeremail: 'organiser', organiser: 'organiser', organizer: 'organiser',
+    status: 'status', folder: 'folder' };
   var cols = {};
   rows[0].forEach(function (h, i) {
     var f = alias[String(h || '').toLowerCase().replace(/[^a-z]/g, '')];
@@ -110,8 +112,13 @@ function sheetTrips_(sheetId) {
       place: String(get('place')).trim(),
       organiser: String(get('organiser')).trim()
     };
+    if (own) {
+      // registered in the app's own data sheet (task 24): sign-in only, archived rows skipped
+      if (/^(archived|deleted)$/i.test(String(get('status')).trim())) return;
+      t.own = true; t.folder = cellFileId_(get('folder'));
+    }
     if (!t.key && t.name && t.start) t.key = t.start.slice(2, 7) + '-' + t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    t = cleanTrip_(t);
+    t = cleanTrip_(t, own);
     if (t) trips.push(t);
   });
   return trips;
@@ -133,6 +140,21 @@ function getTrips_(fresh) {
   if (sheetId) {
     try { sheetTrips_(sheetId).forEach(function (t) { byKey[t.key] = t; }); }
     catch (err) { sheetOk = false; console.error('Trips sheet unreadable: ' + err.message); }
+  }
+  // trips set up in the app live in the app's own data sheet ("Trips" tab), never in the private Trips sheet;
+  // a key that is in both keeps the private sheet's row
+  var mid = props.MEMBERS_SHEET;
+  if (mid) {
+    try { sheetTrips_(mid, true).forEach(function (t) { if (!byKey[t.key]) byKey[t.key] = t; }); }
+    catch (err) { if (!/Unable to parse range/i.test(err.message)) { sheetOk = false; console.error('App Trips tab unreadable: ' + err.message); } }
+    // per-trip settings: Access = signin moves a PIN trip to sign-in only (task 8)
+    try {
+      var st = (Sheets.Spreadsheets.Values.get(mid, "'Trip settings'!A1:C2000").values || []).slice(1);
+      st.forEach(function (r) {
+        var t = byKey[String(r[0] || '')];
+        if (t && String(r[1] || '').trim().toLowerCase() === 'access') t.access = String(r[2] || '').trim().toLowerCase();
+      });
+    } catch (err) { console.error('Trip settings unreadable: ' + err.message); }
   }
   var trips = Object.keys(byKey).map(function (k) { return byKey[k]; });
   trips.sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
@@ -205,9 +227,29 @@ var API_FNS = {
   postInbox: function (a) { return postInbox(a[0], a[1], a[2], a[3], a[4]); },
   getVotes: function (a) { return getVotes(a[0], a[1]); },
   startVote: function (a) { return startVote(a[0], a[1], a[2], a[3], a[4]); },
-  castVote: function (a) { return castVote(a[0], a[1], a[2], a[3], a[4]); }
+  castVote: function (a) { return castVote(a[0], a[1], a[2], a[3], a[4]); },
+  // email sign-in (Auth.js, task 7)
+  requestCode: function (a) { return requestCode(a[0], a[1]); },
+  verifyCode: function (a) { return verifyCode(a[0], a[1], a[2]); },
+  myTrips: function (a) { return myTrips(a[0]); },
+  signOut: function (a) { return signOut(a[0]); },
+  setMyName: function (a) { return setMyName(a[0], a[1], a[2]); },
+  // organiser Manage (Manage.js, task 8)
+  getPeople: function (a) { return getPeople(a[0], a[1]); },
+  invitePeople: function (a) { return invitePeople(a[0], a[1], a[2]); },
+  resendInvite: function (a) { return resendInvite(a[0], a[1], a[2]); },
+  removePerson: function (a) { return removePerson(a[0], a[1], a[2]); },
+  signOutPerson: function (a) { return signOutPerson(a[0], a[1], a[2]); },
+  linkName: function (a) { return linkName(a[0], a[1], a[2], a[3]); },
+  setTripAccess: function (a) { return setTripAccess(a[0], a[1], a[2]); },
+  // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
+  sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
+  createTrip: function (a) { return createTrip(a[0], a[1]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
+// newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
+var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany',
+  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed'];
 
 function doPost(e) {
   var out, req = null;
@@ -225,7 +267,7 @@ function doPost(e) {
     out = { ok: true, result: fn(args) };
   } catch (err) {
     var m = String(err && err.message || err);
-    var code = API_ERRORS.filter(function (c) { return m.indexOf(c) > -1; })[0];
+    var code = API_CODES.indexOf(m) > -1 ? m : API_ERRORS.filter(function (c) { return m.indexOf(c) > -1; })[0];
     out = { ok: false, error: code || (m === 'badcall' ? 'badcall' : 'error') };
     // unexpected errors go to the Error log with a reference code the page can show
     if (!code && m !== 'badcall') {
@@ -271,6 +313,15 @@ function deviceKey_(trip) {
 function checkAccess_(key, cred) {
   var trip = findTrip_(String(key || ''));
   if (!trip) throw new Error('setup');
+  ACCESS = null;
+  var c0 = String(cred || '').trim();
+  if (c0.indexOf('s:') === 0) return sessionAccess_(trip, c0);  // signed in (Auth.js)
+  if (c0 === 'demo') {
+    if (!demoKey_() || trip.key !== demoKey_()) throw new Error('wrong');
+    ACCESS = { kind: 'demo', trip: trip.key };
+    return trip;
+  }
+  if (!pinOpen_(trip)) throw new Error('signin');
   var cache = CacheService.getScriptCache();
   var failKey = 'pin-fails-' + trip.key;
   var fails = Number(cache.get(failKey) || 0);
@@ -284,7 +335,13 @@ function checkAccess_(key, cred) {
     Utilities.sleep(700);
     throw new Error('wrong');
   }
+  ACCESS = { kind: isKey ? 'key' : 'pin', trip: trip.key };
   return trip;
+}
+
+/** Whether a trip can still be opened with its PIN or a Home Screen key: it has a PIN and hasn't moved to sign-in. */
+function pinOpen_(trip) {
+  return !!String(trip.pin || '').trim() && trip.access !== 'signin';
 }
 
 /** Trips whose saved key ('k:<key>') this device holds. saved is {tripKey: cred}. Never counts as a wrong PIN. */
@@ -293,7 +350,7 @@ function savedTrips_(trips, saved) {
   if (!saved || typeof saved !== 'object') return out;
   var keys = Object.keys(saved).slice(0, MAX_SAVED);
   trips.forEach(function (t) {
-    if (keys.indexOf(t.key) < 0) return;
+    if (keys.indexOf(t.key) < 0 || !pinOpen_(t)) return;
     var c = String(saved[t.key] || '').trim();
     if (c.indexOf('k:') === 0 && c.slice(2) === deviceKey_(t)) out.push(t);
   });
@@ -306,7 +363,7 @@ function tripForPin_(trips, pin) {
   var fails = Number(cache.get('pin-fails-any') || 0);
   if (fails >= MAX_FAILS) throw new Error('locked');
   var p = String(pin || '').trim();
-  var hits = trips.filter(function (t) { return p && p === String(t.pin).trim(); });
+  var hits = trips.filter(function (t) { return p && pinOpen_(t) && p === String(t.pin).trim(); });
   if (!hits.length) {
     cache.put('pin-fails-any', String(fails + 1), LOCK_SECONDS);
     Utilities.sleep(700);
@@ -329,15 +386,27 @@ function openTrip(key, cred, saved, fast) {
   if (!trips.length) throw new Error('setup');
   key = String(key || '');
   cred = String(cred || '').trim();
+  ACCESS = null;
   var mine = savedTrips_(trips, saved);
-  var trip;
-  if (cred) trip = key ? checkAccess_(key, cred) : tripForPin_(trips, cred);
+  var trip, session = null;
+  if (cred === 'demo') trip = checkAccess_(key || demoKey_(), 'demo');
+  else if (cred.indexOf('s:') === 0) {
+    // signed in: open the trip asked for, else the current or next of this person's trips
+    session = checkSession_(cred.slice(2));
+    if (!session) throw new Error('signin');
+    var theirs = myTripsFor_(session.email).map(function (x) { return findTrip_(x.key); }).filter(Boolean);
+    if (!key) { var pick = pickTrip_(theirs); if (!pick) throw new Error('notrips'); key = pick.key; }
+    trip = checkAccess_(key, cred);
+    theirs.forEach(function (t) { if (!mine.some(function (m) { return m.key === t.key; })) mine.push(t); });
+  }
+  else if (cred) { trip = key ? checkAccess_(key, cred) : tripForPin_(trips, cred); ACCESS = ACCESS || { kind: 'pin' }; }
   else {
     if (key) trip = mine.filter(function (t) { return t.key === key; })[0];
     else trip = pickTrip_(mine);
     if (!trip) throw new Error('needpin');
+    ACCESS = { kind: 'key', trip: trip.key };
   }
-  var typed = cred && cred.indexOf('k:') !== 0;
+  var typed = cred && cred.indexOf('k:') !== 0 && cred.indexOf('s:') !== 0 && cred !== 'demo';
   trips.forEach(function (t) {
     var add = t.key === trip.key || (typed && cred === String(t.pin).trim());
     if (add && !mine.some(function (m) { return m.key === t.key; })) mine.push(t);
@@ -346,10 +415,14 @@ function openTrip(key, cred, saved, fast) {
   var data = getTripData_(trip, false, fast);
   if (!data) return null;
   if (!data.stale && fast !== 'cache') ensureInbox_(trip);
-  data.deviceKey = deviceKey_(trip);
+  accessInfo_(data, trip);
+  if (ACCESS.kind === 'demo') mine = [trip];
   data.mine = mine.map(function (t) { return { key: t.key, name: t.name, start: t.start, end: t.end }; });
+  // Home Screen keys only for trips this device opened with a PIN or key (never for sign-in-only trips)
   data.keys = {};
-  mine.forEach(function (t) { data.keys[t.key] = deviceKey_(t); });
+  mine.forEach(function (t) {
+    if (pinOpen_(t) && (savedTrips_([t], saved).length || (typed && cred === String(t.pin).trim()) || (t.key === trip.key && (ACCESS.kind === 'pin' || ACCESS.kind === 'key')))) data.keys[t.key] = deviceKey_(t);
+  });
   return JSON.stringify(data);
 }
 
@@ -357,15 +430,28 @@ function openTrip(key, cred, saved, fast) {
 function unlock(key, pin) {
   var trip = checkAccess_(key, pin);
   var data = getTripData_(trip, false);
-  data.deviceKey = deviceKey_(trip);
+  accessInfo_(data, trip);
   return JSON.stringify(data);
+}
+
+/**
+ * Adds who is looking to a trip answer (never cached): deviceKey for PIN and key opens only (a signed-in or demo open
+ * must never hand out the PIN's Home Screen key), me {email, name, role} when signed in, demo when it's the demo trip,
+ * and how the trip is opened (access: 'pin' or 'signin').
+ */
+function accessInfo_(data, trip) {
+  var a = ACCESS || {};
+  if (a.kind === 'pin' || a.kind === 'key') data.deviceKey = deviceKey_(trip);
+  if (a.kind === 'session') data.me = { email: a.email, name: a.name || '', role: a.role || 'Can edit' };
+  if (a.kind === 'demo') data.demo = true;
+  data.access = pinOpen_(trip) ? 'pin' : 'signin';
 }
 
 /** Pull-to-refresh: same check as unlock, but always reads the doc and sheet afresh. */
 function refreshTrip(key, pin) {
   var trip = checkAccess_(key, pin);
   var data = getTripData_(trip, true);
-  data.deviceKey = deviceKey_(trip);
+  accessInfo_(data, trip);
   return JSON.stringify(data);
 }
 
@@ -479,7 +565,7 @@ function getInbox(key, cred) {
  * re (optional) is the row of a Pending message this one answers. */
 function postInbox(key, cred, from, text, re) {
   var trip = checkAccess_(key, cred);
-  from = String(from || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   text = String(text || '').trim().slice(0, 1500);
   if (!from || !text) throw new Error('empty');
   var cache = CacheService.getScriptCache(), rk = 'inbox-rate-' + trip.key;
