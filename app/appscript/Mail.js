@@ -62,13 +62,15 @@ function mailHtml_(text, button) {
 }
 
 /**
- * Sends one email. msg: {to, subject, text, button: {label, url}, kind, trip}. Returns {id, provider}.
+ * Sends one email. msg: {to, subject, text, button: {label, url}, kind, trip, replyTo}. Returns {id, provider}.
+ * msg.replyTo (optional) wins over EMAIL_REPLY_TO: a help request sets it to the person who asked, so Reply answers them.
  * Throws 'mailcap' past the daily cap, 'bademail' for a bad address, or the provider's error (logged).
  */
 function sendEmail_(msg) {
   var to = normEmail_(msg.to);
   if (!to) throw new Error('bademail');
   var cfg = emailConfig_();
+  var replyTo = normEmail_(msg.replyTo) || cfg.replyTo;
   var subject = String(msg.subject || '').slice(0, 200), text = String(msg.text || '');
   if (msg.button && msg.button.url) text += '\n\n' + msg.button.label + ': ' + msg.button.url;
   var html = mailHtml_(msg.text || '', msg.button);
@@ -89,7 +91,7 @@ function sendEmail_(msg) {
     if (cfg.provider === 'resend') {
       if (!cfg.key) throw new Error('RESEND_API_KEY is not set');
       var body = { from: cfg.from, to: [to], subject: subject, text: text, html: html };
-      if (cfg.replyTo) body.reply_to = cfg.replyTo;
+      if (replyTo) body.reply_to = replyTo;
       var res = UrlFetchApp.fetch('https://api.resend.com/emails', {
         method: 'post', contentType: 'application/json', payload: JSON.stringify(body),
         headers: { Authorization: 'Bearer ' + cfg.key }, muteHttpExceptions: true
@@ -101,7 +103,7 @@ function sendEmail_(msg) {
     } else if (cfg.provider === 'mailapp') {
       var name = (/^(.+?)\s*</.exec(cfg.from) || [])[1] || 'Just Follow';
       var opts = { name: name, htmlBody: html };
-      if (cfg.replyTo) opts.replyTo = cfg.replyTo;
+      if (replyTo) opts.replyTo = replyTo;
       MailApp.sendEmail(to, subject, text, opts);
     }
     emailLog_(Object.assign(base, { 'Status': cfg.provider === 'outbox' ? 'Not sent (test outbox)' : 'Sent', 'Id': id,

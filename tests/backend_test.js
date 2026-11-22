@@ -298,6 +298,8 @@ function tripsSheet(world, withOrganiser) {
   w.props.EMAIL_PROVIDER = 'resend'; w.props.RESEND_API_KEY = 're_test'; w.props.EMAIL_REPLY_TO = 'jy@example.com';
   w.ctx.sendEmail_({ to: 'a@example.com', subject: 's', text: 't', kind: 'test' });
   check(w.sent[0] && w.sent[0].via === 'fetch' && /resend\.com/.test(w.sent[0].url) && w.sent[0].body.reply_to === 'jy@example.com' && /justfollow\.app/.test(w.sent[0].body.from), 'Resend: sent from justfollow.app with Reply-To');
+  w.ctx.sendEmail_({ to: 'a@example.com', subject: 's', text: 't', kind: 'help', replyTo: 'Asker@Example.com' });
+  check(w.sent[1] && w.sent[1].body.reply_to === 'asker@example.com', 'a help email replies to the person who asked, not EMAIL_REPLY_TO');
   w.props.EMAIL_DAILY_CAP = '2';
   let threw = null; try { w.ctx.sendEmail_({ to: 'b@example.com', subject: 's', text: 't' }); } catch (e) { threw = e; }
   check(threw && threw.message === 'mailcap', 'past the daily cap nothing is sent ("mailcap")');

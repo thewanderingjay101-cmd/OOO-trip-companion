@@ -33,11 +33,11 @@ function sendHelp(key, cred, kind, text, details, replyTo) {
   var status = 'New';
   if (to) {
     try {
-      sendEmail_({ to: to, kind: 'help', trip: trip ? trip.key : '',
+      sendEmail_({ to: to, kind: 'help', trip: trip ? trip.key : '', replyTo: reply,
         subject: (kind === 'access' ? 'Can\'t get in' : 'Help request') + (trip ? ' · ' + trip.name : '') + ' · ' + ref,
         text: (kind === 'access' ? 'Someone needs help getting into ' + (trip ? trip.name : 'a trip') + '.' : 'A Just Follow help request.') +
           '\n\n"' + text + '"\n\nFrom: ' + (who.name ? who.name + ' ' : '') + (reply || 'no email given') + (who.email ? ' (signed in)' : ' (not signed in)') +
-          '\nReference: ' + ref + '\n\nDetails: ' + det + (reply ? '\n\nReply to them at ' + reply + '.' : '') });
+          '\nReference: ' + ref + '\n\nDetails: ' + det + (reply ? '\n\nPress Reply to answer them at ' + reply + '.' : '') });
     } catch (err) { status = 'Email not sent (' + err.message + ')'; }
   } else status = 'No ' + (kind === 'access' ? 'organiser or ' : '') + 'ADMIN_EMAIL set';
   membersAppend_('Support', { 'Time': nowText_(), 'Ref': ref, 'Kind': kind, 'Trip': trip ? trip.key : String(key || '').slice(0, 64),
