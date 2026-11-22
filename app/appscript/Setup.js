@@ -11,7 +11,8 @@
  *   4. a registration row on the Members sheet's "Trips" tab (never the private Trips sheet) and an Organiser row
  *
  * Script properties:
- *   NEW_TRIPS_FOLDER  the Just Follow Trips folder's id (made by the script on first use if not set, "Just Follow Trips",
+ *   NEW_TRIPS_FOLDER  the "02 Holiday Itineraries / 00 Just Follow / 02 User Trips" folder's id (if not set, the script
+ *                     makes a "Just Follow Trips" folder in My Drive on first use,
  *                     or "TEST Just Follow Trips" on the test backend)
  *   TEMPLATE_SHEET    the blank expense sheet template's id (required: 'notemplate' until it is set)
  *
