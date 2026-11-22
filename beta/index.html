@@ -1858,7 +1858,7 @@ function startApp(DATA) {
     }
     if (CAN_RUN && window.__tripCred && !DATA.demo) {
       if (state.tripIcon === undefined) loadTripIcon();
-      h += '<section class="section"><h3>Trip picture</h3><p class="hint">Customise it for the trip. Everyone on the trip sees the new picture.</p>' +
+      h += '<section class="section"><h3>Trip picture</h3><p class="hint">Customise it for the trip.</p>' +
         '<div class="mg-icon">' + window.TRIPICON({ key: META.key, name: META.name, place: META.place, icon: state.tripIcon || '' }, 'big') + '<div class="actions">' +
         '<label class="btn" style="cursor:pointer">' + (state.picBusy ? 'Saving\u2026' : (state.tripIcon ? 'Change photo' : 'Upload a photo')) + '<input type="file" accept="image/*" id="trip-pic-file" hidden' + (state.picBusy ? ' disabled' : '') + '></label>' +
         '</div></div>' +
