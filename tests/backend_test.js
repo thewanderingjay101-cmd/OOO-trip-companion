@@ -466,11 +466,13 @@ function tripsSheet(world, withOrganiser) {
   check(pr[lh.indexOf('Source')] === 'Trip Pass' && pr[lh.indexOf('Lapses on')] === '2026-12-20' && /no money taken/.test(pr[lh.indexOf('Note')]), 'Trip Pass row: lapses 30 days after the trip, marked as a test purchase');
   check(api('buyCredits', ['t-one', S, 'nope']).error === 'badpack', 'an unknown pack is refused');
   // gifts: only to someone on the trip, never more than you have; gifted credits keep their lapse date
-  check(api('giftCredits', ['t-one', S, 'stranger@example.com', 2]).error === 'badgift', 'gifts only go to people on the trip');
+  check(api('giftCredits', ['t-one', S, 'p:nobody00000', 2]).error === 'badgift', 'an unknown person id is refused');
   check(api('giftCredits', ['t-one', S, 'organiser@example.com', 2]).error === 'badgift', 'no gifts to yourself');
   check(api('giftCredits', ['t-one', S, 'ev@example.com', 99]).error === 'nocredits', 'no gift bigger than the balance');
-  wl = res(api('giftCredits', ['t-one', S, 'EV@example.com', 3]));
-  check(wl.balance === 17 && wl.gave.n === 3 && wl.told === true, 'gift of 3 leaves 17 and tells the receiver');
+  const evp = res(api('getWallet', ['t-one', S])).people;
+  check(evp.length === 1 && evp[0].name === 'KA' && evp[0].initials === 'KA' && !JSON.stringify(evp).includes('@'), 'Gift lists the others who joined by email (initials, no emails)');
+  wl = res(api('giftCredits', ['t-one', S, 'p:' + evp[0].id, 3]));
+  check(wl.balance === 17 && wl.gave.n === 3 && wl.gave.to === 'KA' && wl.told === true, 'gift of 3 to KA (picked) leaves 17 and tells the receiver');
   check(M['Email log'].some(x => x[2] === 'gift' && x[1] === 'ev@example.com'), 'the receiver gets a gift email');
   const ew = res(api('getWallet', ['t-one', E]));
   check(ew.balance === 8 && ew.lapse.on === '2026-12-20' && ew.lapse.n === 3, 'receiver: 5 welcome + 3 gifted, which keep the Trip Pass lapse date');
@@ -509,6 +511,12 @@ function tripsSheet(world, withOrganiser) {
   // lapsed credits drop out of the balance and show as a Lapse line
   const st = w.ctx.creditState_('organiser@example.com', '2027-01-01');
   check(st.balance === 5 && st.lapsed.length === 1 && st.lapsed[0].n === 11, 'Trip Pass credits left after the lapse date are lapsed (spent first before that)');
+  // someone outside the trip: by email, they sign in to use them; capped at 10 a day per giver
+  wl = res(api('giftCredits', ['t-one', S, 'friend@example.com', 1]));
+  check(wl.gave && wl.gave.to === 'friend@example.com' && w.ctx.creditState_('friend@example.com', '2026-11-22').balance === 1, 'a gift can go to someone outside the trip by email');
+  check(/signin=friend%40example\.com/.test(M['Email log'][M['Email log'].length - 1][8]), 'their email has a sign-in link');
+  for (let i = 0; i < 9; i++) api('giftCredits', ['t-one', S, 'friend@example.com', 1]);
+  check(api('giftCredits', ['t-one', S, 'friend@example.com', 1]).error === 'toomany', 'the 11th gift outside the trip in a day is refused');
   // live with CREDITS unset: nothing here runs and openTrip doesn't offer it
   delete w.props.APP_ENV;
   check(api('getWallet', ['t-one', S]).error === 'creditsoff', 'live backend without CREDITS = on: no wallet');

@@ -516,6 +516,12 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .nubar i { display: block; height: 100%; background: var(--duck); border-radius: 999px; }
 .wal-f { display: flex; flex-direction: column; gap: 10px; }
 .wal-f input { font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); }
+.gift-ppl { display: flex; flex-wrap: wrap; gap: 10px; }
+.gp { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 64px; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; color: var(--ink-2); }
+.gp .av { width: 44px; height: 44px; border-radius: 22px; background: var(--chip); color: var(--on-chip); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; border: 2px solid transparent; }
+.gp .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); color: var(--ink-3); font-size: 18px; }
+.gp[aria-pressed="true"] .av { background: var(--duck); color: var(--on-duck); border-color: var(--duck); }
+.gp .gn { font-size: 12px; font-weight: 600; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stepper { display: inline-flex; align-items: center; gap: 12px; }
 .stepper b { min-width: 2ch; text-align: center; font-size: 20px; }
 .vote { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
@@ -1790,9 +1796,14 @@ function startApp(DATA) {
   function giftSheet(msg) {
     var W = state.wallet || {}, n = Math.min(state.giftN || 1, W.balance || 1);
     state.giftN = n;
-    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">For someone on this trip. You have ' + credN(W.balance || 0) + '.</p>' +
+    var ppl = W.people || [], pick = state.giftPick || (ppl.length ? '' : 'other');
+    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You have ' + credN(W.balance || 0) + '.</p>' +
       (msg ? '<p class="hint" role="alert" style="color:var(--persimmon)">' + esc(msg) + '</p>' : '') +
-      '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email" value="' + esc(state.giftTo || '') + '" required>' +
+      '<div class="gift-ppl" role="group" aria-label="Who gets them">' + ppl.map(function (p) {
+        return '<button type="button" class="gp" data-gift-p="' + esc(p.id) + '" aria-pressed="' + (pick === p.id) + '"><span class="av">' + esc(p.initials) + '</span><span class="gn">' + esc(p.name) + '</span></button>';
+      }).join('') +
+      '<button type="button" class="gp" data-gift-p="other" aria-pressed="' + (pick === 'other') + '"><span class="av dash">+</span><span class="gn">Other</span></button></div>' +
+      (pick === 'other' ? '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email" value="' + esc(state.giftTo || '') + '" required>' : '') +
       '<div class="stepper"><button type="button" class="btn" data-gift-n="-1" aria-label="One fewer">−</button><b id="gift-n">' + n + '</b><button type="button" class="btn" data-gift-n="1" aria-label="One more">+</button><span class="hint" style="margin:0">' + (n === 1 ? 'credit' : 'credits') + '</span></div>' +
       '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : 'Gift ' + credN(n)) + '</button>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
@@ -1800,7 +1811,8 @@ function startApp(DATA) {
   function walErr(err, fallback) {
     var m = String(err && err.message || err);
     if (/nocredits/.test(m)) return 'You don\'t have enough credits for that.';
-    if (/badgift/.test(m)) return 'That email isn\'t on this trip.';
+    if (/badgift/.test(m)) return 'Can\'t gift to that one. Check the email.';
+    if (/toomany/.test(m)) return 'That\'s a lot of gifts today. Try again tomorrow.';
     if (/paysim/.test(m)) return 'Buying credits isn\'t open yet.';
     if (/signin/.test(m)) return 'Sign in with your email to use credits.';
     return fallback + refT(err);
@@ -1863,7 +1875,13 @@ function startApp(DATA) {
     if (e.target.closest('[data-apply-later]')) { state.offerApply = 0; state.toast = 'Saved. It waits in My requests until someone taps Apply.'; drawChat(); return true; }
     if (e.target.closest('[data-wal-all]')) { state.walletAll = !state.walletAll; render(); return true; }
     if (e.target.closest('[data-wal-buy]')) { buySheet(); return true; }
-    if (e.target.closest('[data-wal-gift]')) { state.giftTo = ''; state.giftN = 1; giftSheet(); return true; }
+    if (e.target.closest('[data-wal-gift]')) { state.giftTo = ''; state.giftPick = ''; state.giftN = 1; giftSheet(); return true; }
+    if ((el = e.target.closest('[data-gift-p]'))) {
+      var ge0 = document.getElementById('gift-e'); if (ge0) state.giftTo = ge0.value;
+      state.giftPick = el.getAttribute('data-gift-p'); giftSheet();
+      if (state.giftPick === 'other') { var ge1 = document.getElementById('gift-e'); if (ge1) ge1.focus(); }
+      return true;
+    }
     if ((el = e.target.closest('[data-gift-n]'))) {
       var ge = document.getElementById('gift-e'); if (ge) state.giftTo = ge.value;
       var max = Math.max(1, (state.wallet && state.wallet.balance) || 1);
@@ -1888,8 +1906,10 @@ function startApp(DATA) {
   document.addEventListener('submit', function (e) {
     if (!e.target || e.target.id !== 'gift-f') return;
     e.preventDefault();
-    var to = (document.getElementById('gift-e').value || '').trim(), n = state.giftN || 1;
-    state.giftTo = to;
+    var ge = document.getElementById('gift-e'), n = state.giftN || 1, to;
+    if (state.giftPick && state.giftPick !== 'other') to = 'p:' + state.giftPick;
+    else { to = ge ? (ge.value || '').trim() : ''; state.giftTo = to; }
+    if (!state.giftPick && !to) { giftSheet('Pick someone first.'); return; }
     if (!to) { giftSheet('Type their email.'); return; }
     state.walBusy = true; giftSheet();
     callServer('giftCredits', [window.__tripKey || META.key, window.__tripCred, to, n],

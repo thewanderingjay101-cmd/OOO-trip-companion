@@ -143,7 +143,7 @@ function walletFor_(trip, email) {
     var n = st.buckets.filter(function (b) { return b.lapses === first.lapses; }).reduce(function (a, b) { return a + b.left; }, 0);
     if (first.lapses < '9999') soon = { n: n, on: first.lapses };
   }
-  return { on: true, balance: st.balance, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(),
+  return { on: true, balance: st.balance, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
     cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key) };
 }
 
@@ -175,14 +175,45 @@ function buyCredits(key, cred, priceId) {
   } finally { lock.releaseLock(); }
 }
 
-/** API: gift n credits to someone on this trip. Gifted credits keep their lapse dates. The receiver gets an email. */
+/** Who can be picked in Gift: everyone else on the trip who has joined by email sign-in (Status Active).
+ * The page gets an id (a hash of the email), a name and initials, never the email. */
+function giftPeople_(trip) {
+  return tripRows_(trip.key).filter(function (m) {
+    return String(m.Status || 'Active') === 'Active' && normEmail_(m.Email) && normEmail_(m.Email) !== ACCESS.email;
+  }).map(function (m) {
+    var e = normEmail_(m.Email), name = String(m.Name || '') || e.split('@')[0];
+    var ini = String(m.Name || '') ? name.slice(0, 3) : name.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase();
+    return { id: emailHash_(e), name: name, initials: ini || '?' };
+  });
+}
+
+/**
+ * API: gift n credits. to is "p:<id>" (someone on the trip, from the wallet's people list) or an email
+ * (someone outside the trip: at most 10 such gifts a day per giver; they sign in with that email to use them).
+ * Gifted credits keep their lapse dates. The receiver gets an email.
+ */
 function giftCredits(key, cred, to, n) {
   var trip = creditAccess_(key, cred);
-  to = normEmail_(to);
   n = Math.floor(Number(n) || 0);
-  if (!to || to === ACCESS.email || n < 1 || n > GIFT_MAX) throw new Error('badgift');
-  var them = memberOf_(trip.key, to);
-  if (!them || them.status === 'Removed') throw new Error('badgift');
+  if (n < 1 || n > GIFT_MAX) throw new Error('badgift');
+  var them = null, pick = /^p:([A-Za-z0-9_-]{8,64})$/.exec(String(to || '').trim());
+  if (pick) {
+    var hit = tripRows_(trip.key).filter(function (m) {
+      return String(m.Status || 'Active') === 'Active' && emailHash_(m.Email) === pick[1];
+    })[0];
+    if (!hit) throw new Error('badgift');
+    to = normEmail_(hit.Email);
+    them = { name: String(hit.Name || '') };
+  } else {
+    to = normEmail_(to);
+    if (!to) throw new Error('badgift');
+    var on = memberOf_(trip.key, to);
+    them = on && on.status !== 'Removed' ? on : null;
+    if (!them) rateLimit_('gift-out-' + emailHash_(ACCESS.email), 10, 86400, 'toomany');
+  }
+  if (to === ACCESS.email) throw new Error('badgift');
+  var outside = !them;
+  them = them || { name: '' };
   var fromName = ACCESS.name || ACCESS.email.split('@')[0], w;
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -198,9 +229,11 @@ function giftCredits(key, cred, to, n) {
   } finally { lock.releaseLock(); }
   try {
     sendEmail_({ to: to, kind: 'gift', trip: trip.key, subject: fromName + ' gave you ' + n + ' Just Follow credit' + (n === 1 ? '' : 's'),
-      text: fromName + ' gave you ' + n + ' credit' + (n === 1 ? '' : 's') + ' on the ' + trip.name + ' trip.\n\n' +
-        'Use them to apply the group\'s requests. They\'re in your wallet under Me. Quack!',
-      button: { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) + '#me' } });
+      text: fromName + ' gave you ' + n + ' Just Follow credit' + (n === 1 ? '' : 's') + '.\n\n' +
+        (outside ? 'Sign in with this email (' + to + ') to use them on your own trips. Quack!' :
+          'Use them to apply the group\'s requests. They\'re in your wallet under Me. Quack!'),
+      button: outside ? { label: 'Sign in to Just Follow', url: appUrl_() + '?signin=' + encodeURIComponent(to) } :
+        { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) + '#me' } });
     w.told = true;
   } catch (err) { w.told = false; }
   w.gave = { to: them.name || to, n: n };
