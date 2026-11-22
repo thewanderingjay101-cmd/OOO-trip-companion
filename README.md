@@ -39,7 +39,7 @@ node tests/backend_test.js
 python3 -I tests/backup_match_test.py
 ```
 
-Commit the rebuilt `index.html`, `beta/index.html` and `app/appscript/Index.html` with the change; the smoke test fails if they are out of date. A change only to `app/template.html` goes live when the PR merges (GitHub Pages updates in a minute or two). A change to `app/appscript/` also needs the backend deployed (see "Deploying the backend").
+Commit the rebuilt `index.html`, `beta/index.html` and `app/appscript/Index.html` with the change; the smoke test fails if they are out of date. A change only to `app/template.html` goes live when the PR merges (GitHub Pages updates in a minute or two). A change to `app/appscript/` deploys the live backend automatically when it merges (see "Deploying the backend").
 
 ## Test backend and /beta/ (never test on live files)
 
@@ -55,7 +55,7 @@ Nothing is ever tested against live trip files. The test setup is a second, sepa
 
 Automated (chosen by JY, 21 Nov 2026), with GitHub Actions and clasp (`.github/workflows/backend.yml`):
 - Every PR: both tests run. If the PR comes from this repo and the test project is set up, the PR's `app/appscript/` is pushed to the **test** project and its web app deployment gets a New version (same test /exec link).
-- Live: Actions > Backend > Run workflow (branch `main`), with a short note. It pushes `app/appscript/` to the **live** project and deploys a New version of the existing deployment, so the /exec link never changes. It only runs from `main`, only when pressed.
+- Live (automatic since 22 Nov 2026, JY): when a merge to `main` changes `app/appscript/` (or the workflow file) and the tests pass, the workflow pushes `app/appscript/` to the **live** project and deploys a New version of the existing deployment, so the /exec link never changes. A merge that only changes the page skips this. Actions > Backend > Run workflow (branch `main`, with a short note) still deploys by hand, e.g. to redeploy. If the `live` Environment has a required reviewer, each live deploy waits for that approval click; remove the reviewer for no clicks at all. Scope changes still need the one-time re-authorise below.
 - One-time setup (JY): turn on the Apps Script API at https://script.google.com/home/usersettings; on a computer run `npx @google/clasp@2.4.2 login` and sign in as the account that owns the projects; add the contents of `~/.clasprc.json` as repo secret `CLASPRC_JSON`; add repo variables `TEST_SCRIPT_ID`, `TEST_DEPLOYMENT_ID`, `LIVE_SCRIPT_ID`, `LIVE_DEPLOYMENT_ID` (script id: Project Settings > IDs; deployment id: Deploy > Manage deployments, the `AKfy...` id). Treat the clasp token like a password: it can change any Apps Script project of that account. Optionally add an Environment called `live` with JY as required reviewer, so a live deploy also needs an approval click.
 - Before the first deploy of the repo's `Code.js` to live: add script property `TRIPS_SHEET` (the Trips sheet's id) to the live project. The repo keeps `TRIPS_SHEET_ID` blank because the repo is public; without the property the app shows "not set up" for everyone.
 - By hand (fallback): paste the changed files into the editor (`Code.js` -> Code.gs, `Members.js` -> Members.gs, `Parser.js` -> Parser.gs, `Changes.js` -> Changes.gs, `Votes.js` -> Votes.gs, `app/appscript/Index.html` -> Index, `appsscript.json`), Save, then Deploy > Manage deployments > pencil > Version: New version > Deploy (keeps the same link). Never "New deployment": that makes a new /exec link.
