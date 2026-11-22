@@ -236,6 +236,22 @@ def for_tags(value):
     return out
 
 
+def fold(text):
+    """Lower case without accents, so 'Nha Viet' matches 'Nhà Việt'."""
+    import unicodedata
+    t = unicodedata.normalize('NFD', str(text or '').replace('đ', 'd').replace('Đ', 'D'))
+    return re.sub(r'\s+', ' ', ''.join(c for c in t if unicodedata.category(c) != 'Mn')).strip().lower()
+
+
+def backup_target(cands, note):
+    """'(backup to X)': when a day has two stops of the same meal type, pick the one named X."""
+    m = re.search(r'backup to\s+(.+)', note or '', re.I)
+    if not m or not cands:
+        return None
+    want = fold(m.group(1))
+    return next((x for x in cands if fold(x.get('name')) and (want in fold(x.get('name')) or fold(x.get('name')) in want)), None)
+
+
 def attach_backups(days, backup_food):
     """Back-up Food List entries tagged 'For: <date> <meal>' join that meal's backups, so they show on its card."""
     for b in backup_food:
@@ -244,7 +260,8 @@ def attach_backups(days, backup_food):
             if not day:
                 continue
             meals = [it for it in day['items'] if it['kind'] in ('Meal', 'Snack')]
-            it = next((x for x in meals if tag['meal'] and (x.get('meal') or '').lower() == tag['meal']), None)
+            same = [x for x in meals if tag['meal'] and (x.get('meal') or '').lower() == tag['meal']]
+            it = backup_target(same, tag.get('note', '')) or (same[0] if same else None)
             if it is None and not tag['meal'] and meals:
                 it = meals[0]
             if it is None:
