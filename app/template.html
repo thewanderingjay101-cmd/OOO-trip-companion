@@ -523,6 +523,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .ytwhen.now { background: var(--duck); color: var(--on-duck); }
 .ytcard .go { color: var(--ink-3); font-size: 22px; flex: none; }
 .ytcard.past { box-shadow: none; }
+.section .ytcard { box-shadow: none; }
 .yt-who { margin-top: 24px !important; color: var(--ink-3); }
 .yt-who b { color: var(--ink-2); font-weight: 600; }
 .pcount { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -702,7 +703,6 @@ function startApp(DATA) {
   document.querySelector('nav.tabbar').hidden = false;
   var META = DATA.meta || { key: 'trip', name: 'Trip', tz: 'Asia/Singapore', place: '' };
   var TZ = META.tz || 'Asia/Singapore';
-  var PLACE_TIME = (META.place ? META.place : 'local') + ' time';
   var SK = 'trip-' + META.key + '-';
   var days = DATA.plan.days;
   var LIVE = DATA.mode === 'live';
@@ -1468,9 +1468,23 @@ function startApp(DATA) {
     }
     if (B && B.url) {
       var ksq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + (B.st ? '&st=' + B.st : '');
-      var others = (B.trips || []).filter(function (t) { return t.key !== META.key; }).slice().reverse();
-      h += '<section class="section"><h3>Other trips</h3>' + (others.length ? '<div class="list">' + others.map(function (t) {
-        return '<div class="li"><a class="t" href="' + esc(B.url + '?trip=' + encodeURIComponent(t.key) + ksq) + '" target="_top">' + esc(t.name) + '</a><span class="r">' + esc(rangeText(t.start, t.end)) + '</span></div>';
+      // coming up (soonest first), then past trips (latest first), like Your trips
+      var today = todayIso(), rest = (B.trips || []).filter(function (t) { return t.key !== META.key; });
+      var others = rest.filter(function (t) { return t.end >= today; }).concat(rest.filter(function (t) { return t.end < today; }).reverse());
+      // same cards as Your trips: the trip picture (or region tile), dates, length and a countdown.
+      // Signed in, the pictures come from myTrips once per page; a PIN-only phone shows the generated tiles.
+      if (others.length && B.st && state.otherIcons === undefined) loadOtherIcons(B.st);
+      h += '<section class="section"><h3>Other trips</h3>' + (others.length ? '<div class="yt-list">' + others.map(function (t) {
+        var x = (state.otherIcons || {})[t.key] || {};
+        var on = t.start <= today && t.end >= today, done = t.end < today;
+        var len = dayDiff(t.start, t.end) + 1, until = dayDiff(today, t.start);
+        var when = on ? '<span class="ytwhen now">Happening now</span>' : done ? '' :
+          '<span class="ytwhen">' + (until === 1 ? 'Tomorrow' : until < 60 ? 'In ' + until + ' days' : 'In ' + Math.round(until / 30) + ' months') + '</span>';
+        var role = x.role === 'Organiser' ? '<span class="orgchip">Organiser</span>' : '';
+        return '<a class="ytcard' + (done ? ' past' : '') + '" href="' + esc(B.url + '?trip=' + encodeURIComponent(t.key) + ksq) + '" target="_top">' +
+          window.TRIPICON({ key: t.key, name: t.name, place: t.place || x.place || '', icon: x.icon || '' }) +
+          '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(rangeText(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
+          (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
       }).join('') + '</div>' : '') +
         '<p class="hint"><a href="' + esc(B.url + '?add=1' + ksq) + '" target="_top">Open another trip with its PIN</a></p>' +
         '</section>';
@@ -1873,6 +1887,17 @@ function startApp(DATA) {
       function (json) { picLoading = false; state.tripIcon = JSON.parse(json).icon || ''; if (state.tab === 'group') render(); },
       function () { picLoading = false; state.tripIcon = ''; });
   }
+  // Other trips (Me): pictures and roles for the signed-in person's trips, read once per page
+  function loadOtherIcons(st) {
+    state.otherIcons = null;
+    callServer('myTrips', [st], function (json) {
+      var m = {};
+      (JSON.parse(json).trips || []).forEach(function (t) { m[t.key] = { icon: t.icon || '', place: t.place || '', role: t.role || '' }; });
+      state.otherIcons = m; if (state.tab === 'me') render();
+    }, function () { state.otherIcons = {}; });
+  }
+  function todayIso() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function dayDiff(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
   function picCall(url, okMsg) {
     if (state.picBusy) return;
     state.picBusy = true; state.picMsg = ''; render();
@@ -2050,7 +2075,11 @@ function startApp(DATA) {
   function refreshedText() {
     try {
       var d = new Date(DATA.generated_at);
-      return (LIVE ? 'Loaded ' : 'Updated ') + new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(d) + ' ' + PLACE_TIME;
+      // the viewer's own clock (the phone's time zone), not the destination's; "your time" only when the two differ
+      var mine = '';
+      try { mine = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+      var differ = mine && new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(d) !== new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+      return (LIVE ? 'Loaded ' : 'Updated ') + new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(d) + (differ ? ' your time' : '');
     } catch (e) { return 'Updated ' + DATA.generated_at; }
   }
   var TABS = ['group', 'bookings', 'plan', 'expenses', 'me'];

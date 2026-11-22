@@ -420,7 +420,7 @@ function openTrip(key, cred, saved, fast) {
   if (!data.stale && fast !== 'cache') ensureInbox_(trip);
   accessInfo_(data, trip);
   if (ACCESS.kind === 'demo') mine = [trip];
-  data.mine = mine.map(function (t) { return { key: t.key, name: t.name, start: t.start, end: t.end }; });
+  data.mine = mine.map(function (t) { return { key: t.key, name: t.name, start: t.start, end: t.end, place: t.place || '' }; });
   // Home Screen keys only for trips this device opened with a PIN or key (never for sign-in-only trips)
   data.keys = {};
   mine.forEach(function (t) {
