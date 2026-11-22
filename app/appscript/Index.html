@@ -480,7 +480,8 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .gate input.em { letter-spacing: 0; font-size: 17px; }
 .gate input.code { letter-spacing: .5em; font-size: 24px; text-align: center; font-variant-numeric: tabular-nums; }
 .gate .btn.duck, .btn.duck { background: var(--duck); color: var(--on-duck); border-color: transparent; }
-.gate .alt, .alt.gate { text-align: center; font-size: 14px; margin: 2px 0 0; }
+.gate .alt { text-align: center; font-size: 14px; margin: 2px 0 0; }
+.alt.gate { text-align: center; font-size: 14px; margin: 2px auto 0; }
 .gate .alt .linkbtn, .gate .alt a, .alt.gate .linkbtn, .alt.gate a { font-size: 14px; }
 #gate-foot { text-align: center; }
 #gate-foot, #gate-foot .linkbtn, #gate-foot a { font-size: 14px; }
@@ -493,9 +494,37 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .tripcard .td { font-size: 13px; color: var(--ink-3); }
 .tripcard .go { margin-left: auto; color: var(--ink-3); }
 .nowpill { background: var(--duck); color: var(--on-duck); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; margin-left: auto; }
-.orgchip { background: var(--accent); color: var(--duck); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.orgchip { background: #1B2340; color: #F6B92B; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .sec-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sec-h h3 { margin: 0; }
+/* Your trips (landing after sign-in) */
+#yourtrips { padding-bottom: 8px; }
+.yt-ok { display: flex; align-items: center; gap: 8px; transition: opacity .4s; }
+.yt-ok.gone { opacity: 0; }
+.gate.yt-h { margin-top: 22px; margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.yt-list { display: flex; flex-direction: column; gap: 10px; }
+.ytcard { display: flex; align-items: center; gap: 14px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); text-decoration: none; color: var(--ink); }
+.ytcard:active { transform: scale(.99); }
+.ticon { flex: none; width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ticon span { font-size: 30px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
+.ticon.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ticon.big { width: 84px; height: 84px; border-radius: 22px; }
+.ticon.big span { font-size: 44px; }
+.ytcard.past .ticon { opacity: .75; filter: saturate(.6); }
+.mg-icon { display: flex; align-items: center; gap: 14px; }
+.mg-icon .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.yt-new { width: 100%; justify-content: center; }
+.yt-back { margin: 0 0 4px; }
+.ytmain { min-width: 0; flex: 1; }
+.ytmain .tn { font-family: var(--font-display); font-weight: 700; font-size: 18px; line-height: 1.2; }
+.ytmain .td { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+.ytmeta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ytwhen { background: var(--surface-2); color: var(--ink-2); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; }
+.ytwhen.now { background: var(--duck); color: var(--on-duck); }
+.ytcard .go { color: var(--ink-3); font-size: 22px; flex: none; }
+.ytcard.past { box-shadow: none; }
+.yt-who { margin-top: 24px !important; color: var(--ink-3); }
+.yt-who b { color: var(--ink-2); font-weight: 600; }
 .pcount { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .pcount div { background: var(--surface-2); border-radius: 14px; padding: 8px 10px; font-size: 13px; color: var(--ink-2); }
 .pcount b { display: block; font-family: var(--font-display); font-size: 22px; color: var(--ink); }
@@ -508,7 +537,9 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .help-det { font-size: 12px; color: var(--ink-3); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; }
 .demo-bar { background: var(--accent-soft); color: var(--ink); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
 .newtrip { display: flex; flex-direction: column; gap: 8px; }
-.newtrip .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.yt-list + .newtrip.gate, .nocard + .newtrip.gate, .gate + .newtrip.gate { margin-top: 22px; }
+.newtrip .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.gate.newtrip input { letter-spacing: 0; font-size: 16px; min-width: 0; }
 .errref { font-size: 13px; color: var(--ink-3); }
 </style>
 
@@ -570,6 +601,54 @@ window.__setTheme = function (t) {
 };
 window.__getTheme = function () { try { var t = localStorage.getItem('jf-theme'); return t === 'light' || t === 'dark' ? t : 'auto'; } catch (e) { return 'auto'; } };
 (function () { var t = window.__getTheme(); if (t !== 'auto') window.__setTheme(t); })();
+</script>
+<script>
+/* Trip icon tiles (Your trips, Manage): the organiser's uploaded picture when there is one, otherwise a generated tile:
+   an emoji for the region (matched on the trip's place and name, same rule for every trip) on a colour picked from the key. */
+window.TRIPICON = (function () {
+  var REGIONS = [
+    [/japan|kansai|osaka|kyoto|tokyo|nara|kobe|hokkaido|sapporo|okinawa|fukuoka|hiroshima|nagoya/, '⛩️'],
+    [/korea|seoul|busan|jeju/, '🏯'],
+    [/taiwan|taipei|tainan|kaohsiung/, '🧋'],
+    [/hong kong|macau/, '🌃'],
+    [/china|beijing|shanghai|chengdu|xi.?an|guangzhou|shenzhen/, '🐉'],
+    [/vietnam|danang|da nang|hoi an|hanoi|saigon|ho chi minh|nha trang|phu quoc/, '🏮'],
+    [/thailand|bangkok|phuket|chiang|krabi|pattaya|samui/, '🛕'],
+    [/cambodia|siem reap|angkor|laos|luang prabang|myanmar/, '🛕'],
+    [/indonesia|bali|batam|bintan|jakarta|lombok|yogyakarta/, '🏝️'],
+    [/malaysia|kuala lumpur|penang|langkawi|malacca|melaka|johor|sabah|sarawak/, '🌴'],
+    [/philippines|manila|cebu|boracay|palawan/, '🏖️'],
+    [/maldives/, '🐠'],
+    [/singapore/, '🦁'],
+    [/india|delhi|mumbai|jaipur|goa|nepal|kathmandu|sri lanka/, '🕌'],
+    [/australia|sydney|melbourne|perth|brisbane/, '🦘'],
+    [/new zealand|auckland|queenstown/, '🥝'],
+    [/france|paris|nice|lyon/, '🗼'],
+    [/italy|rome|milan|venice|florence/, '🍝'],
+    [/spain|barcelona|madrid|portugal|lisbon|porto/, '💃'],
+    [/united kingdom|\buk\b|england|london|scotland|edinburgh/, '💂'],
+    [/switzerland|austria|alps|zurich|vienna/, '🏔️'],
+    [/iceland|norway|finland|sweden|denmark/, '🌌'],
+    [/turkey|istanbul|cappadocia/, '🎈'],
+    [/egypt|cairo|jordan|morocco|dubai|uae|abu dhabi/, '🐪'],
+    [/usa|united states|america|new york|california|los angeles|san francisco|hawaii/, '🗽'],
+    [/canada|vancouver|toronto/, '🍁']
+  ];
+  var BG = [['#1B2340', '#2E3B6B'], ['#F2643D', '#F6B92B'], ['#2F8F8C', '#6FD0CF'], ['#5B4BA8', '#8E7CF0'], ['#B23E1C', '#F2643D'], ['#22575A', '#2F8F8C']];
+  function hash(s) { var h = 0; s = String(s || ''); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+  function emoji(t) {
+    var txt = ((t.place || '') + ' ' + (t.name || '')).toLowerCase();
+    for (var i = 0; i < REGIONS.length; i++) if (REGIONS[i][0].test(txt)) return REGIONS[i][1];
+    return '✈️';
+  }
+  function okIcon(u) { return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(String(u || '')); }
+  return function (t, cls) {
+    cls = 'ticon' + (cls ? ' ' + cls : '');
+    if (okIcon(t.icon)) return '<div class="' + cls + ' photo" aria-hidden="true"><img alt="" src="' + t.icon + '"></div>';
+    var c = BG[hash(t.key || t.name) % BG.length];
+    return '<div class="' + cls + '" aria-hidden="true" style="background:linear-gradient(135deg,' + c[0] + ',' + c[1] + ')"><span>' + emoji(t) + '</span></div>';
+  };
+})();
 </script>
 <script id="trip-data" type="application/json">null</script>
 <script id="trip-boot" type="application/json"><?!= boot ?></script>
@@ -1745,6 +1824,14 @@ function startApp(DATA) {
       h += '<section class="section"><div class="sec-h"><h3>People</h3><span class="orgchip">You\'re the organiser</span></div>' +
         '<button type="button" class="btn primary" data-go="manage" style="justify-content:center">Manage people</button></section>';
     }
+    if (CAN_RUN && window.__tripCred && !DATA.demo) {
+      if (state.tripIcon === undefined) loadTripIcon();
+      h += '<section class="section"><h3>Trip picture</h3><p class="hint">Customise it for the trip.</p>' +
+        '<div class="mg-icon">' + window.TRIPICON({ key: META.key, name: META.name, place: META.place, icon: state.tripIcon || '' }, 'big') + '<div class="actions">' +
+        '<label class="btn" style="cursor:pointer">' + (state.picBusy ? 'Saving\u2026' : (state.tripIcon ? 'Change photo' : 'Upload a photo')) + '<input type="file" accept="image/*" id="trip-pic-file" hidden' + (state.picBusy ? ' disabled' : '') + '></label>' +
+        '</div></div>' +
+        (state.picMsg ? '<p class="hint" role="status">' + esc(state.picMsg) + '</p>' : '') + '</section>';
+    }
     return h;
   }
 
@@ -1776,6 +1863,45 @@ function startApp(DATA) {
       render();
     }, function (err) { state.mgBusy = false; state.mgMsg = mgErr(err); render(); });
   }
+  // Trip picture (Group tab): anyone on the trip. The photo is cropped to a square and shrunk on the phone,
+  // so only a small JPEG is sent and stored.
+  var picLoading = false;
+  function loadTripIcon() {
+    if (picLoading) return;
+    picLoading = true;
+    callServer('getTripIcon', [window.__tripKey || META.key, window.__tripCred],
+      function (json) { picLoading = false; state.tripIcon = JSON.parse(json).icon || ''; if (state.tab === 'group') render(); },
+      function () { picLoading = false; state.tripIcon = ''; });
+  }
+  function picCall(url, okMsg) {
+    if (state.picBusy) return;
+    state.picBusy = true; state.picMsg = ''; render();
+    callServer('setTripIcon', [window.__tripKey || META.key, window.__tripCred, url], function (json) {
+      state.picBusy = false; state.tripIcon = JSON.parse(json).icon || ''; state.picMsg = okMsg; render();
+    }, function (err) {
+      state.picBusy = false;
+      var c = String(err && err.message || err);
+      state.picMsg = c === 'badicon' ? 'That picture is too big or not a JPEG or PNG. Try another.' : c === 'demo' ? DEMO_MSG : "Couldn't save the picture. Check your connection and try again." + refT(err);
+      render();
+    });
+  }
+  document.addEventListener('change', function (e) {
+    if (!e.target || e.target.id !== 'trip-pic-file' || !e.target.files || !e.target.files[0]) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var n = Math.min(img.width, img.height), c = document.createElement('canvas'); c.width = c.height = 192;
+        c.getContext('2d').drawImage(img, (img.width - n) / 2, (img.height - n) / 2, n, n, 0, 0, 192, 192);
+        var q = 0.82, url = c.toDataURL('image/jpeg', q);
+        while (url.length > 40000 && q > 0.4) { q -= 0.12; url = c.toDataURL('image/jpeg', q); }
+        picCall(url, 'Updated for everyone on the trip.');
+      };
+      img.onerror = function () { state.picMsg = 'That file isn\'t a picture we can use. Try a JPEG or PNG.'; render(); };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(e.target.files[0]);
+  });
   function mgPerson(email) { return ((state.people && state.people.people) || []).filter(function (p) { return p.email === email; })[0]; }
   function shortWhen(s) { return String(s || '').replace(/:\d\d$/, '').slice(0, 16); }
   function renderManage() {
@@ -2391,28 +2517,46 @@ function startApp(DATA) {
   function showTrips(r, justIn) {
     var today = new Date().toISOString().slice(0, 10), mine = (r.trips || []).slice();
     var now = mine.filter(function (t) { return t.end >= today; }), past = mine.filter(function (t) { return t.end < today; }).reverse();
+    function days(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
     function card(t) {
-      var on = t.start <= today && t.end >= today;
-      return '<a class="tripcard" href="' + esc(tripLink(t.key)) + '"><div><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(fmtRange(t.start, t.end)) +
-        (t.role === 'Organiser' ? ' · you organise' : '') + '</div></div>' + (on ? '<span class="nowpill">Now</span>' : '<span class="go">›</span>') + '</a>';
+      var on = t.start <= today && t.end >= today, done = t.end < today;
+      var len = days(t.start, t.end) + 1, until = days(today, t.start);
+      var when = on ? '<span class="ytwhen now">Happening now</span>' : done ? '' :
+        '<span class="ytwhen">' + (until === 1 ? 'Tomorrow' : until < 60 ? 'In ' + until + ' days' : 'In ' + Math.round(until / 30) + ' months') + '</span>';
+      var role = t.role === 'Organiser' ? '<span class="orgchip">Organiser</span>' : '';
+      return '<a class="ytcard' + (done ? ' past' : '') + '" href="' + esc(tripLink(t.key)) + '">' +
+        window.TRIPICON(t) +
+        '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(fmtRange(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
+        (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
     }
-    var h = (justIn ? '<div class="okcard gate" style="margin-top:12px">✓ You\'re in. This phone stays signed in, so next time the app just opens.</div>' : '') +
-      '<p class="hint gate" style="margin-top:12px">Signed in as <b>' + esc(r.email) + '</b></p>';
-    if (now.length) h += '<section class="section gate"><h3>Coming up</h3><div>' + now.map(card).join('') + '</div></section>';
-    if (past.length) h += '<section class="section gate"><h3>Past</h3><div>' + past.map(card).join('') + '</div></section>';
+    var h = justIn ? '<div class="okcard gate yt-ok" id="yt-ok">✓ You\'re in. This phone stays signed in, so next time the app just opens.</div>' : '';
+    if (now.length) h += '<h4 class="gate yt-h">Coming up</h4><div class="gate yt-list">' + now.map(card).join('') + '</div>';
+    if (past.length) h += '<h4 class="gate yt-h">Past trips</h4><div class="gate yt-list">' + past.map(card).join('') + '</div>';
     if (!mine.length) h += '<div class="gate"><div class="nocard"><b>No trips yet</b>When your organiser invites ' + esc(r.email) + ', the trip shows up here.</div></div>';
-    if (r.canCreate) h += '<form class="section gate newtrip" id="nt"><h3>Set up a new trip</h3><p class="hint">Makes the trip\'s folder, itinerary doc and expense sheet. You\'ll be its organiser.</p>' +
+    if (r.canCreate) h += '<div class="gate" style="margin-top:22px"><button type="button" class="btn duck yt-new" id="yt-new">＋ Start a new trip</button></div>';
+    h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
+    yourtrips.innerHTML = h;
+    screen('trips');
+    var ok = document.getElementById('yt-ok');
+    if (ok) setTimeout(function () { ok.classList.add('gone'); setTimeout(function () { if (ok.parentNode) ok.parentNode.removeChild(ok); }, 450); }, 5000);
+    document.getElementById('yt-out').addEventListener('click', signOutNow);
+    var nb = document.getElementById('yt-new');
+    if (nb) nb.addEventListener('click', function () { newTrip(r); });
+  }
+  // Start a trip. Until the Start a trip flow (task 25) and the trip quiz (task 26) ship, this is the short form.
+  function newTrip(r) {
+    yourtrips.innerHTML = '<p class="gate yt-back"><button type="button" class="linkbtn" id="nt-back">‹ Your trips</button></p>' +
+      '<form class="section gate newtrip" id="nt"><h3>Start a new trip</h3><p class="hint">Makes the trip\'s folder, itinerary doc and expense sheet. You\'ll be its organiser.</p>' +
       '<input name="name" placeholder="Destination, e.g. Tokyo" required maxlength="40"><input name="place" placeholder="Country, e.g. Japan" maxlength="60">' +
       '<div class="row2"><input name="start" type="date" required aria-label="First day"><input name="end" type="date" required aria-label="Last day"></div>' +
       '<div class="row2"><input name="local" placeholder="Local currency, e.g. JPY" maxlength="3"><input name="tz" placeholder="Time zone, e.g. Asia/Tokyo"></div>' +
       '<input name="travellers" placeholder="Travellers, e.g. JY, KA, MW (up to 7)">' +
       '<button type="submit" class="btn duck">Set up the trip</button><p class="hint" id="nt-msg" role="status" aria-live="polite"></p></form>';
-    h += '<p class="alt gate"><button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
-    yourtrips.innerHTML = h;
     screen('trips');
-    document.getElementById('yt-out').addEventListener('click', signOutNow);
+    document.getElementById('title').textContent = 'Start a trip';
+    document.getElementById('nt-back').addEventListener('click', function () { showTrips(r, false); });
     var nt = document.getElementById('nt');
-    if (nt) nt.addEventListener('submit', function (e) {
+    nt.addEventListener('submit', function (e) {
       e.preventDefault();
       var f = nt.elements, spec = { name: f.name.value, place: f.place.value, start: f.start.value, end: f.end.value,
         local: (f.local.value || 'SGD').toUpperCase(), currency: 'SGD', tz: f.tz.value || 'Asia/Singapore', travellers: f.travellers.value };

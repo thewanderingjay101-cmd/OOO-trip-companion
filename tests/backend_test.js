@@ -348,6 +348,23 @@ function tripsSheet(world, withOrganiser) {
   check(api('openTrip', ['t-one', S, {}, false]).ok, 'signed-in members still open it');
   api('setTripAccess', ['t-one', S, 'pin']);
   check(api('openTrip', ['t-one', '1111', {}, false]).ok, 'moving back to PIN works');
+  // Trip picture: anyone on the trip, small image data URLs only, shown on Your trips, cleared with ''
+  const pic = 'data:image/jpeg;base64,' + 'A'.repeat(400);
+  check(api('setTripIcon', ['t-one', E, pic]).error === 'nomember', 'someone removed from the trip cannot set its picture');
+  check(api('setTripIcon', ['t-one', '1111', pic]).ok && JSON.parse(api('getTripIcon', ['t-one', '1111']).result).icon === pic, 'anyone on the trip (here with its PIN) can set the picture for everyone');
+  check(api('setTripIcon', ['t-two', S, pic]).error !== undefined, 'nobody can set the picture of a trip they are not on');
+  check(api('setTripIcon', ['t-one', S, 'javascript:alert(1)']).error === 'badicon', 'only image data URLs are accepted');
+  const big = api('setTripIcon', ['t-one', S, 'data:image/jpeg;base64,' + 'A'.repeat(50000)]);
+  check(big.error === 'badicon', 'an oversized picture is refused');
+  check(api('setTripIcon', ['t-one', S, pic]).ok && JSON.parse(api('myTrips', [v.token]).result).trips[0].icon === pic, 'the organiser sets a picture and Your trips shows it');
+  check(JSON.parse(api('getPeople', ['t-one', S]).result).icon === pic, 'Manage gets the current picture');
+  const pic2 = 'data:image/jpeg;base64,' + 'B'.repeat(30000);
+  check(api('setTripIcon', ['t-one', S, pic2]).ok && JSON.parse(api('getPeople', ['t-one', S]).result).icon === pic2, 'a real-size (30 KB) picture is stored whole');
+  const icRows = () => M['Trip settings'].filter(x => x[0] === 't-one' && x[1] === 'Icon').length;
+  api('setTripIcon', ['t-one', S, pic]);
+  check(icRows() === 1, 'changing the picture updates its one row in place');
+  api('setTripIcon', ['t-one', S, '']);
+  check(icRows() === 1 && JSON.parse(api('myTrips', [v.token]).result).trips[0].icon === '', "'' goes back to the generated tile");
   api('signOutPerson', ['t-one', S, 'ka@example.com']);
   api('signOut', [v.token]);
   check(api('myTrips', [v.token]).error === 'signin', 'signing out ends the session');
@@ -394,6 +411,9 @@ function tripsSheet(world, withOrganiser) {
   w.props.DEMO_DOC = 'docdemo0000000000000000'; w.props.DEMO_SHEET = 'sheetdemo000000000000000';
   w.ctx.setupDemo();
   check(M.Trips.length === tripsBefore && w.props.DEMO_TRIP === 'demo-kansai', 'setupDemo keeps an existing demo row and sets DEMO_TRIP');
+  w.cacheStore['trips-list'] && delete w.cacheStore['trips-list'];
+  const dpi = JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn: 'setTripIcon', args: ['demo-kansai', 'demo', 'data:image/png;base64,AAAA'] }) } }).text);
+  check(dpi.error === 'demo', 'the demo trip picture cannot be changed');
 }
 
 // 7. Rate limits use a fixed window: blocked or repeated calls never push the reset further away

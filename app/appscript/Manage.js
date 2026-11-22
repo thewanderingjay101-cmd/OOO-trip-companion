@@ -74,7 +74,7 @@ function getPeople(key, cred) {
     return p;
   });
   return JSON.stringify({ organiser: org, me: { email: ACCESS.email, name: ACCESS.name, role: ACCESS.role },
-    access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people });
+    access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people, icon: tripIcons_()[trip.key] || '' });
 }
 
 /** API: invites up to 20 emails (comma, space or newline separated) as Can edit, and emails each one. */
@@ -187,4 +187,47 @@ function setTripAccess(key, cred, mode) {
   CacheService.getScriptCache().remove('trips-list');
   getTrips_(true);
   return JSON.stringify({ access: mode });
+}
+
+/* ---------- Trip picture ----------
+ * Anyone on the trip can replace the generated tile on Your trips with a photo, for everyone on the trip. The page crops and shrinks it to a
+ * 192px JPEG first, so it is stored as a small data URL in the Trip settings tab (Setting "Icon"), one row per trip,
+ * changed in place. An empty value goes back to the generated tile.
+ */
+var TRIP_ICON_MAX = 45000;  // characters; a Sheets cell holds 50,000
+
+function cleanIcon_(url) {
+  url = String(url || '').trim();
+  if (!url) return '';
+  if (url.length > TRIP_ICON_MAX || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(url)) throw new Error('badicon');
+  return url;
+}
+
+/** {tripKey: dataUrl} for every trip with its own picture. */
+function tripIcons_() {
+  var out = {};
+  try {
+    membersRows_('Trip settings').forEach(function (r) {
+      if (String(r.Setting || '').trim().toLowerCase() === 'icon' && String(r.Value || '')) out[String(r.Trip)] = String(r.Value);
+    });
+  } catch (err) { console.error('Trip icons unreadable: ' + err.message); }
+  return out;
+}
+
+/** API: the trip's own picture ('' = the generated tile). Anyone who can open the trip. */
+function getTripIcon(key, cred) {
+  var trip = checkAccess_(key, cred);
+  return JSON.stringify({ icon: tripIcons_()[trip.key] || '' });
+}
+
+/** API: sets ('' clears) the trip's picture for everyone on it. Anyone who can open the trip; the demo is read-only. */
+function setTripIcon(key, cred, url) {
+  var trip = checkAccess_(key, cred);
+  writeAs_('');
+  url = cleanIcon_(url);
+  var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'icon'; })[0];
+  var vals = { 'Value': url, 'Updated': nowText_(), 'Updated by': ACCESS.email || ('trip ' + ACCESS.kind) };
+  if (row) membersUpdate_('Trip settings', row._row, vals);
+  else if (url) membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': 'Icon' }, vals));
+  return JSON.stringify({ icon: url });
 }

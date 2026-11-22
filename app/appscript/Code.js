@@ -242,13 +242,15 @@ var API_FNS = {
   signOutPerson: function (a) { return signOutPerson(a[0], a[1], a[2]); },
   linkName: function (a) { return linkName(a[0], a[1], a[2], a[3]); },
   setTripAccess: function (a) { return setTripAccess(a[0], a[1], a[2]); },
+  getTripIcon: function (a) { return getTripIcon(a[0], a[1]); },
+  setTripIcon: function (a) { return setTripIcon(a[0], a[1], a[2]); },
   // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
   sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
   createTrip: function (a) { return createTrip(a[0], a[1]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
-var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit',
+var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
   'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed'];
 
 function doPost(e) {
@@ -262,7 +264,8 @@ function doPost(e) {
       // saved keys object for openTrip (3rd arg); everything else is a short string or number
       if (req.fn === 'openTrip' && i === 2) return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
       if (typeof v === 'boolean' || typeof v === 'number') return v;
-      return String(v == null ? '' : v).slice(0, 2000);
+      // the trip picture (setTripIcon, 3rd arg) is a small image data URL; one character over its cap and it is refused
+      return String(v == null ? '' : v).slice(0, req.fn === 'setTripIcon' && i === 2 ? TRIP_ICON_MAX + 1 : 2000);
     });
     out = { ok: true, result: fn(args) };
   } catch (err) {
