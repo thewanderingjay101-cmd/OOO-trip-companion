@@ -385,6 +385,13 @@ function tripsSheet(world, withOrganiser) {
   w.props.TRIP_CREATORS = 'organiser@example.com';
   check(api('createTrip', ['0'.repeat(64), '{}']).error === 'signin', 'only a live session can set up a trip');
   check(api('createTrip', [ev.token, '{}']).error === 'notallowed', 'only emails on TRIP_CREATORS can set up a trip');
+
+  // 37: setupDemo registers the demo once from DEMO_DOC / DEMO_SHEET
+  const tripsBefore = M.Trips.length; delete w.props.DEMO_TRIP;
+  check((() => { try { w.ctx.setupDemo(); return false; } catch (e) { return /DEMO_DOC/.test(e.message); } })(), 'setupDemo asks for DEMO_DOC and DEMO_SHEET first');
+  w.props.DEMO_DOC = 'docdemo0000000000000000'; w.props.DEMO_SHEET = 'sheetdemo000000000000000';
+  w.ctx.setupDemo();
+  check(M.Trips.length === tripsBefore && w.props.DEMO_TRIP === 'demo-kansai', 'setupDemo keeps an existing demo row and sets DEMO_TRIP');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

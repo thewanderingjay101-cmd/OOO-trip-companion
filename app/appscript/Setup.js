@@ -187,3 +187,24 @@ function setupTrip() {
   Logger.log('Trip %s: folder https://drive.google.com/drive/folders/%s doc https://docs.google.com/document/d/%s sheet https://docs.google.com/spreadsheets/d/%s',
     t.key, t.folder, t.doc, t.sheet);
 }
+
+/**
+ * Run from the editor once: registers the demo trip (task 37) from script properties DEMO_DOC and DEMO_SHEET (a cleaned
+ * copy of the TEST Kansai files with made-up names and amounts, never the live ones). It gets a Trips tab row with no
+ * PIN and no members, and DEMO_TRIP is set to its key, so ?demo=1 opens it read-only. Running it again only updates
+ * DEMO_TRIP.
+ */
+function setupDemo() {
+  var props = PropertiesService.getScriptProperties();
+  var doc = String(props.getProperty('DEMO_DOC') || '').trim(), sheet = String(props.getProperty('DEMO_SHEET') || '').trim();
+  if (!doc || !sheet) throw new Error('Set script properties DEMO_DOC and DEMO_SHEET to the demo copy\'s doc and sheet ids first');
+  var key = 'demo-kansai';
+  if (!membersRows_('Trips').some(function (t) { return String(t.Key) === key; })) {
+    membersAppend_('Trips', { 'Key': key, 'Name': 'Kansai (demo)', 'Start': '2026-11-11', 'End': '2026-11-20', 'Doc': doc, 'Sheet': sheet,
+      'PIN': '', 'Time zone': 'Asia/Tokyo', 'Place': 'Kansai, Japan', 'Organiser email': '', 'Folder': '',
+      'Created': nowText_(), 'Status': 'Active' });
+  }
+  props.setProperty('DEMO_TRIP', key);
+  CacheService.getScriptCache().remove('trips-list');
+  Logger.log('Demo trip registered as %s. Open the app with ?demo=1 to check it.', key);
+}
