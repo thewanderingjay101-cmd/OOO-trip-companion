@@ -1,5 +1,6 @@
 # Tests every change, keeps the TEST Apps Script backend in step with each pull request, and deploys the
-# LIVE backend only when JY presses "Run workflow" (Actions > Backend > Run workflow).
+# LIVE backend automatically when a merge to main changes app/appscript/ (or this file). JY can still deploy
+# by hand with Actions > Backend > Run workflow (JY, 22 Nov 2026).
 # Setup (once): see README "Deploying from GitHub". Until the secrets below exist, only the tests run.
 #   secret   CLASPRC_JSON        contents of ~/.clasprc.json after `npx @google/clasp@2.4.2 login` (JY's Google sign-in)
 #   variable TEST_SCRIPT_ID      script id of the "Just Follow test" Apps Script project
@@ -69,10 +70,11 @@ jobs:
           npx -y @google/clasp@2.4.2 push --force
           npx -y @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "${DESC:0:90}"
 
-  # Live deploy: only by hand, only from main. Same /exec link (a New version of the existing deployment).
+  # Live deploy: from main only, after the tests pass. Automatic when a merge changes the backend (app/appscript/)
+  # or this workflow; also by hand with Run workflow. Same /exec link (a New version of the existing deployment).
   live-backend:
     needs: test
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-latest
     environment: live
     concurrency:
@@ -80,21 +82,38 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Did this merge change the backend?
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" != "push" ]; then echo "deploy=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then echo "deploy=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --quiet "$BEFORE" HEAD -- app/appscript .github/workflows/backend.yml; then
+            echo "No backend change in this merge; live backend left as it is."; echo "deploy=no" >> "$GITHUB_OUTPUT"
+          else echo "deploy=yes" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v4
+        if: steps.changed.outputs.deploy == 'yes'
         with:
           node-version: 22
       - name: Sign in clasp
+        if: steps.changed.outputs.deploy == 'yes'
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
         run: printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
       - name: Push and deploy to the live project
+        if: steps.changed.outputs.deploy == 'yes'
         working-directory: app/appscript
         env:
           SCRIPT_ID: ${{ vars.LIVE_SCRIPT_ID }}
           DEPLOYMENT_ID: ${{ vars.LIVE_DEPLOYMENT_ID }}
-          NOTE: ${{ inputs.note }}
+          NOTE: ${{ inputs.note || format('main {0}', github.event.head_commit.message) }}
         run: |
           test -n "$SCRIPT_ID" && test -n "$DEPLOYMENT_ID" || { echo "Set LIVE_SCRIPT_ID and LIVE_DEPLOYMENT_ID first"; exit 1; }
           printf '{"scriptId":"%s","rootDir":"."}' "$SCRIPT_ID" > .clasp.json
           npx -y @google/clasp@2.4.2 push --force
+          NOTE="${NOTE%%$'\n'*}"
           npx -y @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "${NOTE:0:90}"
