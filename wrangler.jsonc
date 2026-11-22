@@ -1,0 +1,9 @@
+// Cloudflare copy of the static site, used for per-PR preview links (see README "Preview links").
+// main is published by Cloudflare's own build; PR previews are uploaded by .github/workflows/preview.yml.
+{
+  "name": "justfollow",
+  "compatibility_date": "2026-11-19",
+  "assets": {
+    "directory": "."
+  }
+}

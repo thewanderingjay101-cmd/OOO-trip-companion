@@ -1,0 +1,47 @@
+# Preview link for each pull request: uploads the PR's static files (live page and /beta/) to the Cloudflare
+# Worker "justfollow" as a preview version, without touching what main serves. Open <link>/beta/ to try the
+# PR's page against the test backend (which backend.yml has already updated for the same PR).
+# Setup (once, JY): repo secret CLOUDFLARE_API_TOKEN (Cloudflare API token with Account > Workers Scripts: Edit)
+# and repo variable CLOUDFLARE_ACCOUNT_ID. Until both exist this job is skipped. See README "Preview links".
+name: Preview
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Upload a preview version
+        id: up
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ALIAS: pr-${{ github.event.pull_request.number }}
+        run: |
+          npx -y wrangler@4 versions upload --preview-alias "$ALIAS" --message "PR $ALIAS ${GITHUB_SHA:0:7}" | tee upload.log
+          url=$(grep -o "https://$ALIAS-[A-Za-z0-9.-]*workers\.dev" upload.log | head -1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Post the link on the PR
+        if: steps.up.outputs.url != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.up.outputs.url }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          body="Preview of this PR: ${URL}/beta/ (test backend, test data). Updated for ${GITHUB_SHA:0:7}."
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body "$body"

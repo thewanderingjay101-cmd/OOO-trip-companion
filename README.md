@@ -25,6 +25,7 @@ The Just Follow trip companion app (formerly OOO): one phone page for every trip
 | `tests/backup_match_test.py` | Checks that a backup with "(backup to X)" on its For: line lands on the stop named X, in both `Parser.js` and `build_data.py`. |
 | `tests/backend_test.js` | Runs the backend in Node against in-memory fakes of Google's services (Trips sheet, Members sheet, sessions, error log, inbox naming, which folder new sheets go to). No network, no real files. |
 | `.github/workflows/backend.yml` | Runs both tests on every PR; updates the test backend on each PR; deploys the live backend when JY presses Run. |
+| `wrangler.jsonc`, `.assetsignore`, `.github/workflows/preview.yml` | Cloudflare copy of the site and the per-PR preview links (see "Preview links"). |
 | `policies/index.html` | Privacy, credits and refunds, and terms (plain page on GitHub Pages, linked from sign-in and Me). Hand-written, not generated. |
 | `manifest.webmanifest`, `beta/manifest.webmanifest` | Web app manifests (name, icon) that Android uses for the Home screen icon. **Generated** by build_appscript.py. |
 | `*.png` | Icons: `just-follow-180.png` (apple-touch-icon), `just-follow-512.png`; `apple-touch-icon.png` / `icon-512.png` are the old suitcase, kept for old pages. |
@@ -50,6 +51,16 @@ Nothing is ever tested against live trip files. The test setup is a second, sepa
 - `APP_ENV = test` makes the backend name its own files so they can't be mistaken for live ones: the test inbox is "TEST <trip> Inbox (beta)" (the scheduled inbox run only looks at titles ending "Trip Inbox", and also skips anything starting "TEST"), and the Members sheet is "TEST Just Follow Members". `testMembers` only runs there.
 - `/beta/` is built from the same template, pointed at the test backend's /exec link (`app/beta.json`). It shows a small "Beta version" badge in the top-right corner, is called "JF Beta" on the Home Screen, and keeps its device storage under a `jfbeta:` prefix, so trying it never changes the saved trips, PINs or Home Screen keys of the live app on the same phone.
 - With deploys automated, every PR updates the test backend, so `/beta/` (once the PR is merged, or via the PR's `beta/index.html`) runs the new code against test data first.
+
+## Preview links: check a PR's page on /beta/ before it merges (since 22 Nov 2026)
+
+GitHub Pages only ever serves `main`, so on its own /beta/ can't show a PR's page changes until they merge (and go live). A Cloudflare copy of the same static files fills that gap (JY, 22 Nov 2026):
+- Cloudflare Worker **justfollow** on JY's Cloudflare account. Its own Git build publishes `main` (Settings > Builds, Production tab: branch `main`, deploy command `npx wrangler deploy`, root `/`, no build command) at https://justfollow.jaywhyleeong.workers.dev, a spare copy; the app link everyone uses stays on GitHub Pages.
+- **PR previews come from GitHub, not from Cloudflare's preview builds.** Cloudflare's own preview builds kept failing ("The name in your wrangler.jsonc file (justfollow) must match the name of your Worker", even after reconnecting the repo), so they are turned off (Builds > Previews Base > Builds for Preview branches: off) and `.github/workflows/preview.yml` does it instead: on every PR it runs `wrangler versions upload --preview-alias pr-<number>`, which makes a preview version without changing what main serves, and posts (then keeps updating) one comment on the PR with the link, e.g. `https://pr-26-justfollow.jaywhyleeong.workers.dev/beta/`.
+- One-time setup (JY): a Cloudflare API token (My Profile > API Tokens > Create Token > "Edit Cloudflare Workers" template, limited to this account) as repo secret `CLOUDFLARE_API_TOKEN`, and the account id as repo variable `CLOUDFLARE_ACCOUNT_ID`. Until both exist the job is skipped. Treat the token like a password.
+- Open the link with `/beta/`: that is the PR's page talking to the test backend, which the same PR has already updated (`backend.yml`). Check there, then merge.
+- `wrangler.jsonc` names the Worker and serves the repo root as static files; `.assetsignore` keeps `app/`, `tests/`, `.github/`, the Markdown files and the config out of what is published (the repo is public anyway, this just keeps the site to the pages, icons and manifests). No Worker code.
+- Its storage is its own origin, so trying a preview never touches the saved trips or sign-in of the live app on the same phone. The policies link still points at the GitHub Pages copy.
 
 ## Deploying the backend
 

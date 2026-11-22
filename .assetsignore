@@ -1,0 +1,14 @@
+# Not published on Cloudflare: only the pages, icons and manifests are served.
+.git
+.github
+.assetsignore
+wrangler.jsonc
+wrangler.toml
+node_modules
+.wrangler
+app
+tests
+README.md
+*.py
+*.md
+.gitignore
