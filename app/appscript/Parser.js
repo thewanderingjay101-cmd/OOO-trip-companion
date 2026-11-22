@@ -171,6 +171,20 @@ function kv_forTags(value) {
   return out;
 }
 
+// Lower case without accents, so "Nha Viet" matches "Nhà Việt".
+function kv_fold(text) {
+  return String(text || '').replace(/đ/g, 'd').replace(/Đ/g, 'D').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+// "(backup to X)": when a day has two stops of the same meal type, pick the one named X.
+function kv_backupTarget(cands, note) {
+  var m = String(note || '').match(/backup to\s+(.+)/i);
+  if (!m || !cands.length) return null;
+  var want = kv_fold(m[1]);
+  return cands.filter(function (x) { var n = kv_fold(x.name); return n && (want.indexOf(n) > -1 || n.indexOf(want) > -1); })[0] || null;
+}
+
 // Back-up Food List entries tagged "For: <date> <meal>" join that meal's backups, so they show on its card.
 function kv_attachBackups(days, backupFood) {
   backupFood.forEach(function (b) {
@@ -178,7 +192,8 @@ function kv_attachBackups(days, backupFood) {
       var day = days.filter(function (d) { return d.label === tag.date; })[0];
       if (!day) return;
       var meals = day.items.filter(function (it) { return it.kind === 'Meal' || it.kind === 'Snack'; });
-      var it = meals.filter(function (x) { return tag.meal && (x.meal || '').toLowerCase() === tag.meal; })[0] || (tag.meal ? null : meals[0]);
+      var same = meals.filter(function (x) { return tag.meal && (x.meal || '').toLowerCase() === tag.meal; });
+      var it = kv_backupTarget(same, tag.note) || same[0] || (tag.meal ? null : meals[0]);
       if (!it) return;
       var line = [];
       b.links.forEach(function (l, k) { if (k) line.push({ t: ' / ' }); line.push({ t: l.text, u: l.url }); });
