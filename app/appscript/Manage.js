@@ -190,7 +190,7 @@ function setTripAccess(key, cred, mode) {
 }
 
 /* ---------- Trip picture ----------
- * The organiser can replace the generated tile on Your trips with their own photo. The page crops and shrinks it to a
+ * Anyone on the trip can replace the generated tile on Your trips with a photo, for everyone on the trip. The page crops and shrinks it to a
  * 192px JPEG first, so it is stored as a small data URL in the Trip settings tab (Setting "Icon"), one row per trip,
  * changed in place. An empty value goes back to the generated tile.
  */
@@ -214,12 +214,19 @@ function tripIcons_() {
   return out;
 }
 
-/** API: sets ('' clears) the trip's picture. Organisers only. */
+/** API: the trip's own picture ('' = the generated tile). Anyone who can open the trip. */
+function getTripIcon(key, cred) {
+  var trip = checkAccess_(key, cred);
+  return JSON.stringify({ icon: tripIcons_()[trip.key] || '' });
+}
+
+/** API: sets ('' clears) the trip's picture for everyone on it. Anyone who can open the trip; the demo is read-only. */
 function setTripIcon(key, cred, url) {
-  var trip = organiserAccess_(key, cred);
+  var trip = checkAccess_(key, cred);
+  writeAs_('');
   url = cleanIcon_(url);
   var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'icon'; })[0];
-  var vals = { 'Value': url, 'Updated': nowText_(), 'Updated by': ACCESS.email };
+  var vals = { 'Value': url, 'Updated': nowText_(), 'Updated by': ACCESS.email || ('trip ' + ACCESS.kind) };
   if (row) membersUpdate_('Trip settings', row._row, vals);
   else if (url) membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': 'Icon' }, vals));
   return JSON.stringify({ icon: url });

@@ -1824,6 +1824,14 @@ function startApp(DATA) {
       h += '<section class="section"><div class="sec-h"><h3>People</h3><span class="orgchip">You\'re the organiser</span></div>' +
         '<button type="button" class="btn primary" data-go="manage" style="justify-content:center">Manage people</button></section>';
     }
+    if (CAN_RUN && window.__tripCred && !DATA.demo) {
+      if (state.tripIcon === undefined) loadTripIcon();
+      h += '<section class="section"><h3>Trip picture</h3><p class="hint">Everyone on the trip sees it on their Your trips list. We pick one for the region, or anyone on the trip can add a photo.</p>' +
+        '<div class="mg-icon">' + window.TRIPICON({ key: META.key, name: META.name, place: META.place, icon: state.tripIcon || '' }, 'big') + '<div class="actions">' +
+        '<label class="btn" style="cursor:pointer">' + (state.picBusy ? 'Saving\u2026' : 'Upload a photo') + '<input type="file" accept="image/*" id="trip-pic-file" hidden' + (state.picBusy ? ' disabled' : '') + '></label>' +
+        (state.tripIcon ? '<button type="button" class="btn" data-pic-reset' + (state.picBusy ? ' disabled' : '') + '>Use ours</button>' : '') + '</div></div>' +
+        (state.picMsg ? '<p class="hint" role="status">' + esc(state.picMsg) + '</p>' : '') + '</section>';
+    }
     return h;
   }
 
@@ -1841,7 +1849,7 @@ function startApp(DATA) {
     return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
       bademail: 'Check the email addresses.', mailcap: 'The app has sent its emails for today. Try again tomorrow.',
       taken: 'Someone else on the trip already has that name.', self: 'You can\'t remove the organiser.',
-      notallowed: 'This trip never had a PIN, so it stays sign-in only.', nomember: 'That person isn\'t on the trip.', badicon: 'That picture is too big or not a JPEG or PNG. Try another.', signin: 'Sign in again to manage people.' })[c] ||
+      notallowed: 'This trip never had a PIN, so it stays sign-in only.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
       'Couldn\'t do that. Check your connection and try again.' + refT(err);
   }
   function mgCall(fn, extra, okMsg) {
@@ -1851,15 +1859,36 @@ function startApp(DATA) {
       var r = JSON.parse(json);
       state.mgBusy = false;
       if (r.people) state.people = r; else if (r.access && state.people) state.people.access = r.access;
-      if ('icon' in r && state.people) state.people.icon = r.icon;
       state.mgMsg = typeof okMsg === 'function' ? okMsg(r) : okMsg || '';
       render();
     }, function (err) { state.mgBusy = false; state.mgMsg = mgErr(err); render(); });
   }
-  // Trip picture: crop the photo to a square and shrink it on the phone, so only a small JPEG is sent and stored
+  // Trip picture (Group tab): anyone on the trip. The photo is cropped to a square and shrunk on the phone,
+  // so only a small JPEG is sent and stored.
+  var picLoading = false;
+  function loadTripIcon() {
+    if (picLoading) return;
+    picLoading = true;
+    callServer('getTripIcon', [window.__tripKey || META.key, window.__tripCred],
+      function (json) { picLoading = false; state.tripIcon = JSON.parse(json).icon || ''; if (state.tab === 'group') render(); },
+      function () { picLoading = false; state.tripIcon = ''; });
+  }
+  function picCall(url, okMsg) {
+    if (state.picBusy) return;
+    state.picBusy = true; state.picMsg = ''; render();
+    callServer('setTripIcon', [window.__tripKey || META.key, window.__tripCred, url], function (json) {
+      state.picBusy = false; state.tripIcon = JSON.parse(json).icon || ''; state.picMsg = okMsg; render();
+    }, function (err) {
+      state.picBusy = false;
+      var c = String(err && err.message || err);
+      state.picMsg = c === 'badicon' ? 'That picture is too big or not a JPEG or PNG. Try another.' : c === 'demo' ? DEMO_MSG : "Couldn't save the picture. Check your connection and try again." + refT(err);
+      render();
+    });
+  }
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-pic-reset]')) picCall('', 'Back to the picture we picked.'); });
   document.addEventListener('change', function (e) {
-    if (!e.target || e.target.id !== 'mg-icon-file' || !e.target.files || !e.target.files[0]) return;
-    var file = e.target.files[0], rd = new FileReader();
+    if (!e.target || e.target.id !== 'trip-pic-file' || !e.target.files || !e.target.files[0]) return;
+    var rd = new FileReader();
     rd.onload = function () {
       var img = new Image();
       img.onload = function () {
@@ -1867,12 +1896,12 @@ function startApp(DATA) {
         c.getContext('2d').drawImage(img, (img.width - n) / 2, (img.height - n) / 2, n, n, 0, 0, 192, 192);
         var q = 0.82, url = c.toDataURL('image/jpeg', q);
         while (url.length > 40000 && q > 0.4) { q -= 0.12; url = c.toDataURL('image/jpeg', q); }
-        mgCall('setTripIcon', [url], 'Trip picture updated.');
+        picCall(url, 'Trip picture updated for everyone on the trip.');
       };
-      img.onerror = function () { state.mgMsg = 'That file isn\'t a picture we can use. Try a JPEG or PNG.'; render(); };
+      img.onerror = function () { state.picMsg = 'That file isn\'t a picture we can use. Try a JPEG or PNG.'; render(); };
       img.src = rd.result;
     };
-    rd.readAsDataURL(file);
+    rd.readAsDataURL(e.target.files[0]);
   });
   function mgPerson(email) { return ((state.people && state.people.people) || []).filter(function (p) { return p.email === email; })[0]; }
   function shortWhen(s) { return String(s || '').replace(/:\d\d$/, '').slice(0, 16); }
@@ -1902,10 +1931,6 @@ function startApp(DATA) {
         (p.me ? ' <span class="hint">(you)</span>' : '') + (p.role === 'Organiser' ? ' <span class="orgchip">Organiser</span>' : '') + '<span class="pd">' + esc(bits.join(' · ')) + '</span></span>' +
         '<button type="button" class="btn pa" data-mg-more="' + esc(p.email) + '" aria-label="Options for ' + esc(p.name || p.email) + '">…</button></div>';
     }).join('') + '</div>' : '<p class="hint">Nobody has joined yet.</p>') + '</section>';
-    h += '<section class="section"><h3>Trip picture</h3><p class="hint">Shown on everyone\'s Your trips list. We pick one for the region; you can use your own photo instead.</p>' +
-      '<div class="mg-icon">' + window.TRIPICON({ key: META.key, name: META.name, place: META.place, icon: P.icon }, 'big') + '<div class="actions">' +
-      '<label class="btn" style="cursor:pointer"' + (state.mgBusy ? ' aria-disabled="true"' : '') + '>Upload a photo<input type="file" accept="image/*" id="mg-icon-file" hidden></label>' +
-      (P.icon ? '<button type="button" class="btn" data-mg-icon-reset>Use ours</button>' : '') + '</div></div></section>';
     h += '<section class="section"><h3>How people open the trip</h3>' + (P.access === 'pin' ?
       '<p class="hint">With the trip PIN, or by signing in. Anyone who has the PIN can open the trip, and you can\'t see who they are. Move to sign-in only once everyone has joined.</p>' +
       '<button type="button" class="btn" data-mg-access="signin" style="align-self:flex-start">Move to sign-in only</button>' :
@@ -1917,7 +1942,6 @@ function startApp(DATA) {
   }
   function mgClick(e) {
     var el;
-    if (e.target.closest('[data-mg-icon-reset]')) { mgCall('setTripIcon', [''], 'Back to the picture we picked.'); return true; }
     if ((el = e.target.closest('[data-mg-invite]'))) {
       var ta = document.getElementById('mg-emails'), v = ta ? ta.value.trim() : '';
       if (!v) { state.mgMsg = 'Type at least one email.'; render(); return true; }

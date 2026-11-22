@@ -242,6 +242,7 @@ var API_FNS = {
   signOutPerson: function (a) { return signOutPerson(a[0], a[1], a[2]); },
   linkName: function (a) { return linkName(a[0], a[1], a[2], a[3]); },
   setTripAccess: function (a) { return setTripAccess(a[0], a[1], a[2]); },
+  getTripIcon: function (a) { return getTripIcon(a[0], a[1]); },
   setTripIcon: function (a) { return setTripIcon(a[0], a[1], a[2]); },
   // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
   sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
