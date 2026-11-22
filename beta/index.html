@@ -1858,10 +1858,10 @@ function startApp(DATA) {
     }
     if (CAN_RUN && window.__tripCred && !DATA.demo) {
       if (state.tripIcon === undefined) loadTripIcon();
-      h += '<section class="section"><h3>Trip picture</h3><p class="hint">Everyone on the trip sees it on their Your trips list. We pick one for the region, or anyone on the trip can add a photo.</p>' +
+      h += '<section class="section"><h3>Trip picture</h3><p class="hint">Customise it for the trip. Everyone on the trip sees the new picture.</p>' +
         '<div class="mg-icon">' + window.TRIPICON({ key: META.key, name: META.name, place: META.place, icon: state.tripIcon || '' }, 'big') + '<div class="actions">' +
-        '<label class="btn" style="cursor:pointer">' + (state.picBusy ? 'Saving\u2026' : 'Upload a photo') + '<input type="file" accept="image/*" id="trip-pic-file" hidden' + (state.picBusy ? ' disabled' : '') + '></label>' +
-        (state.tripIcon ? '<button type="button" class="btn" data-pic-reset' + (state.picBusy ? ' disabled' : '') + '>Use ours</button>' : '') + '</div></div>' +
+        '<label class="btn" style="cursor:pointer">' + (state.picBusy ? 'Saving\u2026' : (state.tripIcon ? 'Change photo' : 'Upload a photo')) + '<input type="file" accept="image/*" id="trip-pic-file" hidden' + (state.picBusy ? ' disabled' : '') + '></label>' +
+        '</div></div>' +
         (state.picMsg ? '<p class="hint" role="status">' + esc(state.picMsg) + '</p>' : '') + '</section>';
     }
     return h;
@@ -1917,7 +1917,6 @@ function startApp(DATA) {
       render();
     });
   }
-  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-pic-reset]')) picCall('', 'Back to the picture we picked.'); });
   document.addEventListener('change', function (e) {
     if (!e.target || e.target.id !== 'trip-pic-file' || !e.target.files || !e.target.files[0]) return;
     var rd = new FileReader();
@@ -1928,7 +1927,7 @@ function startApp(DATA) {
         c.getContext('2d').drawImage(img, (img.width - n) / 2, (img.height - n) / 2, n, n, 0, 0, 192, 192);
         var q = 0.82, url = c.toDataURL('image/jpeg', q);
         while (url.length > 40000 && q > 0.4) { q -= 0.12; url = c.toDataURL('image/jpeg', q); }
-        picCall(url, 'Trip picture updated for everyone on the trip.');
+        picCall(url, 'Updated for everyone on the trip.');
       };
       img.onerror = function () { state.picMsg = 'That file isn\'t a picture we can use. Try a JPEG or PNG.'; render(); };
       img.src = rd.result;
