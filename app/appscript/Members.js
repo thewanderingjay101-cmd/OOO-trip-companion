@@ -1,8 +1,9 @@
 /**
  * The app's own data sheet ("Just Follow Members"), session helpers and the error log.
  *
- * The script creates the spreadsheet itself the first time it is needed (drive.file scope, like the
- * trip inboxes), so it can write there while trip docs and expense sheets stay read-only to it.
+ * The script creates the spreadsheet itself the first time it is needed (like the trip inboxes) and moves
+ * it into the folder that holds the Trips sheet ("00 Trip Companion (private)"), so it stays private.
+ * The script only writes to sheets it made; trip docs and expense sheets are only read.
  * Its id is kept in script property MEMBERS_SHEET. The test backend (APP_ENV = test) makes its own
  * "TEST Just Follow Members", so testing never touches the live one.
  *
@@ -53,6 +54,7 @@ function membersId_(create) {
       data: Object.keys(MEMBERS_TABS).map(function (t) { return { range: "'" + t + "'!A1", values: [MEMBERS_TABS[t]] }; })
     }, id);
     props.setProperty('MEMBERS_SHEET', id);
+    fileBeside_(id, props.getProperty('TRIPS_SHEET') || TRIPS_SHEET_ID);  // next to the private Trips sheet
     return id;
   } finally { lock.releaseLock(); }
 }
@@ -218,8 +220,9 @@ function logError_(err, ctx) {
 function setupMembers() {
   var id = membersId_(true);
   var added = ensureMembersTabs_(id);
-  Logger.log('Members sheet: https://docs.google.com/spreadsheets/d/%s/edit%s', id,
-    added.length ? ' (added tabs: ' + added.join(', ') + ')' : '');
+  var moved = fileBeside_(id, PropertiesService.getScriptProperties().getProperty('TRIPS_SHEET') || TRIPS_SHEET_ID);
+  Logger.log('Members sheet: https://docs.google.com/spreadsheets/d/%s/edit%s%s', id,
+    added.length ? ' (added tabs: ' + added.join(', ') + ')' : '', moved ? ' (moved next to the Trips sheet)' : '');
   Logger.log('Organiser rows added: %s', seedOrganisers_());
 }
 

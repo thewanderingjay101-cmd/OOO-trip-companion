@@ -9,6 +9,7 @@ function check(ok, msg) { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) 
 
 function makeWorld(props) {
   const files = {};  // id -> {title, tabs: {name: rows[][]}}
+  const parents = {};  // file id -> folder id (a new file starts in 'root', like My Drive)
   let n = 0;
   const cacheStore = {};
   function tabOf(range) {
@@ -29,6 +30,7 @@ function makeWorld(props) {
       create(spec) {
         const id = 'sheet' + (++n);
         files[id] = { title: spec.properties.title, tabs: {} };
+        parents[id] = 'root';
         (spec.sheets || [{ properties: { title: 'Sheet1' } }]).forEach(s => { files[id].tabs[s.properties.title] = []; });
         return { spreadsheetId: id };
       },
@@ -77,11 +79,21 @@ function makeWorld(props) {
       base64Encode: bytes => Buffer.from(bytes).toString('base64')
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ text: s, setMimeType() { return this; } }) },
-    HtmlService: {}, ScriptApp: {}
+    HtmlService: {}, ScriptApp: {},
+    DriveApp: {
+      getFileById(id) {
+        if (!(id in parents)) throw new Error('No item with the given ID could be found');
+        const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+        return {
+          getParents: () => iter(parents[id] ? [{ getId: () => parents[id] }] : []),
+          moveTo(folder) { parents[id] = folder.getId(); return this; }
+        };
+      }
+    }
   };
   vm.createContext(ctx);
   fs.readdirSync(dir).filter(f => f.endsWith('.js')).sort().forEach(f => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
-  return { ctx, files, props, cacheStore };
+  return { ctx, files, props, cacheStore, parents };
 }
 
 // A Trips sheet with the optional Organiser email column at the end
@@ -150,6 +162,31 @@ function tripsSheet(world, withOrganiser) {
   check(!!threw && !w.props.MEMBERS_SHEET, 'testMembers refuses to run on the live backend');
   w.ctx.warmUp();
   check(!w.props.MEMBERS_SHEET, 'warmUp never creates the Members sheet');
+}
+
+// 3b. Sheets the app makes land in the right folder: an inbox beside its trip's doc, Members beside the Trips sheet
+{
+  const w = makeWorld({});
+  const tid = tripsSheet(w, false);
+  w.parents[tid] = 'folder-private';
+  w.parents.docid000000000000000000 = 'folder-trip-one';
+  w.ctx.setupMembers();
+  check(w.parents[w.props.MEMBERS_SHEET] === 'folder-private', 'the Members sheet is moved next to the private Trips sheet');
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one');
+  const id = w.ctx.inboxId_(trip, true);
+  check(w.parents[id] === 'folder-trip-one', 'a new inbox is moved into its trip folder (beside the itinerary doc)');
+  check(w.files[id].tabs.Inbox[0].join() === 'Time,From,Message,Status,Reply,Done at,Re', 'the moved inbox still has its header');
+  check(w.ctx.fileBeside_(id, 'docid000000000000000000') === false, 'an inbox already in its folder is left alone');
+  // a trip whose doc the script can't see: the inbox is still made, it just stays in My Drive
+  const two = w.ctx.getTrips_(true).find(t => t.key === 't-two');
+  let threw = null, id2 = null;
+  try { id2 = w.ctx.inboxId_(two, true); } catch (e) { threw = e; }
+  check(!threw && !!id2 && w.parents[id2] === 'root', 'if the folder can\'t be found the inbox is still created');
+  // an older inbox in My Drive is tidied by setupInboxes, rows untouched
+  w.parents.docid111111111111111111 = 'folder-trip-two';
+  w.files[id2].tabs.Inbox.push(['2026-11-21 10:00', 'MW', 'Hello', 'Waiting', '', '', '']);
+  w.ctx.setupInboxes();
+  check(w.parents[id2] === 'folder-trip-two' && w.files[id2].tabs.Inbox.length === 2, 'setupInboxes moves a loose inbox into its folder, rows kept');
 }
 
 // 4. Changes since this morning (Changes.js): snapshot per trip per day in script property SNAP_<key>
