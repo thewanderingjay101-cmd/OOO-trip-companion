@@ -81,10 +81,11 @@ function sessionAccess_(trip, cred) {
 /** The trips an email is on, for Your trips: [{key, name, start, end, role}], soonest first. */
 function myTripsFor_(email) {
   var rows = memberRowsFor_(email), trips = getTrips_();
-  var out = [];
+  var out = [], icons = rows.length ? tripIcons_() : {};
   trips.forEach(function (t) {
     var r = rows.filter(function (m) { return m.Trip === t.key; })[0];
-    if (r) out.push({ key: t.key, name: t.name, start: t.start, end: t.end, tz: t.tz, role: String(r.Role || 'Can edit') });
+    if (r) out.push({ key: t.key, name: t.name, start: t.start, end: t.end, tz: t.tz, place: t.place || '', icon: icons[t.key] || '',
+      role: String(r.Role || 'Can edit') });
   });
   return out;
 }
