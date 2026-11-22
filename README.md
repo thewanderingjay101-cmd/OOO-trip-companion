@@ -25,6 +25,7 @@ The Just Follow trip companion app (formerly OOO): one phone page for every trip
 | `tests/backup_match_test.py` | Checks that a backup with "(backup to X)" on its For: line lands on the stop named X, in both `Parser.js` and `build_data.py`. |
 | `tests/backend_test.js` | Runs the backend in Node against in-memory fakes of Google's services (Trips sheet, Members sheet, sessions, error log, inbox naming, which folder new sheets go to). No network, no real files. |
 | `.github/workflows/backend.yml` | Runs both tests on every PR; updates the test backend on each PR; deploys the live backend when JY presses Run. |
+| `wrangler.jsonc`, `.assetsignore` | Cloudflare copy of the site for per-PR preview links (see "Preview links"). |
 | `policies/index.html` | Privacy, credits and refunds, and terms (plain page on GitHub Pages, linked from sign-in and Me). Hand-written, not generated. |
 | `manifest.webmanifest`, `beta/manifest.webmanifest` | Web app manifests (name, icon) that Android uses for the Home screen icon. **Generated** by build_appscript.py. |
 | `*.png` | Icons: `just-follow-180.png` (apple-touch-icon), `just-follow-512.png`; `apple-touch-icon.png` / `icon-512.png` are the old suitcase, kept for old pages. |
@@ -50,6 +51,15 @@ Nothing is ever tested against live trip files. The test setup is a second, sepa
 - `APP_ENV = test` makes the backend name its own files so they can't be mistaken for live ones: the test inbox is "TEST <trip> Inbox (beta)" (the scheduled inbox run only looks at titles ending "Trip Inbox", and also skips anything starting "TEST"), and the Members sheet is "TEST Just Follow Members". `testMembers` only runs there.
 - `/beta/` is built from the same template, pointed at the test backend's /exec link (`app/beta.json`). It shows a small "Beta version" badge in the top-right corner, is called "JF Beta" on the Home Screen, and keeps its device storage under a `jfbeta:` prefix, so trying it never changes the saved trips, PINs or Home Screen keys of the live app on the same phone.
 - With deploys automated, every PR updates the test backend, so `/beta/` (once the PR is merged, or via the PR's `beta/index.html`) runs the new code against test data first.
+
+## Preview links: check a PR's page on /beta/ before it merges (since 22 Nov 2026)
+
+GitHub Pages only ever serves `main`, so on its own /beta/ can't show a PR's page changes until they merge (and go live). A Cloudflare copy of the same static files fills that gap (JY, 22 Nov 2026):
+- Cloudflare Worker **justfollow** on JY's Cloudflare account, connected to this repo (Workers & Pages > justfollow > Settings > Builds). Production tab: branch `main`, deploy command `npx wrangler deploy`, root `/`, no build command. Previews Base tab: preview builds on for every other branch, deploy command `npx wrangler versions upload`. Settings > Domains & Routes: Preview URLs on.
+- `wrangler.jsonc` names the Worker and serves the repo root as static files; `.assetsignore` keeps `app/`, `tests/`, `.github/`, the Markdown files and the config out of what is published (the repo is public anyway, this just keeps the site to the pages, icons and manifests). No Worker code, no secrets.
+- **Every PR** gets a preview link from Cloudflare (posted on the PR, or in the Worker's Deployments list). Open it with `/beta/` on the end: that is the PR's page talking to the test backend, which the same PR has already updated. Check there, then merge.
+- `main` is also served at https://justfollow.jaywhyleeong.workers.dev (a spare copy; the app link everyone uses stays on GitHub Pages). It could become justfollow.app later.
+- Its storage is its own origin, so trying a preview never touches the saved trips or sign-in of the live app on the same phone. The policies link still points at the GitHub Pages copy.
 
 ## Deploying the backend
 

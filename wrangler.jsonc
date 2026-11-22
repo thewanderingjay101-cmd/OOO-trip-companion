@@ -1,0 +1,9 @@
+// Cloudflare copy of the static site, used for per-PR preview links (JY, 22 Nov 2026).
+// The live app is still GitHub Pages; this only serves the same files. See README "Preview links".
+{
+  "name": "justfollow",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "."
+  }
+}
