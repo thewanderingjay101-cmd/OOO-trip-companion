@@ -3344,7 +3344,6 @@ function startApp(DATA) {
       } else {
         var ppl = stPeople(), inv = ppl.slice(1).filter(function (p) { return p.email; });
         var pin = st.access === 'pin', yes = '<td class="st-y" aria-label="Yes">✓</td>', no = '<td class="st-n" aria-label="No">✕</td>';
-        var names = inv.map(function (p) { return esc(p.name); }), nameList = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
         h += '<h3>You\'re the organiser for:</h3><div class="st-sum"><div><b>' + esc(st.name) + '</b>, ' + esc(st.country === 'Other' ? st.local.toUpperCase() : st.country) + '</div>' +
           '<div>' + esc(fmtRange(st.start, st.end)) + '</div>' +
           '<div>' + ppl.map(function (p) { return esc(p.label) + (stGroupOf(p) ? ' (' + esc(stGroupOf(p)) + ')' : ''); }).join(', ') + '</div></div>' +
@@ -3357,7 +3356,7 @@ function startApp(DATA) {
           '<tr><th>Same name on all their phones</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr>' +
           '<tr><th>You see who they are and can remove them</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr></tbody></table>' +
           (pin ? '<p class="hint st-sub">To lock PIN users out later, switch the PIN off in Manage.</p>' : '') + '</fieldset>' +
-          (inv.length ? '<label class="st-chk"><input type="checkbox" name="invite"' + (st.invite ? ' checked' : '') + '> Email the invites to ' + nameList + ' now</label>' : '');
+          (inv.length ? '<label class="st-chk"><input type="checkbox" name="invite"' + (st.invite ? ' checked' : '') + '> Email the invites now</label>' : '');
       }
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
