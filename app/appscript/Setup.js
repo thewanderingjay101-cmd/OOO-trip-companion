@@ -125,6 +125,7 @@ function cleanSpec_(spec) {
     from: String(spec.from || '').trim().slice(0, 60),
     intro: String(spec.intro || '').trim().slice(0, 600),
     organiser: normEmail_(spec.organiser),
+    access: spec.access === 'pin' ? 'pin' : 'signin',
     travellers: (Array.isArray(spec.travellers) ? spec.travellers : String(spec.travellers || '').split(/[,\n]+/))
       .map(function (t) { return String(t).replace(/\s+/g, ' ').trim().slice(0, 20); }).filter(Boolean)
   };
@@ -138,6 +139,17 @@ function cleanSpec_(spec) {
   }
   if (!s.travellers.length) s.travellers = [s.organiser.split('@')[0].slice(0, 20)];
   return s;
+}
+
+/** A 4-digit PIN no other trip uses (a PIN opens whichever trip has it, so it must be unique). */
+function newPin_() {
+  var taken = {};
+  getTrips_(true).forEach(function (t) { taken[String(t.pin || '').trim()] = 1; });
+  for (var i = 0; i < 200; i++) {
+    var pin = String(1000 + Math.floor(Math.random() * 9000));
+    if (!taken[pin] && !/^(\d)\1{3}$/.test(pin) && '0123456789'.indexOf(pin) < 0 && '9876543210'.indexOf(pin) < 0) return pin;
+  }
+  throw new Error('busy');
 }
 
 /** A key that isn't taken: 27-03-tokyo, then 27-03-tokyo-2, ... */
@@ -160,12 +172,14 @@ function createTrip_(spec) {
   lock.waitLock(30000);
   try {
     var key = newTripKey_(spec);
+    // 'pin': the organiser chose "Trip PIN as well"; the PIN lives only in the app's data sheet, never in the repo
+    var pin = spec.access === 'pin' ? newPin_() : '';
     var folder = setupFolder_().createFolder(spec.start.slice(2, 4) + '-' + spec.start.slice(5, 7) + ' ' + spec.name);
     var docId = createDocFromHtml_(spec.name + ' Itinerary', tripDocHtml_(spec), folder.getId());
     var sheetId = DriveApp.getFileById(tpl).makeCopy(spec.name + ' Expenses', folder).getId();
     Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: setupSheetValues_(spec) }, sheetId);
     membersAppend_('Trips', { 'Key': key, 'Name': spec.name, 'Start': spec.start, 'End': spec.end, 'Doc': docId, 'Sheet': sheetId,
-      'PIN': '', 'Time zone': spec.tz, 'Place': spec.place, 'Organiser email': spec.organiser, 'Folder': folder.getId(),
+      'PIN': pin, 'Time zone': spec.tz, 'Place': spec.place, 'Organiser email': spec.organiser, 'Folder': folder.getId(),
       'Created': nowText_(), 'Status': 'Active' });
     membersAppend_('Members', { 'Trip': key, 'Email': spec.organiser, 'Role': 'Organiser', 'Name': spec.travellers[0] || '',
       'Added': nowText_(), 'Added by': 'Trip setup', 'Status': 'Active' });
@@ -183,7 +197,7 @@ function createTrip_(spec) {
       });
     }
     CacheService.getScriptCache().remove('trips-list');
-    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId, invited: invited };
+    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId, invited: invited, pin: pin };
   } finally { lock.releaseLock(); }
 }
 

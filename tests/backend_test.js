@@ -605,6 +605,15 @@ function tripsSheet(world, withOrganiser) {
   res(api('removeTraveller', ['27-03-tokyo', S, 'ZE']));
   check(!setup[8][1] && !w.ctx.tripPeople_('27-03-tokyo').some(p => p.label === 'ZE') && M.Members.some(m => m[1] === 'zed@example.com' && m[3] === ''), 'remove: the row clears and the name link goes; the member stays');
   check(api('addTraveller', ['t-one', 's:' + w.ctx.newSession_('organiser@example.com', 'x'), '{"name":"Q"}']).error === 'notallowed', 'older trips keep the sheet as the master');
+  check(pp.pin === '', 'a sign-in-only trip has no PIN to show');
+  // "Trip PIN as well": a unique 4-digit PIN that opens the trip, shown to the organiser in Manage
+  const pinTrip = res(api('createTrip', [tok, JSON.stringify({ name: 'Osaka', start: '2027-04-01', end: '2027-04-03', tz: 'Asia/Tokyo', local: 'JPY', access: 'pin',
+    people: [{ name: 'Jay', label: 'JY' }] })]));
+  const trips = w.ctx.getTrips_(true), osaka = trips.find(t => t.key === pinTrip.key);
+  check(osaka && /^\d{4}$/.test(osaka.pin) && trips.filter(t => String(t.pin).trim() === osaka.pin).length === 1, 'access pin: the trip gets a 4-digit PIN no other trip uses');
+  check(w.ctx.tripForPin_(trips, osaka.pin).key === pinTrip.key, 'the new PIN opens the new trip');
+  check(res(api('getPeople', [pinTrip.key, S])).pin === osaka.pin, 'the organiser sees the PIN in Manage');
+  check(!/"pin"/.test(JSON.stringify(pinTrip)), 'createTrip doesn\'t send the PIN back with the trip list');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

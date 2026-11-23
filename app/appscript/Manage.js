@@ -76,7 +76,9 @@ function getPeople(key, cred) {
   return JSON.stringify({ organiser: org, me: { email: ACCESS.email, name: ACCESS.name, role: ACCESS.role },
     access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people, icon: tripIcons_()[trip.key] || '',
     // app-made trips (25a): the people list the organiser edits; the expense sheet follows it
-    travellers: org ? tripPeople_(trip.key) : null });
+    travellers: org ? tripPeople_(trip.key) : null,
+    // organisers see the PIN so they can share it; nobody else gets it from here
+    pin: org && pinOpen_(trip) ? String(trip.pin).trim() : '' });
 }
 
 /**
