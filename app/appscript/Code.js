@@ -450,6 +450,10 @@ function unlock(key, pin) {
 function accessInfo_(data, trip) {
   var a = ACCESS || {};
   if (a.kind === 'pin' || a.kind === 'key') data.deviceKey = deviceKey_(trip);
+  if (a.kind === 'session' && !a.name) {
+    try { a.name = autoName_(trip, a.email, ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; })); }
+    catch (err) { logError_(err, { fn: 'autoName', trip: trip.key }); }
+  }
   if (a.kind === 'session') data.me = { email: a.email, name: a.name || '', role: a.role || 'Can edit' };
   if (a.kind === 'demo') data.demo = true;
   if (a.kind === 'session' && creditsOn_()) data.credits = true;  // wallet and Apply now (Credits.js)

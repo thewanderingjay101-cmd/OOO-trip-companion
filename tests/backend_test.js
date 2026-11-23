@@ -524,5 +524,25 @@ function tripsSheet(world, withOrganiser) {
   check(api('buyCredits', ['t-one', S, 'pass']).error === 'paysim', 'live: no test purchases unless PAY_SIM = on');
 }
 
+// 9. Signed in, the traveller name links itself when only one fits (no "pick your name" for them)
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one has organiser@example.com; t-two has none
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [{ name: 'KA' }, { name: 'MW' }, { name: 'JY' }] } });
+  M.Members.push(['t-one', 'mw.tan@example.com', 'Can edit', '', '', '', 'Active']);
+  M.Members.push(['t-one', 'zed@example.com', 'Can edit', '', '', '', 'Active']);
+  M.Members.push(['t-two', 'organiser@example.com', 'Organiser', 'JY', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const open = email => JSON.parse(api('openTrip', ['t-one', 's:' + w.ctx.newSession_(email, 'x'), {}, false]).result).me;
+  const nameOf = email => (M.Members.filter(m => m[0] === 't-one' && m[1] === email)[0] || [])[3];
+  check(open('organiser@example.com').name === 'JY' && nameOf('organiser@example.com') === 'JY', 'the name you have on your other trips carries over');
+  check(open('mw.tan@example.com').name === 'MW' && nameOf('mw.tan@example.com') === 'MW', 'the part before @ matching one free traveller links it');
+  check(open('zed@example.com').name === 'KA', 'the last member without a name gets the last free traveller');
+  M.Members.push(['t-one', 'pat@example.com', 'Can edit', '', '', '', 'Active']);
+  check(open('pat@example.com').name === '', 'no free traveller left: nothing is guessed');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

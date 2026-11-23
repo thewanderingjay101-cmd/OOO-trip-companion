@@ -1968,7 +1968,7 @@ function startApp(DATA) {
       h += '<section class="section"><h3>You</h3>' + (myName ?
         '<p class="hint"><b>' + esc(myName) + '</b> · ' + esc(ME().email) + (isOrganiser() ? ' · organiser' : '') + '</p>' +
         '<p class="hint">Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
-        '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. Pick your name on this trip. It can\'t be changed afterwards.</p>' +
+        '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. We couldn\'t tell which traveller you are. Pick once and it sticks.</p>' +
         '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') +
         '<button type="button" class="btn" data-signout style="align-self:flex-start">Sign out</button></section>';
     } else {
@@ -2107,6 +2107,15 @@ function startApp(DATA) {
   function ME() { return DATA.me || null; }
   function isOrganiser() { return !!(ME() && ME().role === 'Organiser'); }
   function syncMe() { if (ME() && ME().name) { state.me = ME().name; store(SK + 'me', state.me); } }
+  // signed in with no name yet but this phone already picked one under the PIN: keep it, quietly (JY, 23 Nov 2026)
+  var claimingMe = false;
+  function claimMe() {
+    if (claimingMe || !CAN_RUN || !ME() || ME().name || !meOk()) return;
+    claimingMe = true;
+    callServer('setMyName', [window.__tripKey || META.key, window.__tripCred, state.me],
+      function (json) { claimingMe = false; DATA.me.name = JSON.parse(json).name; syncMe(); render(); },
+      function (err) { claimingMe = false; if (/taken/.test(String(err && err.message))) { state.me = null; store(SK + 'me', ''); render(); } });
+  }
   var DEMO_MSG = 'This is the demo trip, so nothing is sent. Sign in to your own trip to send requests.';
   // an unexpected server error carries a reference (JF-XXXXXX) that Get help sends along
   function refT(err) { return err && err.ref ? ' (Ref ' + err.ref + ')' : ''; }
@@ -2707,6 +2716,7 @@ function startApp(DATA) {
   state.shares = store(SK + 'shares') === 'people' ? 'people' : 'groups';
   state.me = store(SK + 'me');
   syncMe();
+  claimMe();
   fromHash();
   render();
   if (CAN_RUN && state.inbox === null) loadInbox();
@@ -2718,7 +2728,7 @@ function startApp(DATA) {
       nd.boot = nd.boot || DATA.boot;
       markFerries(nd.plan && nd.plan.days);
       DATA = nd; days = DATA.plan.days; LIVE = DATA.mode === 'live';
-      syncMe();
+      syncMe(); claimMe();
       document.getElementById('sub').textContent = '';
       if (!days.some(function (d) { return d.date === state.day; })) state.day = pickDay();
       if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); if (DATA.credits) { walletLoading = false; loadWallet(); } }
