@@ -193,6 +193,9 @@ main .wrap { padding-block: 16px 0; display: flex; flex-direction: column; gap: 
 }
 .btn.primary { background: var(--accent-soft); border-color: transparent; }
 .btn.pbtn { padding: 0 11px; }
+/* Sign out: an exit, not an action, so it reads differently from the other buttons (JY, 23 Nov 2026) */
+.btn.out { background: transparent; border-color: var(--persimmon); color: var(--persimmon); cursor: pointer; margin-top: 4px; }
+.btn.out svg { width: 16px; height: 16px; }
 .gate { max-width: 360px; margin: 24px auto 0; width: 100%; }
 .gate + .gate { margin-top: 0; }
 .gate input { font: inherit; font-size: 20px; letter-spacing: .2em; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; }
@@ -1991,7 +1994,7 @@ function startApp(DATA) {
         '<p class="hint">Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
         '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. We couldn\'t tell which traveller you are. Pick once and it sticks.</p>' +
         '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') +
-        '<button type="button" class="btn" data-signout style="align-self:flex-start">Sign out</button></section>';
+        '<button type="button" class="btn out" data-signout style="align-self:flex-start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Sign out</button></section>';
     } else {
       // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is without email sign-in)
       h += '<section class="section"><h3>Who are you?</h3>' + (meOk() ?
