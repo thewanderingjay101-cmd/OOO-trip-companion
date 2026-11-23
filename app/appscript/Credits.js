@@ -273,7 +273,8 @@ function fireTask_(urlProp, tokenProp, text) {
 function fireRun_(trip, runId, rows, email) {
   var inbox = inboxId_(trip, false);
   return fireTask_('RUN_FIRE_URL', 'RUN_FIRE_TOKEN', 'Apply now from the Just Follow app (run ' + runId + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
-    'Trip: ' + trip.name + ' (key ' + trip.key + '). Inbox spreadsheet id: ' + inbox + '. Waiting rows: ' + rows.join(', ') + '. ' +
+    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
+    '. Expense sheet id: ' + (trip.sheet || '') + '. Waiting rows: ' + rows.join(', ') + '. ' +
     'Tapped by a signed-in member who paid ' + RUN_COST + ' credit. Process this inbox now, whatever the time.');
 }
 

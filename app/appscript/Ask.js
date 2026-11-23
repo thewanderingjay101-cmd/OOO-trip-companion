@@ -35,7 +35,8 @@ function askRows_(rows) {
 /** Starts the question task for the trip's Asking rows. Returns the session link or ''. Throws on failure. */
 function fireAsk_(trip, inbox, rows) {
   var out = fireTask_('ASK_FIRE_URL', 'ASK_FIRE_TOKEN', 'Questions from the Just Follow app (' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
-    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Asking rows: ' + rows.join(', ') + '. ' +
+    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
+    '. Expense sheet id: ' + (trip.sheet || '') + '. Asking rows: ' + rows.join(', ') + '. ' +
     'Answer them now, whatever the time.');
   claimAskFire_(trip);
   return out;
