@@ -646,6 +646,8 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .st-acc { border: 0; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
 .st-acc legend { font-weight: 600; margin-bottom: 4px; }
 .mg-pin { margin: 0; font-size: 15px; } .mg-pin b { font-size: 22px; letter-spacing: .25em; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.st-pts { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
+.st-sub { display: block; margin-top: 2px; }
 .st-step { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
 .newtrip h3 { margin: 0 0 2px; }
 .st-l { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
@@ -2546,7 +2548,7 @@ function startApp(DATA) {
         '<button type="button" class="btn pa" data-mg-more="' + esc(p.email) + '" aria-label="Options for ' + esc(p.name || p.email) + '">…</button></div>';
     }).join('') + '</div>' : '<p class="hint">Nobody has joined yet.</p>') + '</section>';
     h += '<section class="section"><h3>How people open the trip</h3>' + (P.access === 'pin' ?
-      '<p class="hint">With the trip PIN, or by signing in. Anyone who has the PIN can open the trip, and you can\'t see who they are. Move to sign-in only once everyone has joined.</p>' +
+      '<p class="hint">PIN or sign-in. You can\'t see who uses the PIN. Once everyone has joined, move to sign-in only.</p>' +
       (P.pin ? '<p class="mg-pin">Trip PIN <b>' + esc(P.pin) + '</b></p>' : '') +
       '<button type="button" class="btn" data-mg-access="signin" style="align-self:flex-start">Move to sign-in only</button>' :
       '<p class="hint">Sign-in only. Only the people above can open the trip, each with their own email.</p>' +
@@ -3323,7 +3325,7 @@ function startApp(DATA) {
           '<div class="row2"><label class="st-l">First day<input name="start" type="date" value="' + esc(st.start) + '"></label>' +
           '<label class="st-l">Last day<input name="end" type="date" value="' + esc(st.end) + '"></label></div>';
       } else if (st.step === 2) {
-        h += '<h3>Who\'s coming?</h3><p class="hint">The label is how each person shows on the expense sheet, usually their initials.</p>' +
+        h += '<h3>Who\'s coming?</h3><p class="hint">Label: how they show on the expense sheet. Email: optional, to invite them.</p>' +
           st.people.map(function (p, i) {
             return '<div class="st-p" data-p="' + i + '"><div class="st-ph"><b>' + (i ? 'Traveller ' + (i + 1) : 'You') + '</b>' +
               (i ? '<button type="button" class="linkbtn" data-st-del="' + i + '" aria-label="Remove traveller ' + (i + 1) + '">Remove</button>' : '') + '</div>' +
@@ -3336,7 +3338,7 @@ function startApp(DATA) {
       } else if (st.step === 3) {
         var pp = stPeople();
         h += '<h3>Who pays together? <span class="st-opt">Optional</span></h3>' +
-          '<p class="hint">Couples or families who share one wallet can be a group, so the sheet splits costs between groups instead of people. Up to 3 groups, and anyone not in a group counts as their own. Skip this if everyone pays for themselves.</p>' +
+          '<ul class="st-pts"><li>For couples or families who share costs</li><li>Up to 3 groups</li><li>Anyone not in a group pays for themselves</li></ul>' +
           st.groups.map(function (g, gi) {
             return '<div class="st-p"><div class="st-ph"><b>Group ' + (gi + 1) + '</b><button type="button" class="linkbtn" data-st-gdel="' + gi + '">Remove</button></div>' +
               '<input data-gname="' + gi + '" placeholder="Group name, e.g. The Lees" maxlength="20" value="' + esc(g.name) + '" aria-label="Group ' + (gi + 1) + ' name">' +
@@ -3351,10 +3353,11 @@ function startApp(DATA) {
         h += '<h3>Ready to set up</h3><div class="st-sum"><div><b>' + esc(st.name) + '</b>, ' + esc(st.country === 'Other' ? st.local.toUpperCase() : st.country) + '</div>' +
           '<div>' + esc(fmtRange(st.start, st.end)) + '</div>' +
           '<div>' + ppl.map(function (p) { return esc(p.label) + (stGroupOf(p) ? ' (' + esc(stGroupOf(p)) + ')' : ''); }).join(', ') + '</div></div>' +
-          '<p class="hint">We make the trip\'s folder, a plan doc in the Just Follow layout and the shared expense sheet with everyone in it. You\'ll be the organiser.</p>' +
+          '<p class="hint">We\'ll make the plan doc and a shared expense sheet. You\'ll be the organiser.</p>' +
           '<fieldset class="st-acc"><legend>How do people open the trip?</legend>' +
-          '<label class="st-chk"><input type="radio" name="access" value="signin"' + (st.access !== 'pin' ? ' checked' : '') + '> <span><b>Email sign-in</b><br><span class="hint">Only the emails you invite can open it. Most private.</span></span></label>' +
-          '<label class="st-chk"><input type="radio" name="access" value="pin"' + (st.access === 'pin' ? ' checked' : '') + '> <span><b>Trip PIN as well</b><br><span class="hint">We make a 4-digit PIN you can share, for anyone who\'d rather not sign in. You can switch it off later in Manage.</span></span></label></fieldset>' +
+          '<label class="st-chk"><input type="radio" name="access" value="signin"' + (st.access !== 'pin' ? ' checked' : '') + '> <span><b>Email sign-in only</b><span class="hint st-sub">Only people you invite. You see who\'s in. Most private.</span></span></label>' +
+          '<label class="st-chk"><input type="radio" name="access" value="pin"' + (st.access === 'pin' ? ' checked' : '') + '> <span><b>Trip PIN as well</b><span class="hint st-sub">Anyone with the 4-digit PIN can view, request changes and vote. PIN users can\'t:</span>' +
+          '<ul class="st-pts st-sub"><li>Use credits or Apply now</li><li>Keep their name and trips across phones</li><li>Be seen or removed by you (switch the PIN off in Manage to lock them out)</li></ul></span></label></fieldset>' +
           (inv.length ? '<label class="st-chk"><input type="checkbox" name="invite"' + (st.invite ? ' checked' : '') + '> Email the invites now (' + inv.map(function (p) { return esc(p.label); }).join(', ') + ')</label>' : '');
       }
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
