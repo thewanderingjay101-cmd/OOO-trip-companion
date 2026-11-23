@@ -331,6 +331,12 @@ function tripsSheet(world, withOrganiser) {
   check(ev.trips.length === 1 && M.Members.some(m => m[1] === 'ev@example.com' && m[6] === 'Active'), 'an invited person joins on first sign-in');
   check(api('getPeople', ['t-one', E]).ok && !JSON.parse(api('getPeople', ['t-one', E]).result).people.some(p => p.email), 'members see the joined list without emails');
   check(api('invitePeople', ['t-one', E, 'x@example.com']).error === 'notorganiser', 'non-organisers cannot invite (checked on the server)');
+  // who's who at the point of inviting
+  check(api('invitePeople', ['t-one', S, '', { 'mw@example.com': 'Nobody' }]).error === 'empty', 'a tag must be a traveller on the expense sheet');
+  check(api('invitePeople', ['t-one', S, '', { 'a1@example.com': 'MW', 'a2@example.com': 'MW' }]).error === 'taken', 'one traveller can\'t be tagged twice');
+  r = api('invitePeople', ['t-one', S, '', { 'Mw@Example.com': 'MW' }]);
+  check(r.ok && JSON.parse(r.result).sent === 1 && M.Members.some(m => m[1] === 'mw@example.com' && m[3] === 'MW' && m[6] === 'Invited'), 'an invite tagged MW is stored with the name');
+  check(api('invitePeople', ['t-one', S, '', { 'zz@example.com': 'MW' }]).error === 'taken', 'a traveller already tagged to someone else is refused');
   check(api('linkName', ['t-one', S, 'ev@example.com', 'KA']).ok, 'organiser links EV to the name KA');
   check(api('linkName', ['t-one', S, 'ka@example.com', 'KA']).error === 'taken', 'a name can only be linked once');
   api('postInbox', ['t-one', E, 'Someone else', 'Dinner at 7']);

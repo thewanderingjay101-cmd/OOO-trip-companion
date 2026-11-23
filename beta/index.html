@@ -628,6 +628,10 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .person .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); }
 .mg-in textarea, .help-in textarea, .mg-in select, .newtrip input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
 .mg-in textarea, .help-in textarea { min-height: 84px; resize: vertical; }
+.mg-tags { display: flex; flex-direction: column; gap: 8px; }
+.mg-tag { display: flex; align-items: center; gap: 10px; }
+.mg-tag span { min-width: 3.2em; font-weight: 600; }
+.mg-tag input { flex: 1; min-width: 0; font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
 .help-opt { text-align: left; justify-content: flex-start; min-height: 52px; cursor: pointer; }
 .help-det { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .help-det summary { cursor: pointer; text-decoration: underline; width: max-content; }
@@ -2409,7 +2413,7 @@ function startApp(DATA) {
     var c = String(err && err.message || err);
     return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
       bademail: 'Check the email addresses.', mailcap: 'The app has sent its emails for today. Try again tomorrow.',
-      taken: 'Someone else on the trip already has that name.', self: 'You can\'t remove the organiser.',
+      taken: 'Someone else on the trip already has that name.', empty: 'That name isn\'t on the trip\'s expense sheet.', self: 'You can\'t remove the organiser.',
       notallowed: 'This trip never had a PIN, so it stays sign-in only.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
       'Couldn\'t do that. Check your connection and try again.' + refT(err);
   }
@@ -2489,8 +2493,17 @@ function startApp(DATA) {
     if (state.mgMsg) h += '<p class="hint" role="status" style="margin:0 0 4px">' + esc(state.mgMsg) + '</p>';
     if (state.mgBusy) h += '<p class="hint" role="status">Working…</p>';
     h += '<section class="section"><div class="pcount"><div><b>' + joined.length + '</b>Joined</div><div><b>' + wait.length + '</b>Waiting</div><div><b>' + phones + '</b>Phones signed in</div></div></section>';
-    h += '<section class="section mg-in"><h3>Invite people</h3><p class="hint">Type their emails, one per line or separated by commas. Each gets an email with a link to sign in. They can see and edit the trip.</p>' +
-      '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com">' + esc(state.mgDraft || '') + '</textarea>' +
+    // who's who at the point of inviting (JY, 23 Nov 2026): one email box per traveller nobody has yet, so no one picks or gets guessed
+    var linked = ppl.filter(function (p) { return p.status !== 'Removed' && p.name; }).map(function (p) { return p.name; });
+    var untagged = travellers().filter(function (n) { return linked.indexOf(n) < 0; }), td = state.mgTagDraft || {};
+    h += '<section class="section mg-in"><h3>Invite people</h3>' + (untagged.length ?
+      '<p class="hint">Add each traveller\'s email. They get a sign-in link and land as the right duck. No guesswork.</p>' +
+      '<div class="mg-tags">' + untagged.map(function (n, i) {
+        return '<label class="mg-tag" for="mg-t' + i + '"><span>' + esc(n) + '</span><input id="mg-t' + i + '" type="email" data-mg-for="' + esc(n) + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(n) + '\'s email" value="' + esc(td[n] || '') + '"></label>';
+      }).join('') + '</div>' +
+      '<p class="hint">Anyone else (not on the expense sheet yet):</p>' :
+      '<p class="hint">Type their emails, one per line or separated by commas. Each gets a link to sign in, and can see and edit the trip.</p>') +
+      '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com"' + (untagged.length ? ' style="min-height:56px"' : '') + '>' + esc(state.mgDraft || '') + '</textarea>' +
       '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>Send invites</button></section>';
     if (wait.length) {
       h += '<section class="section"><h3>Waiting to join</h3><div class="list">' + wait.map(function (p) {
@@ -2516,11 +2529,20 @@ function startApp(DATA) {
   function mgClick(e) {
     var el;
     if ((el = e.target.closest('[data-mg-invite]'))) {
-      var ta = document.getElementById('mg-emails'), v = ta ? ta.value.trim() : '';
-      if (!v) { state.mgMsg = 'Type at least one email.'; render(); return true; }
-      state.mgDraft = v;
-      mgCall('invitePeople', [v], function (r) {
-        state.mgDraft = '';
+      var ta = document.getElementById('mg-emails'), v = ta ? ta.value.trim() : '', tags = {}, td = {}, bad = '';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-mg-for]'), function (inp) {
+        var n = inp.getAttribute('data-mg-for'), em = inp.value.trim();
+        if (!em) return;
+        td[n] = em;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) bad = bad || 'Check ' + n + '\'s email.';
+        else if (tags[em.toLowerCase()]) bad = bad || n + ' and ' + tags[em.toLowerCase()] + ' have the same email. Each person needs their own.';
+        else tags[em.toLowerCase()] = n;
+      });
+      state.mgDraft = v; state.mgTagDraft = td;
+      if (bad) { state.mgMsg = bad; render(); return true; }
+      if (!v && !Object.keys(tags).length) { state.mgMsg = 'Type at least one email.'; render(); return true; }
+      mgCall('invitePeople', [v, tags], function (r) {
+        state.mgDraft = ''; state.mgTagDraft = {};
         var out = [];
         if (r.sent) out.push('Sent ' + r.sent + ' invite' + (r.sent === 1 ? '' : 's') + '.');
         if (r.already && r.already.length) out.push(r.already.join(', ') + (r.already.length === 1 ? ' is' : ' are') + ' already on the trip.');
