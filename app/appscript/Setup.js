@@ -58,7 +58,7 @@ function tripDocHtml_(spec) {
   function row(t, a, n) { return '<tr><td ' + cell + '>' + t + '</td><td ' + cell + '>' + a + '</td><td ' + cell + '>' + (n || '') + '</td></tr>'; }
   var h = '<html><head><meta charset="utf-8"></head><body>' +
     '<h1>' + esc_(spec.name) + ' Trip Itinerary (' + esc_(range) + ')</h1>' +
-    '<p>' + esc_(spec.intro || 'A few lines about the trip go here: who is going, where you are based and what it is for.') + '</p>' +
+    '<p>' + esc_(spec.intro || 'One or two fun lines about the trip go here. The app already shows the dates, hotels, weather and time difference, so keep it short.') + '</p>' +
     '<h2>Daily Schedule</h2>';
   days.forEach(function (d, i) {
     h += '<h3><b>' + esc_(d.heading) + '</b></h3><table style="border-collapse:collapse;width:100%">' +

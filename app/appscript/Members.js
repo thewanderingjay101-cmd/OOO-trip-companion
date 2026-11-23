@@ -31,9 +31,11 @@ var MEMBERS_TABS = {
   // added 22 Nov 2026: credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
   'Credit log': ['Time', 'Email', 'Change', 'Source', 'Reference', 'Trip', 'Lapses on', 'Note', 'By'],
   'Prices': ['Id', 'Name', 'Credits', 'Price', 'Currency', 'Kind', 'On sale'],
-  'Runs': ['Time', 'Run', 'Trip', 'Email', 'Rows', 'Credits', 'Status', 'Session', 'Note']
+  'Runs': ['Time', 'Run', 'Trip', 'Email', 'Rows', 'Credits', 'Status', 'Session', 'Note'],
+  // added 23 Nov 2026: questions answered by Claude (Ask.js, task 12)
+  'Questions': ['Time', 'Ask', 'Trip', 'Email', 'Name', 'Row', 'Credits', 'Status', 'Session', 'Note']
 };
-var MEMBERS_TABS_VERSION = 'v3';  // bump when a tab is added above, so existing sheets get it on first use
+var MEMBERS_TABS_VERSION = 'v4';  // bump when a tab is added above, so existing sheets get it on first use
 var SESSION_DAYS = 60;            // how long a sign-in lasts (60 days, plan 22 Nov 2026)
 var SESSION_CACHE_SECONDS = 600;  // a checked session is trusted from the cache for 10 minutes
 

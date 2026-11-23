@@ -247,26 +247,35 @@ function lastRun_(tripKey, allRuns) {
   return r ? { time: String(r.Time || ''), status: String(r.Status || ''), rows: String(r.Rows || ''), by: String(r.Email || '') === ACCESS.email ? 'you' : 'someone' } : null;
 }
 
-/** Starts the trip inbox run now through its API trigger. Returns the session link, or '' when not set up. Throws on failure. */
-function fireRun_(trip, runId, rows, email) {
+/**
+ * Starts a Claude scheduled task now through its API trigger (script properties <urlProp> and <tokenProp>).
+ * Returns the session link ('started' if none came back), or '' when the properties aren't set. Throws on failure.
+ * Used by Apply now (RUN_FIRE_*) and by questions (ASK_FIRE_*, Ask.js).
+ */
+function fireTask_(urlProp, tokenProp, text) {
   var p = PropertiesService.getScriptProperties();
-  var url = String(p.getProperty('RUN_FIRE_URL') || '').trim(), token = String(p.getProperty('RUN_FIRE_TOKEN') || '').trim();
+  var url = String(p.getProperty(urlProp) || '').trim(), token = String(p.getProperty(tokenProp) || '').trim();
   if (!url || !token) return '';
-  if (!/^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/.test(url)) throw new Error('RUN_FIRE_URL is not a scheduled task fire link');
-  var inbox = inboxId_(trip, false);
-  var text = 'Apply now from the Just Follow app (run ' + runId + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
-    'Trip: ' + trip.name + ' (key ' + trip.key + '). Inbox spreadsheet id: ' + inbox + '. Waiting rows: ' + rows.join(', ') + '. ' +
-    'Tapped by a signed-in member who paid ' + RUN_COST + ' credit. Process this inbox now, whatever the time.';
+  if (!/^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/trig_[A-Za-z0-9]+\/fire$/.test(url)) throw new Error(urlProp + ' is not a scheduled task fire link');
   var res = UrlFetchApp.fetch(url, {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { 'Authorization': 'Bearer ' + token, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'experimental-cc-routine-2026-04-01' },
     payload: JSON.stringify({ text: text })
   });
   var code = res.getResponseCode();
-  if (code !== 200) throw new Error('Run trigger answered ' + code + ': ' + String(res.getContentText() || '').slice(0, 200));
+  if (code !== 200) throw new Error('Scheduled task answered ' + code + ': ' + String(res.getContentText() || '').slice(0, 200));
   var body = {};
   try { body = JSON.parse(res.getContentText() || '{}'); } catch (err) { body = {}; }
   return String(body.claude_code_session_url || 'started');
+}
+
+/** Starts the trip inbox run now through its API trigger. Returns the session link, or '' when not set up. Throws on failure. */
+function fireRun_(trip, runId, rows, email) {
+  var inbox = inboxId_(trip, false);
+  return fireTask_('RUN_FIRE_URL', 'RUN_FIRE_TOKEN', 'Apply now from the Just Follow app (run ' + runId + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
+    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
+    '. Expense sheet id: ' + (trip.sheet || '') + '. Waiting rows: ' + rows.join(', ') + '. ' +
+    'Tapped by a signed-in member who paid ' + RUN_COST + ' credit. Process this inbox now, whatever the time.');
 }
 
 /**

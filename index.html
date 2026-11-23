@@ -471,6 +471,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .st.wait { background: var(--amber-soft); color: var(--amber); }
 .st.vote { background: var(--accent-soft); color: var(--ink); }
 .st.ask { background: var(--persimmon-soft); color: var(--persimmon); }
+.st.asking { background: var(--accent-soft); color: var(--ink); }
 .st.done { background: var(--good-soft); color: var(--good); }
 .st.no { background: var(--surface-2); color: var(--ink-2); }
 /* group votes (task 14) */
@@ -623,6 +624,9 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .help-opt { text-align: left; justify-content: flex-start; min-height: 52px; cursor: pointer; }
 .help-det { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .help-det summary { cursor: pointer; text-decoration: underline; width: max-content; }
+.price-l { margin: 0; padding: 8px 2px; font-size: 14px; color: var(--ink-2); border-bottom: 1px solid var(--line); }
+.price-l:last-child { border-bottom: 0; }
+.price-l b { display: inline-block; min-width: 48px; color: var(--ink); }
 .help-det p { margin: 6px 0 0; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
 /* Help (22 Nov 2026): quiet rows with an icon, a title, a short line and a chevron */
 .rows { display: flex; flex-direction: column; }
@@ -2199,11 +2203,11 @@ function startApp(DATA) {
   /* My requests (task 11): what this phone sent (under its "Who are you?" name) and what happened to each.
      Inbox Status -> shown as: Waiting, Voting, Pending ("Question for you", with Reply), Done, Skipped ("Not done"). */
   var REQ = {
-    waiting: ['Waiting', 'wait'], voting: ['Voting', 'vote'], pending: ['Question for you', 'ask'], 'needs jy': ['Question for you', 'ask'],
+    waiting: ['Waiting', 'wait'], voting: ['Voting', 'vote'], asking: ['Answering', 'asking'], pending: ['Question for you', 'ask'], 'needs jy': ['Question for you', 'ask'],
     done: ['Done', 'done'], skipped: ['Not done', 'no'], 'not done': ['Not done', 'no']
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
-  function isOpen(m) { var c = reqState(m)[1]; return c === 'wait' || c === 'vote' || c === 'ask'; }
+  function isOpen(m) { var c = reqState(m)[1]; return c === 'wait' || c === 'vote' || c === 'ask' || c === 'asking'; }
   // the scheduled runs are at 9am, 1pm and 5pm trip time (quiet 9pm to 9am)
   function nextRun() {
     var m = tokyoMinutes();
@@ -2216,6 +2220,7 @@ function startApp(DATA) {
     var orig = m.re ? inboxRow(m.re) : null, res = '';
     if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Will be applied ' + nextRun() + '.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
+    else if (st[1] === 'asking') res = 'Claude is on it. Usually 2 to 5 minutes.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
     else if (st[1] === 'vote' && tv && tv.status === 'Tie') res = 'The vote tied ' + tv.counts[0] + '–' + tv.counts[1] + '. The organiser decides.';
@@ -2252,8 +2257,53 @@ function startApp(DATA) {
     if (inboxLoading || !CAN_RUN || !window.__tripCred) return;
     inboxLoading = true;
     callServer('getInbox', [window.__tripKey || META.key, window.__tripCred],
-      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); render(); },
+      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); render(); pollAsks(); },
       function () { inboxLoading = false; state.inbox = state.inbox || []; if (state.tab === 'requests') { state.toast = "Couldn't load messages. Pull down to try again."; } render(); });
+  }
+  // Ask Claude (task 12): while one of my questions is being answered, check every 20 seconds (only while the page is open)
+  function pollAsks() {
+    clearTimeout(pollAsks.tm);
+    var mine = (state.inbox || []).some(function (m) { return m.from === state.me && reqState(m)[1] === 'asking'; });
+    if (!mine) return;
+    pollAsks.tm = setTimeout(function () { if (document.visibilityState === 'visible') loadInbox(); else pollAsks(); }, 20000);
+  }
+  // a draft that reads like a question gets "Ask Claude" switched on by itself; the chip turns it off or on
+  function looksAsk(t) {
+    t = String(t || '').trim();
+    return /\?\s*$/.test(t) || /^(what|when|where|which|who|whose|how|why|is|are|was|do|does|did|can|could|should|will|would|any)\b/i.test(t);
+  }
+  function askingClaude() {
+    if (!DATA.ask || state.tab === 'expenses' || state.replyTo || state.ask) return false;
+    var t = (state.draft || '').trim();
+    if (!t) return false;
+    return state.askClaude === true || (state.askClaude !== false && looksAsk(t));
+  }
+  function askErr(err) {
+    var m = String(err && err.message || err);
+    if (/askfree/.test(m)) return 'That\'s today\'s 3 free questions. Sign in with your email to ask more with credits.';
+    if (/toomany/.test(m)) return 'That\'s a lot of questions today. Try again tomorrow.';
+    if (/askoff/.test(m)) return 'Questions aren\'t switched on yet. Send it as a request instead.';
+    if (/busy/.test(m)) return 'Too many messages just now. Try again in a few minutes.';
+    return "Couldn't send. Check your connection and try again." + refT(err);
+  }
+  function sendAsk(text) {
+    callServer('askQuestion', [window.__tripKey || META.key, window.__tripCred, state.me, text],
+      function (json) {
+        var r = JSON.parse(json);
+        state.sending = false; state.draft = ''; state.askClaude = null; state.inbox = r.inbox;
+        state.toast = 'Asking Claude. Your answer lands in My requests in 2 to 5 minutes.' +
+          (r.charged ? ' 1 credit used.' : r.free !== null && r.free !== undefined ? ' ' + (r.free === 1 ? '1 free question' : r.free + ' free questions') + ' left today.' : '');
+        if (r.status === 'Failed') state.toast = 'Saved. Claude is busy, so it may take a little longer. No credit used.';
+        if (r.charged) state.wallet = undefined;
+        var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
+        render(); pollAsks();
+      },
+      function (err) {
+        state.sending = false;
+        if (/nocredits/.test(String(err && err.message || err))) { render(); buySheet('Out of credits. Top up to ask more.'); return; }
+        state.toast = askErr(err);
+        drawChat();
+      });
   }
   // "Who are you?" sheet: shown when someone sends before picking their name on this phone
   function sheetOpen(html) { var sh = document.getElementById('sheet'); sh.innerHTML = '<div class="sheet-in" role="dialog" aria-modal="true">' + html + '</div>'; sh.hidden = false; }
@@ -2269,6 +2319,7 @@ function startApp(DATA) {
     if (DATA.demo) { state.toast = DEMO_MSG; drawChat(); return; }
     if (!meOk()) { askWho(); return; }
     state.sending = true; state.toast = ''; drawChat();
+    if (askingClaude()) { sendAsk(text); return; }
     if (state.ask && !state.replyTo) {
       callServer('startVote', [window.__tripKey || META.key, window.__tripCred, state.me, text, state.askClose],
         function (json) {
@@ -2287,7 +2338,7 @@ function startApp(DATA) {
     }
     callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, text, state.replyTo || 0],
       function (json) {
-        state.sending = false; state.draft = ''; state.replyTo = 0; state.inbox = JSON.parse(json);
+        state.sending = false; state.draft = ''; state.replyTo = 0; state.askClaude = null; state.inbox = JSON.parse(json);
         state.toast = 'Got it. Logged. Quack. It’ll be applied at the next run (9am, 1pm or 5pm).';
         if (DATA.credits) { state.toast = 'Got it. Quack.'; state.offerApply = Date.now(); }
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
@@ -2332,17 +2383,21 @@ function startApp(DATA) {
     var show = !!(state.draft || '').trim() && state.tab !== 'expenses' && !state.replyTo && !state.sending;
     el.hidden = !show;
     if (!show) { el.innerHTML = ''; return; }
-    el.innerHTML = '<button type="button" class="chip" data-ask aria-pressed="' + !!state.ask + '">' + (state.ask ? '✓ ' : '') + 'Ask the group first</button>' +
+    var ac = askingClaude();
+    el.innerHTML = (DATA.ask && !state.ask ? '<button type="button" class="chip" data-ask-claude aria-pressed="' + ac + '">' + (ac ? '✓ ' : '') + 'Ask Claude</button>' : '') +
+      (ac ? '<span class="hint" style="margin:0">Answered just for you. The plan stays as it is.</span>' :
+      '<button type="button" class="chip" data-ask aria-pressed="' + !!state.ask + '">' + (state.ask ? '✓ ' : '') + 'Ask the group first</button>') +
       (state.ask ? '<span class="hint" style="margin:0">Closes</span>' + ASK_CLOSE.map(function (o) {
         return '<button type="button" class="chip" data-ask-close="' + o[0] + '" aria-pressed="' + (state.askClose === o[0]) + '">' + o[1] + '</button>';
       }).join('') : '');
   }
   document.addEventListener('input', function (e) {
     if (e.target.id !== 'chat-text') return;
-    var had = !!(state.draft || '').trim();
+    var had = !!(state.draft || '').trim(), wasAsk = askingClaude();
     state.draft = e.target.value;
+    if (!state.draft.trim()) state.askClaude = null;
     if (state.toast) { state.toast = ''; drawChat(); }
-    else if (had !== !!state.draft.trim()) drawAsk();
+    else if (had !== !!state.draft.trim() || wasAsk !== askingClaude()) drawAsk();
     e.target.style.height = ''; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
     document.body.style.setProperty('--chat-h', document.getElementById('chatbar').offsetHeight + 'px');
   });
@@ -2461,8 +2516,13 @@ function startApp(DATA) {
       state.mgBusy = false;
       if (r.people) state.people = r; else if (r.access && state.people) state.people.access = r.access;
       state.mgMsg = typeof okMsg === 'function' ? okMsg(r) : okMsg || '';
+      if (state.mgInviting) { state.mgInviteMsg = state.mgMsg; state.mgInviting = false; }
       render();
-    }, function (err) { state.mgBusy = false; state.mgMsg = mgErr(err); render(); });
+    }, function (err) {
+      state.mgBusy = false; state.mgMsg = mgErr(err);
+      if (state.mgInviting) { state.mgInviteMsg = state.mgMsg; state.mgInviting = false; }
+      render();
+    });
   }
   // Trip picture (Group tab): anyone on the trip. The photo is cropped to a square and shrunk on the phone,
   // so only a small JPEG is sent and stored.
@@ -2552,7 +2612,9 @@ function startApp(DATA) {
       '<p class="hint">Anyone else (not on the expense sheet yet):</p>' :
       '<p class="hint">Type their emails, one per line or separated by commas. Each gets a link to sign in, and can see and edit the trip.</p>') +
       '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com"' + (untagged.length ? ' style="min-height:56px"' : '') + '>' + esc(state.mgDraft || '') + '</textarea>' +
-      '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>Send invites</button></section>';
+      '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>' + (state.mgBusy && state.mgInviting ? 'Sending invites…' : 'Send invites') + '</button>' +
+      // the result shows right under the button too, so it's seen without scrolling back up (JY, 23 Nov 2026)
+      (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
     if (wait.length) {
       h += '<section class="section"><h3>Waiting to join</h3><div class="list">' + wait.map(function (p) {
         return '<div class="person"><span class="av dash" aria-hidden="true"></span><span class="pn">' + esc(p.email) + '<span class="pd">Invited ' + esc(shortWhen(p.invited)) + '</span></span>' +
@@ -2588,8 +2650,9 @@ function startApp(DATA) {
         else tags[em.toLowerCase()] = n;
       });
       state.mgDraft = v; state.mgTagDraft = td;
-      if (bad) { state.mgMsg = bad; render(); return true; }
-      if (!v && !Object.keys(tags).length) { state.mgMsg = 'Type at least one email.'; render(); return true; }
+      if (bad) { state.mgMsg = state.mgInviteMsg = bad; render(); return true; }
+      if (!v && !Object.keys(tags).length) { state.mgMsg = state.mgInviteMsg = 'Type at least one email.'; render(); return true; }
+      state.mgInviting = true; state.mgInviteMsg = '';
       mgCall('invitePeople', [v, tags], function (r) {
         state.mgDraft = ''; state.mgTagDraft = {};
         var out = [];
@@ -2696,7 +2759,8 @@ function startApp(DATA) {
       sheetOpen('<h3>Help</h3><div class="rows">' +
         rowBtn('data-hk="plan"', 'chat', 'Ask about the plan', 'Goes to the group') +
         rowBtn('data-hk="access"', 'lock', 'Someone can\'t get in', 'Goes to the organiser') +
-        rowBtn('data-hk="bug"', 'alert', 'Something\'s broken', 'Goes to Just Follow') + '</div>' +
+        rowBtn('data-hk="bug"', 'alert', 'Something\'s broken', 'Goes to Just Follow') +
+        rowBtn('data-hk="price"', 'bowl', 'What do $ to $$$$ mean?', 'Food price levels') + '</div>' +
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
       return true;
     }
@@ -2704,6 +2768,15 @@ function startApp(DATA) {
     if (k) {
       var kind = k.getAttribute('data-hk');
       if (kind === 'plan') { sheetClose(); if (state.tab === 'me' || state.tab === 'manage') goTab('plan'); var ta = document.getElementById('chat-text'); if (ta) ta.focus(); return true; }
+      // Food price levels (moved out of the itinerary intro, JY 23 Nov 2026): the same scale for every trip;
+      // each stop's own line gives its local price range.
+      if (kind === 'price') {
+        sheetOpen('<h3>What do $ to $$$$ mean?</h3><p class="hint">How much a meal costs, per person. Each stop also shows its own price range in local money.</p>' +
+          '<div class="rows"><p class="price-l"><b>$</b> Cheap eats: street food, kopi and snacks</p><p class="price-l"><b>$$</b> Casual sit-down</p>' +
+          '<p class="price-l"><b>$$$</b> A nice dinner out</p><p class="price-l"><b>$$$$</b> Splurge. Worth it (we hope)</p></div>' +
+          '<button type="button" class="btn" data-sheet-close style="justify-content:center">Got it</button>');
+        return true;
+      }
       state.helpKind = kind;
       var d = helpDetails();
       sheetOpen('<form class="help-in" id="help-f" style="display:flex;flex-direction:column;gap:10px"><h3>' + (kind === 'access' ? 'Someone can\'t get in' : 'Something\'s broken') + '</h3>' +
@@ -2778,7 +2851,7 @@ function startApp(DATA) {
   function goTab(t) {
     if (t === 'requests' && state.tab !== 'requests') state.from = state.tab;
     if (t !== 'requests') state.toast = '';
-    if (t === 'manage') { state.people = null; state.mgMsg = ''; }
+    if (t === 'manage') { state.people = null; state.mgMsg = ''; state.mgInviteMsg = ''; }
     state.tab = t;
     try { history.replaceState(null, '', '#' + t); } catch (err) {}
     render(); window.scrollTo(0, 0);
@@ -2827,6 +2900,7 @@ function startApp(DATA) {
     if (sb) { state.shares = sb.getAttribute('data-shares'); store(SK + 'shares', state.shares); render(); return; }
     var rq = e.target.closest('[data-req]');
     if (rq) { state.reqFilter = rq.getAttribute('data-req'); render(); return; }
+    if (e.target.closest('[data-ask-claude]')) { state.askClaude = !askingClaude(); drawChat(); return; }
     var ab = e.target.closest('[data-ask]');
     if (ab) { state.ask = !state.ask; drawChat(); return; }
     var ac = e.target.closest('[data-ask-close]');

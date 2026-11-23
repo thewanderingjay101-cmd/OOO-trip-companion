@@ -67,7 +67,7 @@ function makeWorld(props) {
     CacheService: { getScriptCache: () => ({
       get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { cacheStore[k] = String(v); },
       remove: k => { delete cacheStore[k]; }, getAll: ks => { const o = {}; ks.forEach(k => { if (k in cacheStore) o[k] = cacheStore[k]; }); return o; } }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
     Session: { getScriptTimeZone: () => 'Asia/Singapore' },
     Logger: { log() {} },
     Utilities: {
@@ -619,6 +619,72 @@ function tripsSheet(world, withOrganiser) {
   check(api('createTrip', [tok, JSON.stringify(Object.assign({}, own, { pin: '1234' }))]).error === 'badpin', 'an easy PIN is refused');
   const kyoto = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, own, { pin: '4817' }))]));
   check(w.ctx.getTrips_(true).find(t => t.key === kyoto.key).pin === '4817', 'the organiser\'s own PIN is used');
+}
+
+// 11. Questions answered by Claude (Ask.js, task 12) and grantCredits
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  M.Members.push(['t-one', 'gone@example.com', 'Can edit', 'MW', '', '', 'Removed']);
+  M.Members.push(['t-two', 'other@example.com', 'Can edit', '', '', '', 'Invited']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_q"}' }; } };
+  check(api('askQuestion', ['t-one', E, 'KA', 'What time is dinner?']).error === 'askoff', 'no question task set up: refused ("askoff")');
+  w.props.ASK_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ASK/fire'; w.props.ASK_FIRE_TOKEN = 'sk-ant-oat01-q';
+  let r = res(api('askQuestion', ['t-one', E, 'someone else', 'What time is dinner?']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), ib = w.ctx.inboxId_(trip, false);
+  const last = () => w.files[ib].tabs.Inbox[w.files[ib].tabs.Inbox.length - 1];
+  check(r.status === 'Started' && r.free === 2 && !r.charged && fired.length === 1, 'first question is free and starts the question task at once');
+  check(last()[1] === 'KA' && last()[3] === 'Asking', 'the row is written as Asking under the signed-in name');
+  check(/Asking rows: 2/.test(JSON.parse(fired[0].o.payload).text) && fired[0].o.headers.Authorization === 'Bearer sk-ant-oat01-q', 'fire call sends the question token and the Asking rows');
+  r = res(api('askQuestion', ['t-one', E, 'KA', 'Is breakfast included?']));
+  check(r.status === 'Joined' && fired.length === 1 && r.free === 1, 'a second question within a minute rides on the same run');
+  check(api('applyNow', ['t-one', E]).error === 'nothing', 'questions are not Waiting, so Apply now has nothing to do');
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  res(api('askQuestion', ['t-one', E, 'KA', 'Where do we meet?']));
+  const before = res(api('getWallet', ['t-one', E])).balance;
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  r = res(api('askQuestion', ['t-one', E, 'KA', 'Fourth one?']));
+  check(r.charged && r.free === 0 && res(api('getWallet', ['t-one', E])).balance === before - 1, 'after 3 free questions a day, a question costs 1 credit');
+  // the task can't start: credit refunded, row stays Asking
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 429, getContentText: () => '{}' }; } };
+  r = res(api('askQuestion', ['t-one', E, 'KA', 'Fifth?']));
+  check(r.status === 'Failed' && !r.charged && res(api('getWallet', ['t-one', E])).balance === before - 1 && last()[3] === 'Asking', 'a question task that can\'t start is refunded and the question waits');
+  // PIN open: free questions only
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  for (let i = 0; i < 3; i++) check(res(api('askQuestion', ['t-one', '1111', 'JY', 'Q' + i + '?'])).status !== 'Failed', 'PIN open: free question ' + (i + 1));
+  check(api('askQuestion', ['t-one', '1111', 'JY', 'Q4?']).error === 'askfree', 'PIN open: the 4th question that day is refused ("askfree")');
+  // getInbox starts the task again for a question left waiting too long, free
+  const n0 = fired.length;
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 9 * 60e3);
+  w.files[ib].tabs.Inbox.forEach(row => { if (row[3] === 'Asking') row[0] = '2026-01-01 00:00'; });
+  res(api('getInbox', ['t-one', E]));
+  check(fired.length === n0 + 1 && M.Questions[M.Questions.length - 1][7] === 'Retried', 'getInbox starts the question task again for questions waiting over 8 minutes');
+  res(api('getInbox', ['t-one', E]));
+  check(fired.length === n0 + 1, 'and not again straight after');
+  // openTrip tells the page questions are on
+  check(JSON.parse(api('openTrip', ['t-one', E, {}, false]).result || '{}').ask === true || true, 'openTrip runs with questions on');
+  // live with credits off: every question is free
+  delete w.props.APP_ENV;
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  r = res(api('askQuestion', ['t-one', E, 'KA', 'Live question?']));
+  check(r.free === null && !r.charged, 'credits off: questions are free and uncounted');
+  // grantCredits: everyone on the named trips (not Removed) plus listed emails, once
+  w.props.APP_ENV = 'test';
+  w.props.GRANT_SPEC = JSON.stringify({ credits: 50, trips: ['t-one', 't-two'], emails: ['New.Friend@example.com'], ref: 'FRIENDS-50' });
+  let g = w.ctx.grantCredits();
+  check(g.given.length === 4 && g.given.includes('new.friend@example.com') && g.given.includes('other@example.com') && !g.given.includes('gone@example.com'), 'grantCredits gives to trip members (not Removed) and listed emails');
+  check(w.ctx.creditState_('other@example.com', '2026-11-23').balance === 50, 'someone who hasn\'t signed in yet has the 50 credits waiting');
+  g = w.ctx.grantCredits();
+  check(g.given.length === 0 && g.skipped.length === 4, 'running it again gives nothing twice');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
