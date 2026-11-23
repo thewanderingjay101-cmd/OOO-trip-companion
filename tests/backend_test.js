@@ -67,7 +67,7 @@ function makeWorld(props) {
     CacheService: { getScriptCache: () => ({
       get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { cacheStore[k] = String(v); },
       remove: k => { delete cacheStore[k]; }, getAll: ks => { const o = {}; ks.forEach(k => { if (k in cacheStore) o[k] = cacheStore[k]; }); return o; } }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
     Session: { getScriptTimeZone: () => 'Asia/Singapore' },
     Logger: { log() {} },
     Utilities: {

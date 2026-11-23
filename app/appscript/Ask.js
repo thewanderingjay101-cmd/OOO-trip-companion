@@ -37,11 +37,13 @@ function fireAsk_(trip, inbox, rows) {
   var out = fireTask_('ASK_FIRE_URL', 'ASK_FIRE_TOKEN', 'Questions from the Just Follow app (' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
     'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Asking rows: ' + rows.join(', ') + '. ' +
     'Answer them now, whatever the time.');
-  CacheService.getScriptCache().put('askfire-' + trip.key, String(Date.now()), 900);
+  claimAskFire_(trip);
   return out;
 }
 
 function lastAskFire_(trip) { return Number(CacheService.getScriptCache().get('askfire-' + trip.key) || 0); }
+/** Marks the task as started on this trip now (before the call, so a second caller doesn't start it too). */
+function claimAskFire_(trip) { CacheService.getScriptCache().put('askfire-' + trip.key, String(Date.now()), 900); }
 
 /**
  * API: ask Claude a question about the trip. Adds an Asking row and starts the question task.
@@ -84,9 +86,11 @@ function askQuestion(key, cred, from, text) {
     var row = rows.length ? rows[rows.length - 1].row : '';
     if (Date.now() - lastAskFire_(trip) < ASK_BATCH_MS) { status = 'Joined'; note = 'Picked up by the run started just before'; }
     else {
+      claimAskFire_(trip);
       try { session = fireAsk_(trip, id, askRows_(rows)); }
       catch (err) {
         status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
+        CacheService.getScriptCache().remove('askfire-' + trip.key);  // nothing is running, so don't make others wait for it
         logError_(err, { fn: 'askQuestion', trip: trip.key, detail: note });
       }
     }
@@ -107,16 +111,23 @@ function askQuestion(key, cred, from, text) {
  * been started for that long, start it again (free). Never throws.
  */
 function retryAsks_(trip, id, rows) {
+  var lock = null;
   try {
     if (!askOn_()) return;
     var waiting = rows.filter(function (m) { return String(m.status).trim().toLowerCase() === 'asking'; });
     if (!waiting.length || Date.now() - lastAskFire_(trip) < ASK_RETRY_MS) return;
     var cutoff = Utilities.formatDate(new Date(Date.now() - ASK_RETRY_MS), trip.tz, 'yyyy-MM-dd HH:mm');
     if (!waiting.some(function (m) { return String(m.time) <= cutoff; })) return;
+    // only one caller starts it: skip if askQuestion or another read holds the lock, and claim the start first
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(100)) { lock = null; return; }
+    if (Date.now() - lastAskFire_(trip) < ASK_RETRY_MS) return;
+    claimAskFire_(trip);
     var session = fireAsk_(trip, id, askRows_(rows));
     membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': newRef_('ASK'), 'Trip': trip.key, 'Row': askRows_(rows).join(','),
       'Credits': 0, 'Status': 'Retried', 'Session': session === 'started' ? '' : session, 'Note': 'Started again for questions still waiting' });
   } catch (err) { logError_(err, { fn: 'retryAsks', trip: trip.key }); }
+  finally { if (lock) lock.releaseLock(); }
 }
 
 /**
