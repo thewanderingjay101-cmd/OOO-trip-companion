@@ -2448,8 +2448,13 @@ function startApp(DATA) {
       state.mgBusy = false;
       if (r.people) state.people = r; else if (r.access && state.people) state.people.access = r.access;
       state.mgMsg = typeof okMsg === 'function' ? okMsg(r) : okMsg || '';
+      if (state.mgInviting) { state.mgInviteMsg = state.mgMsg; state.mgInviting = false; }
       render();
-    }, function (err) { state.mgBusy = false; state.mgMsg = mgErr(err); render(); });
+    }, function (err) {
+      state.mgBusy = false; state.mgMsg = mgErr(err);
+      if (state.mgInviting) { state.mgInviteMsg = state.mgMsg; state.mgInviting = false; }
+      render();
+    });
   }
   // Trip picture (Group tab): anyone on the trip. The photo is cropped to a square and shrunk on the phone,
   // so only a small JPEG is sent and stored.
@@ -2527,7 +2532,9 @@ function startApp(DATA) {
       '<p class="hint">Anyone else (not on the expense sheet yet):</p>' :
       '<p class="hint">Type their emails, one per line or separated by commas. Each gets a link to sign in, and can see and edit the trip.</p>') +
       '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com"' + (untagged.length ? ' style="min-height:56px"' : '') + '>' + esc(state.mgDraft || '') + '</textarea>' +
-      '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>Send invites</button></section>';
+      '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>' + (state.mgBusy && state.mgInviting ? 'Sending invites…' : 'Send invites') + '</button>' +
+      // the result shows right under the button too, so it's seen without scrolling back up (JY, 23 Nov 2026)
+      (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
     if (wait.length) {
       h += '<section class="section"><h3>Waiting to join</h3><div class="list">' + wait.map(function (p) {
         return '<div class="person"><span class="av dash" aria-hidden="true"></span><span class="pn">' + esc(p.email) + '<span class="pd">Invited ' + esc(shortWhen(p.invited)) + '</span></span>' +
@@ -2562,8 +2569,9 @@ function startApp(DATA) {
         else tags[em.toLowerCase()] = n;
       });
       state.mgDraft = v; state.mgTagDraft = td;
-      if (bad) { state.mgMsg = bad; render(); return true; }
-      if (!v && !Object.keys(tags).length) { state.mgMsg = 'Type at least one email.'; render(); return true; }
+      if (bad) { state.mgMsg = state.mgInviteMsg = bad; render(); return true; }
+      if (!v && !Object.keys(tags).length) { state.mgMsg = state.mgInviteMsg = 'Type at least one email.'; render(); return true; }
+      state.mgInviting = true; state.mgInviteMsg = '';
       mgCall('invitePeople', [v, tags], function (r) {
         state.mgDraft = ''; state.mgTagDraft = {};
         var out = [];
@@ -2716,7 +2724,7 @@ function startApp(DATA) {
   function goTab(t) {
     if (t === 'requests' && state.tab !== 'requests') state.from = state.tab;
     if (t !== 'requests') state.toast = '';
-    if (t === 'manage') { state.people = null; state.mgMsg = ''; }
+    if (t === 'manage') { state.people = null; state.mgMsg = ''; state.mgInviteMsg = ''; }
     state.tab = t;
     try { history.replaceState(null, '', '#' + t); } catch (err) {}
     render(); window.scrollTo(0, 0);
