@@ -646,6 +646,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .st-cmp:not(.pin) .st-pc { opacity: .3; }
 .st-pinbox { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .st-pinrow { display: flex; align-items: center; gap: 12px; }
+.st-pinbtns { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .st-pinrow input { width: 120px !important; font-size: 22px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
 .st-step { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
 .newtrip h3 { margin: 0 0 2px; }
@@ -3368,7 +3369,7 @@ function startApp(DATA) {
           '<tr><th>You see who they are and can remove them</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr></tbody></table>' +
           (pin ? '<div class="st-pinbox"><label class="st-l" for="st-pin">Trip PIN</label>' +
             '<div class="st-pinrow"><input id="st-pin" name="pin" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" value="' + esc(st.pin) + '" aria-describedby="st-pinh">' +
-            '<button type="button" class="linkbtn" data-st-newpin>Suggest another</button></div>' +
+            '<span class="st-pinbtns"><button type="button" class="linkbtn" data-st-ownpin>Type my own</button><button type="button" class="linkbtn" data-st-newpin>Generate another</button></span></div>' +
             '<p class="hint" id="st-pinh">4 digits to share with your travellers. You\'ll find it in Manage, where you can also switch it off.</p></div>' : '') + '</fieldset>' +
           (inv.length ? '<label class="st-chk"><input type="checkbox" name="invite"' + (st.invite ? ' checked' : '') + '> Email the invites now</label>' : '');
       }
@@ -3426,6 +3427,7 @@ function startApp(DATA) {
     if (e.target.closest('[data-st-back]')) { stRead(); st.step--; st.msg = ''; stDraw(); return; }
     if (e.target.closest('[data-st-add]')) { stRead(); st.people.push({ name: '', label: '', email: '', g: -1, auto: true }); stDraw(); return; }
     if ((el = e.target.closest('[data-st-del]'))) { stRead(); st.people.splice(Number(el.getAttribute('data-st-del')), 1); stDraw(); return; }
+    if (e.target.closest('[data-st-ownpin]')) { var po = document.getElementById('st-pin'); if (po) { po.value = ''; st.pin = ''; po.focus(); } return; }
     if (e.target.closest('[data-st-newpin]')) { stRead(); st.pin = stNewPin(); st.msg = ''; stDraw(); var pi = document.getElementById('st-pin'); if (pi) pi.focus(); return; }
     if (e.target.closest('[data-st-gadd]')) { stRead(); if (st.groups.length < 3) st.groups.push({ name: '' }); st.msg = ''; stDraw(); return; }
     if ((el = e.target.closest('[data-st-gdel]'))) {
