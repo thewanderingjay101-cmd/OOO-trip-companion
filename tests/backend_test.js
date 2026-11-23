@@ -436,5 +436,93 @@ function tripsSheet(world, withOrganiser) {
   check(r.ok, 'allowed again an hour after the first request, however many tries came in between');
 }
 
+// 8. Credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one (ends 2026-11-20) has organiser@example.com
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  function signIn(email) {
+    api('requestCode', [email, 'x']);
+    const L = M['Email log'];
+    const code = /(\d{6}) is your Just Follow code/.exec(L[L.length - 1][8])[1];
+    return 's:' + JSON.parse(api('verifyCode', [email, code, 'x']).result).token;
+  }
+  const S = signIn('organiser@example.com'), E = signIn('ev@example.com');
+  check(['Credit log', 'Prices', 'Runs'].every(t => t in M), 'new tabs: Credit log, Prices, Runs');
+  check(api('getWallet', ['t-one', '1111']).error === 'signin', 'a PIN open has no wallet (credits are per person)');
+  let wl = res(api('getWallet', ['t-one', S]));
+  check(wl.on && wl.balance === 5 && wl.tx.length === 1 && wl.tx[0].source === 'Welcome', '5 welcome credits on the first wallet read');
+  check(res(api('getWallet', ['t-one', S])).balance === 5 && M['Credit log'].length === 2, 'welcome credits are given once');
+  check(wl.prices.length === 5 && wl.prices[0].id === 'pass' && wl.prices[0].credits === 15 && M.Prices.length === 6, 'Prices tab seeded with the approved packs');
+  check(wl.lapse && /^\d{4}-\d\d-\d\d$/.test(wl.lapse.on) && wl.lapse.n === 5, 'the lapse line says how many lapse and when');
+  // test purchase: a Trip Pass is tied to the trip and lapses 30 days after it ends, so it is spent first
+  wl = res(api('buyCredits', ['t-one', S, 'pass']));
+  check(wl.balance === 20 && wl.bought.credits === 15, 'a test Trip Pass adds 15 credits');
+  const lh = M['Credit log'][0], pr = M['Credit log'][M['Credit log'].length - 1];
+  check(pr[lh.indexOf('Source')] === 'Trip Pass' && pr[lh.indexOf('Lapses on')] === '2026-12-20' && /no money taken/.test(pr[lh.indexOf('Note')]), 'Trip Pass row: lapses 30 days after the trip, marked as a test purchase');
+  check(api('buyCredits', ['t-one', S, 'nope']).error === 'badpack', 'an unknown pack is refused');
+  // gifts: only to someone on the trip, never more than you have; gifted credits keep their lapse date
+  check(api('giftCredits', ['t-one', S, 'p:nobody00000', 2]).error === 'badgift', 'an unknown person id is refused');
+  check(api('giftCredits', ['t-one', S, 'organiser@example.com', 2]).error === 'badgift', 'no gifts to yourself');
+  check(api('giftCredits', ['t-one', S, 'ev@example.com', 99]).error === 'nocredits', 'no gift bigger than the balance');
+  const evp = res(api('getWallet', ['t-one', S])).people;
+  check(evp.length === 1 && evp[0].name === 'KA' && evp[0].initials === 'KA' && !JSON.stringify(evp).includes('@'), 'Gift lists the others who joined by email (initials, no emails)');
+  wl = res(api('giftCredits', ['t-one', S, 'p:' + evp[0].id, 3]));
+  check(wl.balance === 17 && wl.gave.n === 3 && wl.gave.to === 'KA' && wl.told === true, 'gift of 3 to KA (picked) leaves 17 and tells the receiver');
+  check(M['Email log'].some(x => x[2] === 'gift' && x[1] === 'ev@example.com'), 'the receiver gets a gift email');
+  const ew = res(api('getWallet', ['t-one', E]));
+  check(ew.balance === 8 && ew.lapse.on === '2026-12-20' && ew.lapse.n === 3, 'receiver: 5 welcome + 3 gifted, which keep the Trip Pass lapse date');
+  // Apply now: nothing waiting = no charge
+  check(api('applyNow', ['t-one', S]).error === 'nothing', 'Apply now with nothing waiting is refused, no charge');
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one');
+  const ib = w.ctx.inboxId_(trip, true);
+  w.files[ib].tabs.Inbox.push(['2026-11-22 10:00', 'KA', 'Lunch 3000 yen', 'Waiting', '', '', ''], ['2026-11-22 10:05', 'KA', 'Old', 'Done', '', '', '']);
+  // no run trigger set up: charged 1, recorded as Queued
+  wl = res(api('applyNow', ['t-one', E]));
+  check(wl.balance === 7 && wl.applied.status === 'Queued' && wl.applied.rows === 1, 'Apply now charges the tapper 1 credit (Queued without a run trigger)');
+  const rh = M.Runs[0], run1 = M.Runs[M.Runs.length - 1];
+  check(run1[rh.indexOf('Rows')] === '2' && run1[rh.indexOf('Email')] === 'ev@example.com', 'the run lists the waiting rows and who paid');
+  // with a run trigger: started through the scheduled task's fire link
+  w.props.RUN_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire'; w.props.RUN_FIRE_TOKEN = 'sk-ant-oat01-x';
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_1"}' }; } };
+  wl = res(api('applyNow', ['t-one', S]));
+  check(wl.applied.status === 'Started' && wl.balance === 16 && fired.length === 1, 'with RUN_FIRE_URL the run starts at once');
+  check(fired[0].o.headers.Authorization === 'Bearer sk-ant-oat01-x' && /Waiting rows: 2/.test(JSON.parse(fired[0].o.payload).text), 'fire call sends the token and the waiting rows');
+  wl = res(api('applyNow', ['t-one', E]));
+  check(wl.applied.already && wl.balance === 7 && fired.length === 1, 'a second tap within 10 minutes is not charged and starts nothing');
+  // the run can't start: the credit comes back
+  M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 429, getContentText: () => '{}' }; } };
+  wl = res(api('applyNow', ['t-one', E]));
+  check(wl.applied.status === 'Failed' && wl.balance === 7, 'a run that can\'t start is refunded');
+  // 7 credits left for EV: spending past the balance is refused
+  for (let i = 0; i < 7; i++) {
+    M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+    w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+    api('applyNow', ['t-one', E]);
+  }
+  M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+  check(res(api('getWallet', ['t-one', E])).balance === 0 && api('applyNow', ['t-one', E]).error === 'nocredits', 'with no credits left Apply now is refused ("nocredits")');
+  // lapsed credits drop out of the balance and show as a Lapse line
+  const st = w.ctx.creditState_('organiser@example.com', '2027-01-01');
+  check(st.balance === 5 && st.lapsed.length === 1 && st.lapsed[0].n === 11, 'Trip Pass credits left after the lapse date are lapsed (spent first before that)');
+  // someone outside the trip: by email, they sign in to use them; capped at 10 a day per giver
+  wl = res(api('giftCredits', ['t-one', S, 'friend@example.com', 1]));
+  check(wl.gave && wl.gave.to === 'friend@example.com' && w.ctx.creditState_('friend@example.com', '2026-11-22').balance === 1, 'a gift can go to someone outside the trip by email');
+  check(/signin=friend%40example\.com/.test(M['Email log'][M['Email log'].length - 1][8]), 'their email has a sign-in link');
+  for (let i = 0; i < 9; i++) api('giftCredits', ['t-one', S, 'friend@example.com', 1]);
+  check(api('giftCredits', ['t-one', S, 'friend@example.com', 1]).error === 'toomany', 'the 11th gift outside the trip in a day is refused');
+  // live with CREDITS unset: nothing here runs and openTrip doesn't offer it
+  delete w.props.APP_ENV;
+  check(api('getWallet', ['t-one', S]).error === 'creditsoff', 'live backend without CREDITS = on: no wallet');
+  w.props.CREDITS = 'on';
+  check(api('buyCredits', ['t-one', S, 'pass']).error === 'paysim', 'live: no test purchases unless PAY_SIM = on');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

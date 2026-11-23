@@ -475,6 +475,40 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .chat-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); min-height: 32px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+/* credits, the wallet and Apply now (tasks 19 to 21) */
+.chat-apply[hidden] { display: none; }
+.chat-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.chip.go { background: var(--duck); color: var(--on-duck); border-color: transparent; }
+.wal-bal { display: flex; align-items: baseline; gap: 8px; }
+.wal-bal b { font-family: var(--font-display); font-size: 44px; line-height: 1; color: var(--ink); }
+.wal-bal span { font-size: 15px; color: var(--ink-2); font-weight: 600; }
+.wal-tx { display: flex; flex-direction: column; }
+.wal-tx .tx { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.wal-tx .tx:first-child { border-top: 0; }
+.wal-tx .tx small { display: block; font-size: 12px; color: var(--ink-3); }
+.wal-tx .n { font-weight: 700; white-space: nowrap; }
+.wal-tx .n.in { color: var(--good); }
+.wal-tx .n.out { color: var(--persimmon); }
+.pack { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer; min-height: 56px; padding: 8px 14px; }
+.pack .pkn { font-weight: 700; color: var(--ink); }
+.pack .pkn small { display: block; font-weight: 500; font-size: 12px; color: var(--ink-3); }
+.pack .pkp { white-space: nowrap; }
+.simnote { background: var(--amber-soft); color: var(--amber); border-radius: 10px; padding: 7px 10px; font-size: 13px; font-weight: 600; }
+.nextup { display: flex; flex-direction: column; gap: 8px; }
+.nextup .nu-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.nextup .nu-h b { font-size: 16px; }
+.nubar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.nubar i { display: block; height: 100%; background: var(--duck); border-radius: 999px; }
+.wal-f { display: flex; flex-direction: column; gap: 10px; }
+.wal-f input { font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); }
+.gift-ppl { display: flex; flex-wrap: wrap; gap: 10px; }
+.gp { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 64px; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; color: var(--ink-2); }
+.gp .av { width: 44px; height: 44px; border-radius: 22px; background: var(--chip); color: var(--on-chip); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; border: 2px solid transparent; }
+.gp .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); color: var(--ink-3); font-size: 18px; }
+.gp[aria-pressed="true"] .av { background: var(--duck); color: var(--on-duck); border-color: var(--duck); }
+.gp .gn { font-size: 12px; font-weight: 600; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepper { display: inline-flex; align-items: center; gap: 12px; }
+.stepper b { min-width: 2ch; text-align: center; font-size: 20px; }
 .vote { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .vote-k { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
 .vote-k .when { color: var(--amber); }
@@ -619,6 +653,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
     <div class="chat-re" id="chat-re" hidden></div>
     <p class="chat-toast" id="chat-toast" role="status" aria-live="polite" hidden></p>
     <div class="chat-ask" id="chat-ask" hidden></div>
+    <div class="chat-apply" id="chat-apply" hidden></div>
     <div class="chat-row">
       <button type="button" class="chat-hist" id="chat-hist" aria-label="Messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="badge" id="chat-badge" hidden></span></button>
       <label for="chat-text" class="sr">Message to the trip</label>
@@ -1759,22 +1794,210 @@ function startApp(DATA) {
   }
 
   /* ---------- Me: who you are on this phone, your trips, Home Screen and Night mode ---------- */
+  /* ---------- credits: the wallet, Buy, Gift and Apply now (tasks 19 to 21; a beta simulation, no money taken) ---------- */
+  var walletLoading = false;
+  function loadWallet() {
+    if (walletLoading || !DATA.credits || !CAN_RUN || !window.__tripCred) return;
+    walletLoading = true;
+    callServer('getWallet', [window.__tripKey || META.key, window.__tripCred],
+      function (json) { walletLoading = false; state.wallet = JSON.parse(json); render(); },
+      function () { walletLoading = false; state.wallet = state.wallet || false; render(); });
+  }
+  function credN(n) { return n + ' credit' + (n === 1 ? '' : 's'); }
+  function fmtDay(iso) {
+    var d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z');
+    return isNaN(d) ? String(iso) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  }
+  function money(p) { return (p.currency === 'SGD' ? 'S$' : p.currency + ' ') + Number(p.price).toFixed(2); }
+  var TX_LABEL = { Welcome: 'Welcome credits', 'Trip Pass': 'Trip Pass', Purchase: 'Credits bought', Run: 'Apply now', Refund: 'Refund', Lapse: 'Lapsed', Manual: 'Added by Just Follow' };
+  function txHtml(t) {
+    var label = t.source === 'Gift' ? 'Gift ' + t.note.charAt(0).toLowerCase() + t.note.slice(1) :
+      t.source === 'Run' ? t.note : t.source === 'Refund' ? 'Refund: ' + (t.note || '').toLowerCase() : TX_LABEL[t.source] || t.source;
+    var sub = [fmtDay(t.time)];
+    if (/no money taken/.test(t.note)) sub.push('test purchase');
+    return '<div class="tx"><span>' + esc(label) + '<small>' + esc(sub.join(' · ')) + '</small></span>' +
+      '<span class="n ' + (t.change > 0 ? 'in' : 'out') + '">' + (t.change > 0 ? '+' : '−') + Math.abs(t.change) + '</span></div>';
+  }
+  function renderWallet() {
+    var W = state.wallet;
+    if (W === undefined) { loadWallet(); return '<section class="section"><h3>Credits</h3><p class="hint">Loading your credits…</p></section>'; }
+    if (!W) return '<section class="section"><h3>Credits</h3><p class="hint">Couldn\'t load your credits. Pull down to try again.</p></section>';
+    var tx = W.tx || [], all = !!state.walletAll;
+    return '<section class="section"><h3>Credits</h3>' +
+      '<div class="wal-bal"><b>' + W.balance + '</b><span>' + (W.balance === 1 ? 'credit' : 'credits') + '</span></div>' +
+      '<p class="hint">1 credit = 1 update. Everything waiting goes in at once.</p>' +
+      (W.lapse ? '<p class="hint">' + W.lapse.n + ' lapse on ' + esc(fmtDay(W.lapse.on)) + '.</p>' : '') +
+      '<div class="actions"><button type="button" class="btn duck" data-wal-buy>Buy credits</button><button type="button" class="btn" data-wal-gift' + (W.balance ? '' : ' disabled') + '>Gift credits</button></div>' +
+      (tx.length ? '<h3 style="font-size:15px;margin-top:4px">Transactions</h3><div class="wal-tx">' + tx.slice(0, all ? 60 : 4).map(txHtml).join('') + '</div>' +
+        (tx.length > 4 ? '<button type="button" class="linkbtn" data-wal-all style="align-self:flex-start">' + (all ? 'Show fewer' : 'See all') + '</button>' : '') : '') +
+      '</section>';
+  }
+  function buySheet(why) {
+    var W = state.wallet || {}, ps = W.prices || [];
+    var trip = ps.filter(function (p) { return p.kind === 'trip'; }), wal = ps.filter(function (p) { return p.kind !== 'trip'; });
+    function row(p) {
+      var sub = p.kind === 'trip' ? META.name + ' only. Lapse 30 days after it.' : 'Any trip. Good for 3 years.';
+      return '<button type="button" class="btn pack" data-wal-pack="' + esc(p.id) + '"><span class="pkn">' + esc(p.name) + ' · ' + credN(p.credits) + '<small>' + esc(sub) + '</small></span>' +
+        '<span class="pkp">' + esc(money(p)) + '</span></button>';
+    }
+    sheetOpen('<h3>Buy credits</h3>' + (why ? '<p class="hint">' + esc(why) + '</p>' : '') +
+      (W.sim ? '<div class="simnote">Beta: pretend money. Nothing is charged.</div>' : '') +
+      (trip.length ? '<p class="hint"><b>This trip</b></p>' + trip.map(row).join('') : '') +
+      (wal.length ? '<p class="hint"><b>Wallet packs</b></p>' + wal.map(row).join('') : '') +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+  }
+  function giftSheet(msg) {
+    var W = state.wallet || {}, n = Math.min(state.giftN || 1, W.balance || 1);
+    state.giftN = n;
+    var ppl = W.people || [], pick = state.giftPick || (ppl.length ? '' : 'other');
+    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You have ' + credN(W.balance || 0) + '.</p>' +
+      (msg ? '<p class="hint" role="alert" style="color:var(--persimmon)">' + esc(msg) + '</p>' : '') +
+      '<div class="gift-ppl" role="group" aria-label="Who gets them">' + ppl.map(function (p) {
+        return '<button type="button" class="gp" data-gift-p="' + esc(p.id) + '" aria-pressed="' + (pick === p.id) + '"><span class="av">' + esc(p.initials) + '</span><span class="gn">' + esc(p.name) + '</span></button>';
+      }).join('') +
+      '<button type="button" class="gp" data-gift-p="other" aria-pressed="' + (pick === 'other') + '"><span class="av dash">+</span><span class="gn">Other</span></button></div>' +
+      (pick === 'other' ? '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email" value="' + esc(state.giftTo || '') + '" required>' : '') +
+      '<div class="stepper"><button type="button" class="btn" data-gift-n="-1" aria-label="One fewer">−</button><b id="gift-n">' + n + '</b><button type="button" class="btn" data-gift-n="1" aria-label="One more">+</button><span class="hint" style="margin:0">' + (n === 1 ? 'credit' : 'credits') + '</span></div>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : 'Gift ' + credN(n)) + '</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+  }
+  function walErr(err, fallback) {
+    var m = String(err && err.message || err);
+    if (/nocredits/.test(m)) return 'You don\'t have enough credits for that.';
+    if (/badgift/.test(m)) return 'Can\'t gift to that one. Check the email.';
+    if (/toomany/.test(m)) return 'That\'s a lot of gifts today. Try again tomorrow.';
+    if (/paysim/.test(m)) return 'Buying credits isn\'t open yet.';
+    if (/signin/.test(m)) return 'Sign in with your email to use credits.';
+    return fallback + refT(err);
+  }
+  // Apply now (task 20): 1 credit from the person who taps it applies everything waiting on the trip
+  function applyNow() {
+    if (state.applying) return;
+    state.applying = true; state.offerApply = 0; drawChat(); render();
+    callServer('applyNow', [window.__tripKey || META.key, window.__tripCred],
+      function (json) {
+        var r = JSON.parse(json), a = r.applied || {};
+        state.applying = false; state.wallet = r;
+        if (a.already) state.toast = 'Already on it. No extra credit used.';
+        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; }
+        else if (a.status === 'Failed') state.toast = 'Hit a snag, so no credit used. Try again in a bit.';
+        else state.toast = '1 credit used. Beta: updates aren\'t hooked up yet.';
+        render();
+      },
+      function (err) {
+        state.applying = false;
+        var m = String(err && err.message || err);
+        if (/nocredits/.test(m)) { render(); buySheet('Out of credits. Top up to apply.'); return; }
+        state.toast = /nothing/.test(m) ? 'Nothing waiting. Credit saved.' : walErr(err, 'Couldn\'t apply now. Check your connection and try again.');
+        render();
+      });
+  }
+  function drawApply() {
+    var el = document.getElementById('chat-apply');
+    var show = !!(DATA.credits && state.offerApply && Date.now() - state.offerApply < 30000 && !state.sending && !(state.draft || '').trim());
+    el.hidden = !show;
+    if (!show) { el.innerHTML = ''; return; }
+    el.innerHTML = '<button type="button" class="chip go" data-apply-now>Apply now · 1 credit</button><button type="button" class="chip" data-apply-later>Later</button>';
+    clearTimeout(drawApply.tm);
+    drawApply.tm = setTimeout(function () { state.offerApply = 0; drawChat(); }, Math.max(0, 30000 - (Date.now() - state.offerApply)));
+  }
+  function waitingAll() {
+    return (state.inbox || []).filter(function (m) { return reqState(m)[1] === 'wait'; });
+  }
+  // a run someone on the trip started in the last 10 minutes (this phone's tap, or the wallet's latest run)
+  function runningNow() {
+    var r = state.wallet && state.wallet.run, t = state.runAt || 0;
+    if (r && r.status === 'Started') t = Math.max(t, new Date(r.time).getTime() || 0);
+    return !!(t && Date.now() - t < 10 * 60e3);
+  }
+  function renderNextUp() {
+    var W = state.wallet, wait = waitingAll(), cap = (W && W.batch) || 15;
+    if (W === undefined) loadWallet();
+    var bal = W ? W.balance : null, n = wait.length;
+    var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b>' +
+      (bal !== null ? '<span class="hint" style="margin:0">' + credN(bal) + '</span>' : '') + '</div>' +
+      '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
+    if (runningNow()) h += '<p class="hint">Updating now. Pull down in a few minutes.</p>';
+    else if (n) h += '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply all · 1 credit') + '</button>';
+    else h += '<p class="hint">All caught up. Nothing waiting.</p>';
+    return h + '</section>';
+  }
+  function walletClick(e) {
+    var el;
+    if (e.target.closest('[data-apply-now]')) { applyNow(); return true; }
+    if (e.target.closest('[data-apply-later]')) { state.offerApply = 0; state.toast = 'Saved. It waits in My requests until someone taps Apply.'; drawChat(); return true; }
+    if (e.target.closest('[data-wal-all]')) { state.walletAll = !state.walletAll; render(); return true; }
+    if (e.target.closest('[data-wal-buy]')) { buySheet(); return true; }
+    if (e.target.closest('[data-wal-gift]')) { state.giftTo = ''; state.giftPick = ''; state.giftN = 1; giftSheet(); return true; }
+    if ((el = e.target.closest('[data-gift-p]'))) {
+      var ge0 = document.getElementById('gift-e'); if (ge0) state.giftTo = ge0.value;
+      state.giftPick = el.getAttribute('data-gift-p'); giftSheet();
+      if (state.giftPick === 'other') { var ge1 = document.getElementById('gift-e'); if (ge1) ge1.focus(); }
+      return true;
+    }
+    if ((el = e.target.closest('[data-gift-n]'))) {
+      var ge = document.getElementById('gift-e'); if (ge) state.giftTo = ge.value;
+      var max = Math.max(1, (state.wallet && state.wallet.balance) || 1);
+      state.giftN = Math.max(1, Math.min(max, (state.giftN || 1) + Number(el.getAttribute('data-gift-n')))); giftSheet(); return true;
+    }
+    if ((el = e.target.closest('[data-wal-pack]'))) {
+      if (state.walBusy) return true;
+      state.walBusy = true; el.disabled = true; el.querySelector(".pkp").textContent = 'Adding…';
+      callServer('buyCredits', [window.__tripKey || META.key, window.__tripCred, el.getAttribute('data-wal-pack')],
+        function (json) {
+          state.walBusy = false; state.wallet = JSON.parse(json); render();
+          var b = state.wallet.bought || {};
+          sheetOpen('<h3>' + credN(b.credits || 0) + ' added</h3><p class="hint">You now have ' + credN(state.wallet.balance) + '.' + (state.wallet.sim ? ' (Pretend money.)' : '') + '</p>' +
+            '<button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">Keep them</button>' +
+            '<button type="button" class="btn" data-wal-gift style="justify-content:center;min-height:44px">Gift some</button>');
+        },
+        function (err) { state.walBusy = false; sheetClose(); state.toast = walErr(err, 'Couldn\'t add the credits. Try again.'); render(); });
+      return true;
+    }
+    return false;
+  }
+  document.addEventListener('submit', function (e) {
+    if (!e.target || e.target.id !== 'gift-f') return;
+    e.preventDefault();
+    var ge = document.getElementById('gift-e'), n = state.giftN || 1, to;
+    if (state.giftPick && state.giftPick !== 'other') to = 'p:' + state.giftPick;
+    else { to = ge ? (ge.value || '').trim() : ''; state.giftTo = to; }
+    if (!state.giftPick && !to) { giftSheet('Pick someone first.'); return; }
+    if (!to) { giftSheet('Type their email.'); return; }
+    state.walBusy = true; giftSheet();
+    callServer('giftCredits', [window.__tripKey || META.key, window.__tripCred, to, n],
+      function (json) {
+        state.walBusy = false; state.wallet = JSON.parse(json); render();
+        var g = state.wallet.gave || {};
+        sheetOpen('<h3>Gift sent</h3><p class="hint">' + esc(g.to || to) + ' got ' + credN(g.n || n) + '. Quack of you.</p>' +
+          '<button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">Done</button>');
+      },
+      function (err) { state.walBusy = false; giftSheet(walErr(err, 'Couldn\'t send the gift. Try again.')); });
+  });
+
   function renderMe() {
     var h = '', names = travellers();
-    // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is until email sign-in)
-    h += '<section class="section"><h3>Who are you?</h3>' + (ME() && ME().name ?
-      '<p class="hint">You\'re <b>' + esc(ME().name) + '</b> on this trip. It\'s linked to your email, so every phone you sign in on uses it.' + (isOrganiser() ? '' : ' Your organiser can change it.') + '</p>' : meOk() ?
-      '<p class="hint">This phone is <b>' + esc(state.me) + '</b>. Requests and votes from it are sent under that name. It is set once per phone and can\'t be changed here.</p>' :
-      '<p class="hint">Pick your name. It is set once on this phone and can\'t be changed afterwards.</p>' +
-      '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') + '</section>';
+    if (DATA.credits && CAN_RUN) h += renderWallet();
     var B = DATA.boot;
-    // signed in with email (task 7)
     if (B && B.url && ME()) {
-      h += '<section class="section"><h3>Signed in</h3><p class="hint">As <b>' + esc(ME().email) + '</b>' + (isOrganiser() ? ' · organiser of this trip' : '') + '. This phone stays signed in for 60 days.</p>' +
-        '<div class="actions"><a class="btn" href="' + esc(B.url + '?trips=1' + (B.st ? '&st=' + B.st : '')) + '" target="_top">Your trips</a><button type="button" class="btn" data-signout>Sign out</button></div></section>';
-    } else if (B && B.url && B.pages && !DATA.demo) {
-      h += '<section class="section"><h3>Sign in with your email</h3><p class="hint">Got an invite from your organiser? Sign in with that email to see all your trips on any phone.</p>' +
-        '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in</a></section>';
+      // signed in (task 7): who you are and the sign-in in one place (JY, 22 Nov 2026)
+      var myName = ME().name || (meOk() ? state.me : '');
+      h += '<section class="section"><h3>You</h3>' + (myName ?
+        '<p class="hint"><b>' + esc(myName) + '</b> · ' + esc(ME().email) + (isOrganiser() ? ' · organiser' : '') + '</p>' +
+        '<p class="hint">Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
+        '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. Pick your name on this trip. It can\'t be changed afterwards.</p>' +
+        '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') +
+        '<button type="button" class="btn" data-signout style="align-self:flex-start">Sign out</button></section>';
+    } else {
+      // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is without email sign-in)
+      h += '<section class="section"><h3>Who are you?</h3>' + (meOk() ?
+        '<p class="hint">This phone is <b>' + esc(state.me) + '</b>. Requests and votes from it are sent under that name. It is set once per phone and can\'t be changed here.</p>' :
+        '<p class="hint">Pick your name. It is set once on this phone and can\'t be changed afterwards.</p>' +
+        '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') + '</section>';
+      if (B && B.url && B.pages && !DATA.demo) {
+        h += '<section class="section"><h3>Sign in with your email</h3><p class="hint">Got an invite from your organiser? Sign in with that email to see all your trips on any phone.</p>' +
+          '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in</a></section>';
+      }
     }
     if (B && B.url) {
       var ksq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + (B.st ? '&st=' + B.st : '');
@@ -1783,7 +2006,7 @@ function startApp(DATA) {
       var others = rest.filter(function (t) { return t.end >= today; }).concat(rest.filter(function (t) { return t.end < today; }).reverse());
       // same cards as Your trips: the trip picture (or region tile), dates, length and a countdown.
       // Signed in, the pictures come from myTrips once per page; a PIN-only phone shows the generated tiles.
-      if (others.length && B.st && state.otherIcons === undefined) loadOtherIcons(B.st);
+      if (B.st && state.otherIcons === undefined) loadOtherIcons(B.st);
       h += '<section class="section"><h3>Other trips</h3>' + (others.length ? '<div class="yt-list">' + others.map(function (t) {
         var x = (state.otherIcons || {})[t.key] || {};
         var on = t.start <= today && t.end >= today, done = t.end < today;
@@ -1796,6 +2019,7 @@ function startApp(DATA) {
           '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(rangeText(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
           (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
       }).join('') + '</div>' : '') +
+        (state.canCreate ? '<a class="btn duck" href="' + esc(B.url + '?trips=1&new=1' + (B.st ? '&st=' + B.st : '')) + '" target="_top" style="align-self:flex-start">＋ Start a new trip</a>' : '') +
         '<p class="hint"><a href="' + esc(B.url + '?add=1' + ksq) + '" target="_top">Open another trip with its PIN</a></p>' +
         '</section>';
       if (B.launcher) {
@@ -1926,7 +2150,7 @@ function startApp(DATA) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
-    if (st[1] === 'wait') res = 'Will be applied ' + nextRun() + '.';
+    if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Will be applied ' + nextRun() + '.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
@@ -1950,12 +2174,13 @@ function startApp(DATA) {
     var mine = state.inbox.filter(function (m) { return m.from === state.me; }).reverse();
     var open = mine.filter(isOpen), done = mine.filter(function (m) { return !isOpen(m); });
     var f = state.reqFilter || 'all', list = f === 'open' ? open : f === 'done' ? done : mine;
-    var h = '<div class="seg" role="group" aria-label="Show">' + [['all', 'All', mine.length], ['open', 'Open', open.length], ['done', 'Finished', done.length]].map(function (o) {
+    var h = DATA.credits ? renderNextUp() : '';
+    h += '<div class="seg" role="group" aria-label="Show">' + [['all', 'All', mine.length], ['open', 'Open', open.length], ['done', 'Finished', done.length]].map(function (o) {
       return '<button type="button" data-req="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + ' · ' + o[2] + '</button>';
     }).join('') + '</div>';
     h += '<section class="section">' + (list.length ? '<div>' + list.map(reqHtml).join('') + '</div>' :
       '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' + (mine.length ? 'Nothing here.' : 'Nothing sent yet. Type below to suggest a change or log an expense.') + '</p></div>') + '</section>';
-    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">Requests are applied at 9am, 1pm and 5pm. Everyone\'s finished changes are on <a href="#group" data-go="group">Group</a>.</p>';
+    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests are applied at 9am, 1pm and 5pm.') + ' Finished ones are on <a href="#group" data-go="group">Group</a>.</p>';
     return h;
   }
   var inboxLoading = false;
@@ -2000,6 +2225,7 @@ function startApp(DATA) {
       function (json) {
         state.sending = false; state.draft = ''; state.replyTo = 0; state.inbox = JSON.parse(json);
         state.toast = 'Got it. Logged. Quack. It’ll be applied at the next run (9am, 1pm or 5pm).';
+        if (DATA.credits) { state.toast = 'Got it. Quack.'; state.offerApply = Date.now(); }
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render();
       },
@@ -2025,6 +2251,7 @@ function startApp(DATA) {
     if (ta.value !== (state.draft || '') && document.activeElement !== ta) ta.value = state.draft || '';
     var go = document.getElementById('chat-go'); go.disabled = !!state.sending;
     drawAsk();
+    drawApply();
     var re = state.replyTo && inboxRow(state.replyTo), rb = document.getElementById('chat-re');
     rb.hidden = !re;
     if (re) rb.innerHTML = '<span>Replying to <b>' + esc(re.from) + '</b>: ' + esc(snip(re.reply || re.text, 70)) + '</span><button type="button" class="linkbtn" data-ibx-cancel>cancel</button>';
@@ -2188,7 +2415,9 @@ function startApp(DATA) {
     state.otherIcons = null;
     callServer('myTrips', [st], function (json) {
       var m = {};
-      (JSON.parse(json).trips || []).forEach(function (t) { m[t.key] = { icon: t.icon || '', place: t.place || '', role: t.role || '' }; });
+      var r = JSON.parse(json);
+      state.canCreate = !!r.canCreate;
+      (r.trips || []).forEach(function (t) { m[t.key] = { icon: t.icon || '', place: t.place || '', role: t.role || '' }; });
       state.otherIcons = m; if (state.tab === 'me') render();
     }, function () { state.otherIcons = {}; });
   }
@@ -2457,7 +2686,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || mgClick(e)) return;
+    if (helpClick(e) || mgClick(e) || walletClick(e)) return;
     var rr = e.target.closest('[data-ibx-re]');
     if (rr) { state.replyTo = Number(rr.getAttribute('data-ibx-re')) || 0; drawChat(); var t = document.getElementById('chat-text'); if (t) t.focus(); return; }
     if (e.target.closest('[data-ibx-cancel]')) { state.replyTo = 0; drawChat(); return; }
@@ -2509,7 +2738,7 @@ function startApp(DATA) {
       syncMe();
       document.getElementById('sub').textContent = '';
       if (!days.some(function (d) { return d.date === state.day; })) state.day = pickDay();
-      if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); }
+      if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); if (DATA.credits) { walletLoading = false; loadWallet(); } }
       var y = window.scrollY; render(); window.scrollTo(0, y);
     }
   };
@@ -2588,6 +2817,7 @@ function startApp(DATA) {
     boot.signin = q.get('signin') || '';
     boot.trips = q.get('trips') === '1';
     boot.login = q.has('signin');
+    boot.newTrip = q.get('new') === '1';  // Me > Other trips > Start a new trip
   }
   // Email sign-in: the session token is kept on the device and, like trip keys, in the link (st=), because a
   // Home Screen icon on iPhone forgets its storage when closed. Treat the link like a password.
@@ -2868,6 +3098,7 @@ function startApp(DATA) {
     document.getElementById('yt-out').addEventListener('click', signOutNow);
     var nb = document.getElementById('yt-new');
     if (nb) nb.addEventListener('click', function () { newTrip(r); });
+    if (boot.newTrip && r.canCreate) { boot.newTrip = false; newTrip(r); }
   }
   // Start a trip. Until the Start a trip flow (task 25) and the trip quiz (task 26) ship, this is the short form.
   function newTrip(r) {

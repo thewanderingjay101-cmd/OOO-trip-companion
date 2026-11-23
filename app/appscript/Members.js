@@ -27,9 +27,13 @@ var MEMBERS_TABS = {
   // added 22 Nov 2026 (beta gate): emails sent (task 35), help requests (task 17), trips set up in the app (task 24)
   'Email log': ['Time', 'To', 'Kind', 'Trip', 'Provider', 'Status', 'Id', 'Count today', 'Body'],
   'Support': ['Time', 'Ref', 'Kind', 'Trip', 'Name', 'Email', 'Message', 'Details', 'Sent to', 'Status'],
-  'Trips': ['Key', 'Name', 'Start', 'End', 'Doc', 'Sheet', 'PIN', 'Time zone', 'Place', 'Organiser email', 'Folder', 'Created', 'Status']
+  'Trips': ['Key', 'Name', 'Start', 'End', 'Doc', 'Sheet', 'PIN', 'Time zone', 'Place', 'Organiser email', 'Folder', 'Created', 'Status'],
+  // added 22 Nov 2026: credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
+  'Credit log': ['Time', 'Email', 'Change', 'Source', 'Reference', 'Trip', 'Lapses on', 'Note', 'By'],
+  'Prices': ['Id', 'Name', 'Credits', 'Price', 'Currency', 'Kind', 'On sale'],
+  'Runs': ['Time', 'Run', 'Trip', 'Email', 'Rows', 'Credits', 'Status', 'Session', 'Note']
 };
-var MEMBERS_TABS_VERSION = 'v2';  // bump when a tab is added above, so existing sheets get it on first use
+var MEMBERS_TABS_VERSION = 'v3';  // bump when a tab is added above, so existing sheets get it on first use
 var SESSION_DAYS = 60;            // how long a sign-in lasts (60 days, plan 22 Nov 2026)
 var SESSION_CACHE_SECONDS = 600;  // a checked session is trusted from the cache for 10 minutes
 
