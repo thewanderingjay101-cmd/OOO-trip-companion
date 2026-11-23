@@ -607,6 +607,9 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .help-opt { text-align: left; justify-content: flex-start; min-height: 52px; cursor: pointer; }
 .help-det { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .help-det summary { cursor: pointer; text-decoration: underline; width: max-content; }
+.price-l { margin: 0; padding: 8px 2px; font-size: 14px; color: var(--ink-2); border-bottom: 1px solid var(--line); }
+.price-l:last-child { border-bottom: 0; }
+.price-l b { display: inline-block; min-width: 48px; color: var(--ink); }
 .help-det p { margin: 6px 0 0; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; }
 /* Help (22 Nov 2026): quiet rows with an icon, a title, a short line and a chevron */
 .rows { display: flex; flex-direction: column; }
@@ -2642,7 +2645,8 @@ function startApp(DATA) {
       sheetOpen('<h3>Help</h3><div class="rows">' +
         rowBtn('data-hk="plan"', 'chat', 'Ask about the plan', 'Goes to the group') +
         rowBtn('data-hk="access"', 'lock', 'Someone can\'t get in', 'Goes to the organiser') +
-        rowBtn('data-hk="bug"', 'alert', 'Something\'s broken', 'Goes to Just Follow') + '</div>' +
+        rowBtn('data-hk="bug"', 'alert', 'Something\'s broken', 'Goes to Just Follow') +
+        rowBtn('data-hk="price"', 'bowl', 'What do $ to $$$$ mean?', 'Food price levels') + '</div>' +
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
       return true;
     }
@@ -2650,6 +2654,15 @@ function startApp(DATA) {
     if (k) {
       var kind = k.getAttribute('data-hk');
       if (kind === 'plan') { sheetClose(); if (state.tab === 'me' || state.tab === 'manage') goTab('plan'); var ta = document.getElementById('chat-text'); if (ta) ta.focus(); return true; }
+      // Food price levels (moved out of the itinerary intro, JY 23 Nov 2026): the same scale for every trip;
+      // each stop's own line gives its local price range.
+      if (kind === 'price') {
+        sheetOpen('<h3>What do $ to $$$$ mean?</h3><p class="hint">How much a meal costs, per person. Each stop also shows its own price range in local money.</p>' +
+          '<div class="rows"><p class="price-l"><b>$</b> Cheap eats: street food, kopi and snacks</p><p class="price-l"><b>$$</b> Casual sit-down</p>' +
+          '<p class="price-l"><b>$$$</b> A nice dinner out</p><p class="price-l"><b>$$$$</b> Splurge. Worth it (we hope)</p></div>' +
+          '<button type="button" class="btn" data-sheet-close style="justify-content:center">Got it</button>');
+        return true;
+      }
       state.helpKind = kind;
       var d = helpDetails();
       sheetOpen('<form class="help-in" id="help-f" style="display:flex;flex-direction:column;gap:10px"><h3>' + (kind === 'access' ? 'Someone can\'t get in' : 'Something\'s broken') + '</h3>' +
