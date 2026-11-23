@@ -92,7 +92,7 @@ function autoName_(trip, email, names) {
   lock.waitLock(10000);
   try {
     var rows = membersRows_('Members').filter(function (m) { return String(m.Status || 'Active') !== 'Removed'; });
-    var here = rows.filter(function (m) { return m.Trip === trip.key; });
+    var here = rows.filter(function (m) { return m.Trip === trip.key && String(m.Role) !== 'Viewer'; });
     var mine = here.filter(function (m) { return normEmail_(m.Email) === email; })[0];
     if (!mine) return '';
     if (mine.Name) return String(mine.Name);
@@ -212,6 +212,7 @@ function setMyName(key, cred, name) {
   var trip = checkAccess_(key, cred);
   if (!ACCESS || ACCESS.kind !== 'session') throw new Error('signin');
   name = cleanName_(name);
+  if (ACCESS.role === 'Viewer') throw new Error('viewonly');
   if (ACCESS.name) return JSON.stringify({ name: ACCESS.name });
   var names = travellerNames_(trip);
   if (names.indexOf(name) < 0) throw new Error('empty');
@@ -229,8 +230,10 @@ function demoKey_() {
 }
 
 /** Call before any write: the demo trip is read-only. Returns the "from" name to record (a signed-in member's own name wins). */
-function writeAs_(from) {
+function writeAs_(from, vote) {
   if (ACCESS && ACCESS.kind === 'demo') throw new Error('demo');
+  // View only travellers can vote but not send requests or expenses; viewers (not travelling) can do neither
+  if (ACCESS && ACCESS.kind === 'session' && (ACCESS.role === 'Viewer' || (ACCESS.role === 'View only' && !vote))) throw new Error('viewonly');
   if (ACCESS && ACCESS.kind === 'session' && ACCESS.name) return ACCESS.name;
   return from;
 }

@@ -284,6 +284,7 @@ function fireRun_(trip, runId, rows, email) {
  */
 function applyNow(key, cred) {
   var trip = creditAccess_(key, cred);
+  writeAs_('');  // view only and viewers can't apply updates
   var id = inboxId_(trip, false);
   var rows = id ? inboxRows_(id).filter(function (m) { return String(m.status || 'Waiting').trim().toLowerCase() === 'waiting'; })
     .map(function (m) { return m.row; }) : [];

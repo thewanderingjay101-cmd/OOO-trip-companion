@@ -686,6 +686,20 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .st-chk input { width: auto !important; }
 .st-msg:empty { display: none; }
 .tv-f { display: flex; flex-direction: column; gap: 8px; }
+.mg-add { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; border: 1.5px solid var(--line); border-radius: 16px; padding: 12px 14px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
+.mg-add b { display: block; font-size: 16px; }
+.mg-add small { display: block; color: var(--ink-2); font-size: 13px; line-height: 1.35; }
+.mg-add i { flex: none; width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); font-style: normal; }
+.mg-add.vw i { background: var(--good-soft); }
+.mg-rights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0; }
+.mg-rights legend { font-weight: 600; font-size: 14px; margin-bottom: 6px; padding: 0; }
+.mg-rights label { display: flex; flex-direction: column; gap: 2px; border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 12px; cursor: pointer; }
+.mg-rights label:has(input:checked) { border: 2px solid var(--ink); background: var(--accent-soft); }
+.mg-rights input { position: absolute; opacity: 0; pointer-events: none; }
+.mg-rights b { font-size: 15px; }
+.mg-rights small { font-size: 12.5px; color: var(--ink-2); line-height: 1.3; }
+.rchip { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; background: var(--chip); color: var(--on-chip); white-space: nowrap; }
+.rchip.vw { background: var(--good-soft); color: var(--good); }
 .tv-f input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; min-width: 0; }
 .newtrip .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .gate.newtrip input { letter-spacing: 0; font-size: 16px; min-width: 0; }
@@ -2041,9 +2055,10 @@ function startApp(DATA) {
     if (B && B.url && ME()) {
       // signed in (task 7): who you are and the sign-in in one place (JY, 22 Nov 2026)
       var myName = ME().name || (meOk() ? state.me : '');
-      h += '<section class="section"><h3>You</h3>' + (myName ?
+      h += '<section class="section"><h3>You</h3>' + (isViewer() ?
+        '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. You\'re following this trip as a viewer: you see the plan and bookings.</p>' : myName ?
         '<p class="hint"><b>' + esc(myName) + '</b> · ' + esc(ME().email) + (isOrganiser() ? ' · organiser' : '') + '</p>' +
-        '<p class="hint">Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
+        '<p class="hint">' + (canSend() ? 'Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' : 'You\'re on this trip as view only: you can see everything and vote under ' + esc(myName) + ', but not send requests or expenses.') + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
         '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. We couldn\'t tell which traveller you are. Pick once and it sticks.</p>' +
         '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') +
         '<button type="button" class="btn out" data-signout style="align-self:flex-start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Sign out</button></section>';
@@ -2175,7 +2190,10 @@ function startApp(DATA) {
      The chat bar (above the tab bar on every tab but Me) sends to the trip inbox under the name picked in
      "Who are you?" on this phone. The clock button opens the messages list. */
   var CAN_RUN = canCallServer();
-  function travellers() { return ((DATA.expenses && DATA.expenses.by_person) || []).map(function (p) { return p.name; }).filter(Boolean); }
+  function travellers() { return (DATA.expenses ? (DATA.expenses.by_person || []).map(function (p) { return p.name; }) : DATA.travellers || []).filter(Boolean); }
+  // View only travellers vote but don't send requests; viewers (not travelling) see the plan only (JY, 23 Nov 2026)
+  function canSend() { return !(ME() && (ME().role === 'View only' || ME().role === 'Viewer')); }
+  function isViewer() { return !!(ME() && ME().role === 'Viewer'); }
   function snip(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
   function inboxRow(r) { return (state.inbox || []).filter(function (m) { return m.row === r; })[0]; }
   function meOk() { return !!state.me && travellers().indexOf(state.me) > -1; }
@@ -2208,17 +2226,13 @@ function startApp(DATA) {
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
   function isOpen(m) { var c = reqState(m)[1]; return c === 'wait' || c === 'vote' || c === 'ask' || c === 'asking'; }
-  // the scheduled runs are at 9am, 1pm and 5pm trip time (quiet 9pm to 9am)
-  function nextRun() {
-    var m = tokyoMinutes();
-    if (m < 0) return 'at the next run';
-    return m < 540 ? 'by about 9am' : m < 780 ? 'by about 1pm' : m < 1020 ? 'by about 5pm' : 'by about 9am tomorrow';
-  }
+  // no scheduled runs any more (JY, 22 Nov 2026): requests wait until someone taps Apply (or the organiser applies them)
+
   function reqHtml(m) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
-    if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Will be applied ' + nextRun() + '.';
+    if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'asking') res = 'Claude is on it. Usually 2 to 5 minutes.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
@@ -2249,7 +2263,7 @@ function startApp(DATA) {
     }).join('') + '</div>';
     h += '<section class="section">' + (list.length ? '<div>' + list.map(reqHtml).join('') + '</div>' :
       '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' + (mine.length ? 'Nothing here.' : 'Nothing sent yet. Type below to suggest a change or log an expense.') + '</p></div>') + '</section>';
-    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests are applied at 9am, 1pm and 5pm.') + ' Finished ones are on <a href="#group" data-go="group">Group</a>.</p>';
+    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests wait here until your organiser applies them.') + ' Tap Finished to see the ones already done.</p>';
     return h;
   }
   var inboxLoading = false;
@@ -2339,7 +2353,7 @@ function startApp(DATA) {
     callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, text, state.replyTo || 0],
       function (json) {
         state.sending = false; state.draft = ''; state.replyTo = 0; state.askClaude = null; state.inbox = JSON.parse(json);
-        state.toast = 'Got it. Logged. Quack. It’ll be applied at the next run (9am, 1pm or 5pm).';
+        state.toast = 'Got it. Logged. Quack. It’ll be applied when your organiser runs the updates.';
         if (DATA.credits) { state.toast = 'Got it. Quack.'; state.offerApply = Date.now(); }
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render();
@@ -2353,7 +2367,7 @@ function startApp(DATA) {
   // the chat bar is drawn once and only updated here, so typing is never interrupted by a re-render
   function drawChat() {
     var bar = document.getElementById('chatbar');
-    var show = CAN_RUN && state.tab !== 'me' && state.tab !== 'manage';
+    var show = CAN_RUN && canSend() && state.tab !== 'me' && state.tab !== 'manage';
     bar.hidden = !show; document.body.classList.toggle('has-chat', show);
     if (!show) return;
     var n = openCount(), hb = document.getElementById('chat-hist');
@@ -2505,7 +2519,7 @@ function startApp(DATA) {
     return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
       bademail: 'Check the email addresses.', mailcap: 'The app has sent its emails for today. Try again tomorrow.',
       taken: 'Someone else on the trip already has that name.', empty: 'That name isn\'t on the trip\'s expense sheet.', self: 'You can\'t remove the organiser.',
-      notallowed: 'This trip never had a PIN, so it stays sign-in only.', inuse: 'They have expenses on the sheet, so they stay. You can rename them instead.', badpeople: 'Check the name and label: each label can only be used once.', toomanygroups: 'The expense sheet splits between up to 3 groups.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
+      notallowed: 'This trip never had a PIN, so it stays sign-in only.', inuse: 'They have expenses on the sheet, so they stay. You can rename them instead.', badpeople: 'Check the name and initials: each traveller needs their own.', onalready: 'That email is already on the trip.', sheetrow: 'The expense sheet has someone in that row the app doesn\'t know about. Nothing was changed.', viewonly: 'View only people can\'t do that.', toomanygroups: 'The expense sheet splits between up to 3 groups.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
       'Couldn\'t do that. Check your connection and try again.' + refT(err);
   }
   function mgCall(fn, extra, okMsg) {
@@ -2577,6 +2591,16 @@ function startApp(DATA) {
     rd.readAsDataURL(e.target.files[0]);
   });
   function mgPerson(email) { return ((state.people && state.people.people) || []).filter(function (p) { return p.email === email; })[0]; }
+  function mgWho(p) { return p.name || p.display || p.email.split('@')[0]; }
+  function mgChip(p) {
+    return p.role === 'Organiser' ? '<span class="orgchip">Organiser</span>' : p.role === 'Viewer' ? '<span class="rchip vw">Viewer</span>' :
+      '<span class="rchip">' + esc(p.role === 'View only' ? 'View only' : 'Can edit') + '</span>';
+  }
+  function mgRights(cur) {
+    return '<fieldset class="mg-rights"><legend>What can they do in the app?</legend>' +
+      '<label><input type="radio" name="r" value="Can edit"' + (cur !== 'View only' ? ' checked' : '') + '><b>Can edit</b><small>Add expenses, ask for changes, vote</small></label>' +
+      '<label><input type="radio" name="r" value="View only"' + (cur === 'View only' ? ' checked' : '') + '><b>View only</b><small>Sees everything and votes, but can\'t send requests</small></label></fieldset>';
+  }
   function shortWhen(s) { return String(s || '').replace(/:\d\d$/, '').slice(0, 16); }
   function renderManage() {
     var P = state.people;
@@ -2589,42 +2613,42 @@ function startApp(DATA) {
     if (state.mgMsg) h += '<p class="hint" role="status" style="margin:0 0 4px">' + esc(state.mgMsg) + '</p>';
     if (state.mgBusy) h += '<p class="hint" role="status">Working…</p>';
     if (P.travellers) {
-      // trips made in the app (25a): this list is the master; the expense sheet follows every change
-      var tv = P.travellers, anyG = tv.some(function (t) { return t.group; });
-      h += '<section class="section"><h3>Travellers</h3><p class="hint">The expense sheet follows this list. Renaming someone also updates their past expenses.</p><div class="list">' +
+      // the app's people list is the master for every trip (JY, 23 Nov 2026); the expense sheet follows every change
+      var tv = P.travellers, anyG = tv.some(function (t) { return t.group && t.group !== t.label; });
+      h += '<section class="section"><h3>Travellers</h3><p class="hint">Everyone coming on the trip. The expense sheet follows this list.</p><div class="list">' +
         tv.map(function (t) {
           var who = ppl.filter(function (p) { return p.name === t.label && p.status !== 'Removed'; })[0];
+          var st = who ? (who.status === 'Invited' ? 'invited' : 'joined') : 'no email yet';
           return '<div class="person"><span class="av" aria-hidden="true">' + esc(t.label.slice(0, 3)) + '</span><span class="pn">' + esc(t.name) +
-            '<span class="pd">' + [t.label, anyG ? (t.group || 'own group') : '', who ? (who.status === 'Invited' ? 'invited' : 'joined') : 'no email'].filter(Boolean).map(esc).join(' · ') + '</span></span>' +
+            (who && who.role === 'Organiser' ? ' <span class="orgchip">Organiser</span>' : who ? ' <span class="rchip">' + esc(who.role) + '</span>' : '') +
+            '<span class="pd">' + [t.name !== t.label ? t.label : '', anyG ? (t.group && t.group !== t.label ? t.group : 'own group') : '', st].filter(Boolean).map(esc).join(' · ') + '</span></span>' +
             '<button type="button" class="btn pa" data-tv="' + esc(t.label) + '" aria-label="Change ' + esc(t.name) + '">…</button></div>';
-        }).join('') + '</div>' +
-        (tv.length < 7 ? '<button type="button" class="btn" data-tv-add style="align-self:flex-start">＋ Add a traveller</button>' : '<p class="hint">That\'s 7, the most one expense sheet holds.</p>') + '</section>';
+        }).join('') + '</div></section>';
     }
     h += '<section class="section"><div class="pcount"><div><b>' + joined.length + '</b>Joined</div><div><b>' + wait.length + '</b>Waiting</div><div><b>' + phones + '</b>Phones signed in</div></div></section>';
-    // who's who at the point of inviting (JY, 23 Nov 2026): one email box per traveller nobody has yet, so no one picks or gets guessed
-    var linked = ppl.filter(function (p) { return p.status !== 'Removed' && p.name; }).map(function (p) { return p.name; });
-    var untagged = (P.travellers ? P.travellers.map(function (t) { return t.label; }) : travellers()).filter(function (n) { return linked.indexOf(n) < 0; }), td = state.mgTagDraft || {};
-    h += '<section class="section mg-in"><h3>Invite people</h3>' + (untagged.length ?
-      '<p class="hint">Add each traveller\'s email. They get a sign-in link and land as the right duck. No guesswork.</p>' +
-      '<div class="mg-tags">' + untagged.map(function (n, i) {
-        return '<label class="mg-tag" for="mg-t' + i + '"><span>' + esc(n) + '</span><input id="mg-t' + i + '" type="email" data-mg-for="' + esc(n) + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(n) + '\'s email" value="' + esc(td[n] || '') + '"></label>';
-      }).join('') + '</div>' +
-      '<p class="hint">Anyone else (not on the expense sheet yet):</p>' :
-      '<p class="hint">Type their emails, one per line or separated by commas. Each gets a link to sign in, and can see and edit the trip.</p>') +
-      '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com"' + (untagged.length ? ' style="min-height:56px"' : '') + '>' + esc(state.mgDraft || '') + '</textarea>' +
-      '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>' + (state.mgBusy && state.mgInviting ? 'Sending invites…' : 'Send invites') + '</button>' +
-      // the result shows right under the button too, so it's seen without scrolling back up (JY, 23 Nov 2026)
-      (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
+    if (P.travellers) {
+      h += '<section class="section"><h3>Add someone</h3><p class="hint">Who are you adding?</p>' +
+        (P.travellers.length < 7 ? '<button type="button" class="mg-add" data-tv-add><i aria-hidden="true">' + DUCKS('one', 22) + '</i><span><b>A traveller</b><small>Coming on the trip. Gets initials for expenses, requests and votes.</small></span></button>' :
+          '<p class="hint">That\'s 7 travellers, the most one expense sheet holds.</p>') +
+        '<button type="button" class="mg-add vw" data-vw-add><i aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></i><span><b>A viewer, not travelling</b><small>Family or friends following along. They see the plan only.</small></span></button>' +
+        (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
+    } else {
+      // the people list couldn't be read from the expense sheet: plain email invites still work
+      h += '<section class="section mg-in"><h3>Invite people</h3><p class="hint">Type their emails, one per line or separated by commas. Each gets a link to sign in.</p>' +
+        '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com">' + esc(state.mgDraft || '') + '</textarea>' +
+        '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>' + (state.mgBusy && state.mgInviting ? 'Sending invites…' : 'Send invites') + '</button>' +
+        (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
+    }
     if (wait.length) {
       h += '<section class="section"><h3>Waiting to join</h3><div class="list">' + wait.map(function (p) {
-        return '<div class="person"><span class="av dash" aria-hidden="true"></span><span class="pn">' + esc(p.email) + '<span class="pd">Invited ' + esc(shortWhen(p.invited)) + '</span></span>' +
+        return '<div class="person"><span class="av dash" aria-hidden="true">' + esc(mgWho(p).slice(0, 3)) + '</span><span class="pn">' + esc(mgWho(p)) + ' ' + mgChip(p) + '<span class="pd">' + esc(p.email) + ' · invited ' + esc(shortWhen(p.invited)) + '</span></span>' +
           '<button type="button" class="btn pa" data-mg-resend="' + esc(p.email) + '">Resend</button></div>';
       }).join('') + '</div></section>';
     }
     h += '<section class="section"><h3>Joined</h3>' + (joined.length ? '<div class="list">' + joined.map(function (p) {
       var bits = [p.email, p.phones ? p.phones + ' phone' + (p.phones === 1 ? '' : 's') : 'not signed in', p.seen ? 'seen ' + shortWhen(p.seen) : ''].filter(Boolean);
-      return '<div class="person"><span class="av">' + esc((p.name || p.email).slice(0, 3)) + '</span><span class="pn">' + esc(p.name || p.email.split('@')[0]) +
-        (p.me ? ' <span class="hint">(you)</span>' : '') + (p.role === 'Organiser' ? ' <span class="orgchip">Organiser</span>' : '') + '<span class="pd">' + esc(bits.join(' · ')) + '</span></span>' +
+      return '<div class="person"><span class="av">' + esc(mgWho(p).slice(0, 3)) + '</span><span class="pn">' + esc(mgWho(p)) +
+        (p.me ? ' <span class="hint">(you)</span>' : '') + ' ' + mgChip(p) + '<span class="pd">' + esc(bits.join(' · ')) + '</span></span>' +
         '<button type="button" class="btn pa" data-mg-more="' + esc(p.email) + '" aria-label="Options for ' + esc(p.name || p.email) + '">…</button></div>';
     }).join('') + '</div>' : '<p class="hint">Nobody has joined yet.</p>') + '</section>';
     h += '<section class="section"><h3>How people open the trip</h3>' + (P.access === 'pin' ?
@@ -2664,19 +2688,41 @@ function startApp(DATA) {
       return true;
     }
     if (e.target.closest('[data-tv-add]')) {
+      // the expense sheet's groups (up to 3); a new traveller is their own group unless they pay with one of these
+      var tl = (state.people && state.people.travellers) || [], gs = [];
+      if (tl.some(function (t) { return t.group; })) tl.forEach(function (t) { var g = t.group || t.label; if (gs.indexOf(g) < 0) gs.push(g); });
       sheetOpen('<h3>Add a traveller</h3><form id="tv-f" class="mg-in tv-f">' +
-        '<div class="st-pr"><input name="n" placeholder="Name" maxlength="30" required aria-label="Name"><input name="l" class="st-lab" placeholder="Label" maxlength="12" aria-label="Label"></div>' +
-        '<input name="e" type="email" placeholder="Email (to invite them, optional)" autocapitalize="off" aria-label="Email">' +
-        '<input name="g" placeholder="Group (optional)" maxlength="20" aria-label="Group">' +
-        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Add</button>' +
+        '<label for="tv-n" class="hint" style="margin:0">Name</label><input id="tv-n" name="n" maxlength="30" required autocomplete="off">' +
+        '<label for="tv-l" class="hint" style="margin:0">Initials or alias for expenses</label><input id="tv-l" name="l" maxlength="12" required autocomplete="off" autocapitalize="characters" style="max-width:8em">' +
+        '<p class="hint" style="margin:0">How they show in expenses, requests and votes. Each traveller\'s is different.</p>' +
+        (gs.length ? '<label for="tv-g" class="hint" style="margin:0">Pays together with</label><select id="tv-g" name="g">' + (gs.length < 3 ? '<option value="">On their own</option>' : '') + gs.map(function (g) { return '<option>' + esc(g) + '</option>'; }).join('') + '</select>' + (gs.length < 3 ? '' : '<p class="hint" style="margin:0">The expense sheet splits between 3 groups at most, so pick who they pay with.</p>') : '') +
+        '<label for="tv-e" class="hint" style="margin:0">Email (optional)</label><input id="tv-e" name="e" type="email" autocapitalize="off" spellcheck="false" placeholder="To send them an invite">' +
+        mgRights('Can edit') +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Add traveller</button>' +
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
       var tf = document.getElementById('tv-f');
       tf.elements.n.addEventListener('input', function () { if (!tf.elements.l.dataset.typed) tf.elements.l.value = (function (n) { var w = String(n || '').replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean); return !w.length ? '' : w.length === 1 ? w[0].slice(0, 2).toUpperCase() : w.map(function (x) { return x[0]; }).join('').slice(0, 3).toUpperCase(); })(tf.elements.n.value); });
       tf.elements.l.addEventListener('input', function () { tf.elements.l.dataset.typed = '1'; });
       tf.addEventListener('submit', function (ev) {
         ev.preventDefault();
-        var t = { name: tf.elements.n.value.trim(), label: tf.elements.l.value.trim().toUpperCase(), email: tf.elements.e.value.trim(), group: tf.elements.g.value.trim() };
-        mgCall('addTraveller', [JSON.stringify(t)], t.name + ' is on the trip' + (t.email ? ' and invited.' : '.'));
+        var t = { name: tf.elements.n.value.trim(), label: tf.elements.l.value.trim(), email: tf.elements.e.value.trim(), group: tf.elements.g ? tf.elements.g.value : '', role: tf.elements.r.value };
+        state.mgInviting = true; state.mgInviteMsg = '';
+        mgCall('addTraveller', [JSON.stringify(t)], t.name + ' (' + t.label + ') is on the trip' + (t.email ? ' and invited.' : '. Add their email any time to invite them.'));
+      });
+      return true;
+    }
+    if (e.target.closest('[data-vw-add]')) {
+      sheetOpen('<h3>Invite a viewer</h3><p class="hint">For people following along from home. They see the plan and bookings, but aren\'t on the expense sheet and can\'t send requests or vote.</p><form id="vw-f" class="mg-in tv-f">' +
+        '<label for="vw-n" class="hint" style="margin:0">Name</label><input id="vw-n" name="n" maxlength="30" autocomplete="off" placeholder="So you know who\'s who">' +
+        '<label for="vw-e" class="hint" style="margin:0">Email</label><input id="vw-e" name="e" type="email" required autocapitalize="off" spellcheck="false">' +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send invite</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+      var vf = document.getElementById('vw-f');
+      vf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var v = { name: vf.elements.n.value.trim(), email: vf.elements.e.value.trim() };
+        state.mgInviting = true; state.mgInviteMsg = '';
+        mgCall('addViewer', [JSON.stringify(v)], 'Invited ' + (v.name || v.email) + ' as a viewer.');
       });
       return true;
     }
@@ -2684,16 +2730,26 @@ function startApp(DATA) {
       var lab = el.getAttribute('data-tv'), tv = ((state.people && state.people.travellers) || []).filter(function (t) { return t.label === lab; })[0];
       if (!tv) return true;
       state.tvLabel = lab;
-      sheetOpen('<h3>' + esc(tv.name) + ' (' + esc(tv.label) + ')</h3><form id="tv-r" class="mg-in tv-f">' +
-        '<div class="st-pr"><input name="n" value="' + esc(tv.name) + '" maxlength="30" required aria-label="Name"><input name="l" class="st-lab" value="' + esc(tv.label) + '" maxlength="12" required aria-label="Label"></div>' +
-        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Save</button></form>' +
+      var whoT = ((state.people && state.people.people) || []).filter(function (p) { return p.name === lab && p.status !== 'Removed'; })[0];
+      sheetOpen('<h3>' + esc(tv.name) + ' (' + esc(tv.label) + ')</h3>' +
+        (whoT ? '<p class="hint">' + esc(whoT.email) + ' · ' + esc(whoT.status === 'Invited' ? 'invited' : 'joined') + '</p>' :
+          '<form id="tv-i" class="mg-in tv-f"><label for="tv-ie" class="hint" style="margin:0">Invite them by email</label><input id="tv-ie" name="e" type="email" required autocapitalize="off" spellcheck="false">' +
+          mgRights('Can edit') + '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send invite</button></form>') +
+        '<form id="tv-r" class="mg-in tv-f"><div class="st-pr"><input name="n" value="' + esc(tv.name) + '" maxlength="30" required aria-label="Name"><input name="l" value="' + esc(tv.label) + '" maxlength="12" required aria-label="Initials or alias" style="text-align:center"></div>' +
+        '<button type="submit" class="btn" style="justify-content:center;min-height:44px">Save name</button></form>' +
         '<button type="button" class="btn help-opt" data-tv-rm style="color:var(--persimmon)">Remove from the trip</button>' +
         '<p class="hint">Only someone with no expenses yet can be removed.</p>' +
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+      var inf = document.getElementById('tv-i');
+      if (inf) inf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var em2 = inf.elements.e.value.trim();
+        mgCall('inviteTraveller', [lab, em2, inf.elements.r.value], 'Invited ' + lab + ' (' + em2 + ').');
+      });
       var rf = document.getElementById('tv-r');
       rf.addEventListener('submit', function (ev) {
         ev.preventDefault();
-        var to = { name: rf.elements.n.value.trim(), label: rf.elements.l.value.trim().toUpperCase() };
+        var to = { name: rf.elements.n.value.trim(), label: rf.elements.l.value.trim() };
         mgCall('renameTraveller', [lab, JSON.stringify(to)], 'Saved. The expense sheet is updated.');
       });
       return true;
@@ -2705,7 +2761,8 @@ function startApp(DATA) {
       state.mgEmail = p.email;
       var self = p.me || p.role === 'Organiser';
       sheetOpen('<h3>' + esc(p.name || p.email) + '</h3><p class="hint">' + esc(p.email) + '</p>' +
-        '<button type="button" class="btn help-opt" data-mg-name>' + (p.name ? 'Change their name on the trip (' + esc(p.name) + ')' : 'Link their name on the trip') + '</button>' +
+        (p.role === 'Viewer' ? '' : '<button type="button" class="btn help-opt" data-mg-name>' + (p.name ? 'Change their name on the trip (' + esc(p.name) + ')' : 'Link their name on the trip') + '</button>') +
+        (p.role === 'Can edit' || p.role === 'View only' ? '<button type="button" class="btn help-opt" data-mg-role="' + (p.role === 'View only' ? 'Can edit' : 'View only') + '">' + (p.role === 'View only' ? 'Change to Can edit' : 'Change to View only') + '</button>' : '') +
         '<button type="button" class="btn help-opt" data-mg-resend="' + esc(p.email) + '">Email them a sign-in link</button>' +
         (p.phones ? '<button type="button" class="btn help-opt" data-mg-signout>Sign out of all phones (' + p.phones + ')</button>' : '') +
         (self ? '' : '<button type="button" class="btn help-opt" data-mg-remove style="color:var(--persimmon)">Remove from the trip</button>') +
@@ -2721,6 +2778,7 @@ function startApp(DATA) {
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
       return true;
     }
+    if ((el = e.target.closest('[data-mg-role]'))) { var rl2 = el.getAttribute('data-mg-role'); mgCall('setRole', [state.mgEmail, rl2], state.mgEmail + ' is now ' + rl2 + '.'); return true; }
     if ((el = e.target.closest('[data-mg-link]'))) { var nm = el.getAttribute('data-mg-link'); mgCall('linkName', [state.mgEmail, nm], nm ? state.mgEmail + ' is now ' + nm + '.' : 'Name unlinked.'); return true; }
     if (e.target.closest('[data-mg-signout]')) { mgCall('signOutPerson', [state.mgEmail], 'Signed ' + state.mgEmail + ' out of every phone. They can sign back in with a new code.'); return true; }
     if (e.target.closest('[data-mg-remove]')) {
@@ -2815,6 +2873,8 @@ function startApp(DATA) {
   function render() {
     var t = state.tab, n = travellers().length;
     if (t === 'manage' && !isOrganiser()) t = state.tab = 'group';
+    if (t === 'expenses' && isViewer()) t = state.tab = 'plan';
+    document.getElementById('tab-expenses').hidden = isViewer();
     var eyebrows = { group: 'Group', bookings: 'Bookings', plan: 'Plan', expenses: 'Expenses', me: 'Me', requests: 'Only you see this list', manage: 'Group · organiser' };
     document.getElementById('eyebrow').textContent = eyebrows[t];
     document.getElementById('title').textContent = t === 'group' ? META.name + (n ? ' · ' + n + ' traveller' + (n === 1 ? '' : 's') : '') :

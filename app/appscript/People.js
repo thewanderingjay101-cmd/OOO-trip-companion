@@ -2,7 +2,8 @@
  * The trip's people list (task 25a, JY 23 Nov 2026). For a trip made in the app, the app's list is the master list of
  * travellers and the expense sheet follows it: Start a trip writes everyone into the sheet's Setup tab, and the
  * organiser adds, renames or removes travellers in Manage people, which writes the same change into the sheet.
- * Trips made before this keep reading their travellers from the sheet (Summary "By person").
+ * Trips made before this get their list copied once from the sheet's Setup tab the first time the organiser opens
+ * Manage people (seedPeople_, JY 23 Nov 2026: the app is the starting point for every trip from then on).
  *
  * Each person: { name: 'Jia Yi', label: 'JY', group: 'Lees', email: 'jy@example.com' }. The label is what the expense
  * sheet, requests and votes use. The list is stored as JSON in the Members sheet's "Trip settings" tab
@@ -121,20 +122,93 @@ function tripDataStale_(trip) {
 
 /* ---------- Manage people: add, rename, remove (organiser, app trips only) ---------- */
 
+/**
+ * A trip made before the people list (JY 23 Nov 2026): copies its travellers once from the expense sheet's Setup tab
+ * (B6:C12, label and group, each in its own row) into the app's list. The sheet is only read. null if it can't be read.
+ */
+function seedPeople_(trip) {
+  if (!trip.sheet) return null;
+  var rows;
+  try { rows = Sheets.Spreadsheets.Values.get(trip.sheet, 'Setup!B6:C12').values || []; }
+  catch (err) { logError_(err, { fn: 'seedPeople', trip: trip.key }); return null; }
+  var people = [];
+  rows.forEach(function (r, i) {
+    var label = String((r || [])[0] || '').trim();
+    if (label && i < SETUP_MAX_TRAVELLERS) people.push({ name: label, label: label, group: String((r || [])[1] || '').trim(), slot: i });
+  });
+  if (!people.length) return null;
+  savePeople_(trip.key, people, 'copied from the expense sheet');
+  return people;
+}
+
+/** The trip's people list, copied from the sheet the first time for a trip made before the list existed. */
+function peopleFor_(trip) {
+  var people = tripPeople_(trip.key) || seedPeople_(trip);
+  if (people) people.forEach(function (p, i) { if (typeof p.slot !== 'number') p.slot = i; });
+  return people;
+}
+
 function appPeopleAccess_(key, cred) {
   var trip = organiserAccess_(key, cred);
-  var people = tripPeople_(trip.key);
+  var people = peopleFor_(trip);
   if (!people) throw new Error('notallowed');
-  people.forEach(function (p, i) { if (typeof p.slot !== 'number') p.slot = i; });
   return { trip: trip, people: people };
 }
 
+/**
+ * Writes a changed people list into the expense sheet's Setup tab, cell by cell: only cells whose value changes are
+ * written. A traveller's default share (column D) is never touched, except 1 for a new row and blank for a cleared
+ * one. Group names (B15:B17) keep their rows; a group nobody is in any more is cleared and a new one takes the first
+ * empty row. Expenses are never touched here.
+ */
 function writePeople_(trip, people) {
   checkPeople_(people);
-  Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: peopleSetupValues_(people) }, trip.sheet);
+  var cur = Sheets.Spreadsheets.Values.get(trip.sheet, 'Setup!B6:D12').values || [];
+  var gcur = (Sheets.Spreadsheets.Values.get(trip.sheet, 'Setup!B15:B17').values || []).map(function (r) { return String((r || [])[0] || ''); });
+  var data = [], want = [];
+  for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) want.push(null);
+  people.forEach(function (p) { want[p.slot] = p; });
+  want.forEach(function (p, i) {
+    var row = PEOPLE_SETUP_FIRST + i, c = cur[i] || [], had = String(c[0] || '');
+    var b = p ? p.label : '', g = p ? groupOf_(p, people) : '';
+    if (had !== b) data.push({ range: 'Setup!B' + row, values: [[b]] });
+    if (String(c[1] || '') !== g) data.push({ range: 'Setup!C' + row, values: [[g]] });
+    if (p && !had) data.push({ range: 'Setup!D' + row, values: [[1]] });
+    if (!p && had) data.push({ range: 'Setup!D' + row, values: [['']] });
+  });
+  var groups = groupNames_(people);
+  var slots = [0, 1, 2].map(function (i) { return groups.indexOf(gcur[i] || '') > -1 ? gcur[i] : ''; });
+  groups.forEach(function (g) {
+    if (slots.indexOf(g) > -1) return;
+    var free = slots.indexOf('');
+    if (free < 0) throw new Error('toomanygroups');
+    slots[free] = g;
+  });
+  slots.forEach(function (g, i) { if ((gcur[i] || '') !== g) data.push({ range: 'Setup!B' + (15 + i), values: [[g]] }); });
+  if (data.length) Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: data }, trip.sheet);
   savePeople_(trip.key, people, ACCESS && ACCESS.email);
   tripDataStale_(trip);
 }
+
+/** The Members row for someone being invited as a traveller (Can edit or View only), tagged with their label. */
+function tagTraveller_(trip, email, label, role) {
+  var r = tripRows_(trip.key).filter(function (m) { return normEmail_(m.Email) === email; })[0];
+  var invite = false;
+  if (r && String(r.Status || 'Active') !== 'Removed' && String(r.Role) === 'Viewer') throw new Error('onalready');
+  if (r && String(r.Status || 'Active') === 'Active') {
+    var v = { 'Name': label };
+    if (String(r.Role) !== 'Organiser') v.Role = role;
+    membersUpdate_('Members', r._row, v);
+  } else {
+    var vals = { 'Status': 'Invited', 'Role': r && String(r.Role) === 'Organiser' ? 'Organiser' : role, 'Name': label, 'Added': nowText_(), 'Added by': ACCESS.email };
+    if (r) membersUpdate_('Members', r._row, vals); else membersAppend_('Members', Object.assign({ 'Trip': trip.key, 'Email': email }, vals));
+    invite = true;
+  }
+  memberCacheClear_(trip.key, email);
+  return invite;
+}
+
+function cleanRole_(role) { return role === 'View only' ? 'View only' : 'Can edit'; }
 
 /** Cells in the Expenses tab's Paid by / split columns (G:I) that name a label, as {row, col, value} (row and col 1-based). */
 function expenseCellsNaming_(trip, label) {
@@ -148,10 +222,14 @@ function expenseCellsNaming_(trip, label) {
 
 function colA1_(n) { var s = ''; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
 
-/** API: adds a traveller (organiser). person is JSON {name, label, group, email}; with an email they're invited, tagged. */
+/**
+ * API: adds a traveller (organiser). person is JSON {name, label, group, email, role}: role 'Can edit' (default) or
+ * 'View only'. With an email they're invited, tagged. They take the next empty row of the expense sheet's Setup tab.
+ */
 function addTraveller(key, cred, personJson) {
   var a = appPeopleAccess_(key, cred);
-  var p = cleanPerson_(parseJson_(personJson));
+  var raw = parseJson_(personJson), p = cleanPerson_(raw), role = cleanRole_(raw.role);
+  if (p.email && tripRows_(a.trip.key).some(function (m) { return normEmail_(m.Email) === p.email && m.Name && String(m.Status) !== 'Removed'; })) throw new Error('onalready');
   var used = a.people.map(function (x) { return x.slot; }), slot = -1;
   for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) if (used.indexOf(i) < 0) { slot = i; break; }
   if (slot < 0) throw new Error('toomany');
@@ -160,22 +238,34 @@ function addTraveller(key, cred, personJson) {
   lock.waitLock(20000);
   var invite = false;
   try {
+    var row = (Sheets.Spreadsheets.Values.get(a.trip.sheet, 'Setup!B' + (PEOPLE_SETUP_FIRST + slot) + ':B' + (PEOPLE_SETUP_FIRST + slot)).values || [[]])[0] || [];
+    if (String(row[0] || '').trim()) throw new Error('sheetrow');  // the sheet has someone the list doesn't: never write over them
     writePeople_(a.trip, a.people.concat([p]));
-    if (p.email) {
-      var r = tripRows_(a.trip.key).filter(function (m) { return normEmail_(m.Email) === p.email; })[0];
-      if (r && String(r.Status || 'Active') === 'Active') membersUpdate_('Members', r._row, { 'Name': p.label });
-      else {
-        var vals = { 'Status': 'Invited', 'Role': 'Can edit', 'Name': p.label, 'Added': nowText_(), 'Added by': ACCESS.email };
-        if (r) membersUpdate_('Members', r._row, vals); else membersAppend_('Members', Object.assign({ 'Trip': a.trip.key, 'Email': p.email }, vals));
-        invite = true;
-      }
-      memberCacheClear_(a.trip.key, p.email);
-    }
+    if (p.email) invite = tagTraveller_(a.trip, p.email, p.label, role);
   } finally { lock.releaseLock(); }
   if (invite) {
     try { sendInvite_(a.trip, p.email, displayName_(ACCESS.email, tripRows_(a.trip.key))); }
     catch (err) { if (err.message !== 'mailcap') logError_(err, { fn: 'addTraveller', trip: a.trip.key }); }
   }
+  return getPeople(key, cred);
+}
+
+/** API: invites a traveller already on the list (organiser), as Can edit or View only, tagged with their label. */
+function inviteTraveller(key, cred, label, email, role) {
+  var a = appPeopleAccess_(key, cred);
+  var p = a.people.filter(function (x) { return x.label === label; })[0];
+  if (!p) throw new Error('nomember');
+  email = normEmail_(email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('bademail');
+  var rows = tripRows_(a.trip.key);
+  if (rows.some(function (m) { return m.Name === label && String(m.Status) !== 'Removed' && normEmail_(m.Email) !== email; })) throw new Error('taken');
+  if (rows.some(function (m) { return normEmail_(m.Email) === email && m.Name && m.Name !== label && String(m.Status) !== 'Removed'; })) throw new Error('onalready');
+  inviteCount_(a.trip, 1);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var invite;
+  try { invite = tagTraveller_(a.trip, email, label, cleanRole_(role)); } finally { lock.releaseLock(); }
+  if (invite) sendInvite_(a.trip, email, displayName_(ACCESS.email, tripRows_(a.trip.key)));
   return getPeople(key, cred);
 }
 
