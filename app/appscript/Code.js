@@ -251,12 +251,14 @@ var API_FNS = {
   getWallet: function (a) { return getWallet(a[0], a[1]); },
   buyCredits: function (a) { return buyCredits(a[0], a[1], a[2]); },
   giftCredits: function (a) { return giftCredits(a[0], a[1], a[2], a[3]); },
-  applyNow: function (a) { return applyNow(a[0], a[1]); }
+  applyNow: function (a) { return applyNow(a[0], a[1]); },
+  // questions answered by Claude (Ask.js, task 12)
+  askQuestion: function (a) { return askQuestion(a[0], a[1], a[2], a[3]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
-  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim'];
+  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree'];
 
 function doPost(e) {
   var out, req = null;
@@ -463,6 +465,7 @@ function accessInfo_(data, trip) {
   if (a.kind === 'session') data.me = { email: a.email, name: a.name || '', role: a.role || 'Can edit' };
   if (a.kind === 'demo') data.demo = true;
   if (a.kind === 'session' && creditsOn_()) data.credits = true;  // wallet and Apply now (Credits.js)
+  if (a.kind !== 'demo' && askOn_()) data.ask = true;  // Ask Claude in the chat bar (Ask.js)
   data.access = pinOpen_(trip) ? 'pin' : 'signin';
 }
 
@@ -527,7 +530,7 @@ function getTripData_(trip, fresh, fast) {
  * the itinerary doc and expense sheet are only read. Its id is kept in script property INBOX_<key>.
  * Columns: Time | From | Message | Status | Reply | Done at | Re. Status starts as "Waiting".
  * Status: Waiting, Done, Pending (Claude asks a question in Reply), Skipped, Voting (a group vote is open, see
- * Votes.js; the scheduled run leaves it alone). Reply is left empty
+ * Votes.js; the scheduled run leaves it alone), Asking (a question for Claude, Ask.js; only the question task takes it). Reply is left empty
  * unless a question is needed. Re holds the row number of the Pending message an answer replies to.
  */
 var INBOX_RANGE = 'Inbox!A1:G';
@@ -577,7 +580,10 @@ function inboxRows_(id) {
 function getInbox(key, cred) {
   var trip = checkAccess_(key, cred);
   var id = inboxId_(trip, false);
-  return JSON.stringify(id ? inboxRows_(id).slice(-150) : []);
+  if (!id) return '[]';
+  var rows = inboxRows_(id);
+  retryAsks_(trip, id, rows);  // a question nobody has answered for a while gets the task started again (Ask.js)
+  return JSON.stringify(rows.slice(-150));
 }
 
 /** Adds one message. from must be a traveller name the app offered; text up to 1500 characters.
