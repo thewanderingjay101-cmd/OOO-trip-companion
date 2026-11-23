@@ -1,0 +1,165 @@
+/**
+ * Questions answered by Claude in 2 to 5 minutes (upgrade task 12, built 23 Nov 2026 on JY's Claude plan).
+ *
+ * JY, 23 Nov 2026: answers come from a Claude scheduled task started through its API trigger, not an API key.
+ * A question is an inbox row with Status "Asking" (the Apply now run and the old scheduled run only take
+ * "Waiting" rows, so a question never costs an Apply). askQuestion adds the row and starts the question task
+ * at once (script properties ASK_FIRE_URL and ASK_FIRE_TOKEN). The task only reads the itinerary doc and
+ * expense sheet, writes its answer into the row's Reply, sets Status Done and Done at, and never edits the plan.
+ *
+ * Cost: the first ASK_FREE questions a person asks each day (UTC day) are free, then ASK_COST credit each, paid
+ * by the asker (Credits.js). With credits off (live until CREDITS = on) every question is free. People who
+ * opened the trip with its PIN have no wallet: they get the free questions only ('askfree' after that).
+ *
+ * Starting the task: one start per trip covers every question sent in the next ASK_BATCH_MS (the task picks up
+ * all Asking rows, and keeps going while new ones arrive). If it can't start (no trigger set, limit hit), the
+ * row stays Asking, any credit is refunded, and the next getInbox on the trip after ASK_RETRY_MS starts it
+ * again, free. Each task can be started 30 times an hour and the account 100 times an hour.
+ *
+ * Storage: the Members sheet's Questions tab (Time, Ask, Trip, Email, Name, Row, Credits, Status, Session, Note).
+ */
+var ASK_FREE = 3, ASK_COST = 1, ASK_DAILY_MAX = 30;
+var ASK_BATCH_MS = 60e3;       // a question within a minute of the last start rides on that run
+var ASK_RETRY_MS = 8 * 60e3;   // an Asking row older than this gets the task started again (no charge)
+
+/** True when the question task is set up (both script properties). */
+function askOn_() {
+  var p = PropertiesService.getScriptProperties();
+  return !!(String(p.getProperty('ASK_FIRE_URL') || '').trim() && String(p.getProperty('ASK_FIRE_TOKEN') || '').trim());
+}
+
+function askRows_(rows) {
+  return rows.filter(function (m) { return String(m.status).trim().toLowerCase() === 'asking'; }).map(function (m) { return m.row; });
+}
+
+/** Starts the question task for the trip's Asking rows. Returns the session link or ''. Throws on failure. */
+function fireAsk_(trip, inbox, rows) {
+  var out = fireTask_('ASK_FIRE_URL', 'ASK_FIRE_TOKEN', 'Questions from the Just Follow app (' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
+    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
+    '. Expense sheet id: ' + (trip.sheet || '') + '. Asking rows: ' + rows.join(', ') + '. ' +
+    'Answer them now, whatever the time.');
+  claimAskFire_(trip);
+  return out;
+}
+
+function lastAskFire_(trip) { return Number(CacheService.getScriptCache().get('askfire-' + trip.key) || 0); }
+/** Marks the task as started on this trip now (before the call, so a second caller doesn't start it too). */
+function claimAskFire_(trip) { CacheService.getScriptCache().put('askfire-' + trip.key, String(Date.now()), 900); }
+
+/**
+ * API: ask Claude a question about the trip. Adds an Asking row and starts the question task.
+ * Returns { inbox, free (free questions left today, or null when unlimited), charged, status }.
+ */
+function askQuestion(key, cred, from, text) {
+  var trip = checkAccess_(key, cred);
+  if (!askOn_()) throw new Error('askoff');
+  from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  text = String(text || '').trim().slice(0, 1500);
+  if (!from || !text) throw new Error('empty');
+  var cache = CacheService.getScriptCache(), rk = 'inbox-rate-' + trip.key;
+  var n = Number(cache.get(rk) || 0);
+  if (n >= 60) throw new Error('busy');
+  cache.put(rk, String(n + 1), 600);
+  var signed = !!(ACCESS && ACCESS.kind === 'session'), email = signed ? ACCESS.email : '';
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var today = isoDay_(new Date());
+    var mine = membersRows_('Questions').filter(function (r) {
+      if (String(r.Time || '').slice(0, 10) !== today) return false;
+      return signed ? normEmail_(r.Email) === email : (r.Trip === trip.key && !r.Email && r.Name === from);
+    });
+    if (mine.length >= ASK_DAILY_MAX) throw new Error('toomany');
+    var freeUsed = mine.filter(function (r) { return !Number(r.Credits) && r.Status !== 'Failed'; }).length;
+    var credits = creditsOn_(), pay = credits && freeUsed >= ASK_FREE;
+    if (pay && !signed) throw new Error('askfree');
+    var ref = newRef_('ASK'), parts = null;
+    if (pay) {
+      if (signed) ensureWelcome_(email, creditState_(email, today));
+      parts = creditTake_(creditState_(email, today), ASK_COST);
+      creditRow_({ email: email, change: -ASK_COST, source: 'Question', ref: ref, trip: trip.key, by: email, note: 'Question: ' + text.slice(0, 60) });
+    }
+    var id = inboxId_(trip, true);
+    var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
+    Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Asking', '', '', '']] }, id, 'Inbox!A:G',
+      { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+    var rows = inboxRows_(id), status = 'Started', session = '', note = '';
+    var row = rows.length ? rows[rows.length - 1].row : '';
+    if (Date.now() - lastAskFire_(trip) < ASK_BATCH_MS) { status = 'Joined'; note = 'Picked up by the run started just before'; }
+    else {
+      claimAskFire_(trip);
+      try { session = fireAsk_(trip, id, askRows_(rows)); }
+      catch (err) {
+        status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
+        CacheService.getScriptCache().remove('askfire-' + trip.key);  // nothing is running, so don't make others wait for it
+        logError_(err, { fn: 'askQuestion', trip: trip.key, detail: note });
+      }
+    }
+    if (status === 'Failed' && parts) {
+      parts.forEach(function (pt) {
+        creditRow_({ email: email, change: pt.n, source: 'Refund', ref: ref, trip: trip.key, lapses: pt.lapses, note: 'Question couldn\'t start' });
+      });
+    }
+    membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': ref, 'Trip': trip.key, 'Email': email, 'Name': from, 'Row': row,
+      'Credits': pay && status !== 'Failed' ? ASK_COST : 0, 'Status': status, 'Session': session === 'started' ? '' : session, 'Note': note });
+    var left = credits ? Math.max(0, ASK_FREE - freeUsed - (pay || status === 'Failed' ? 0 : 1)) : null;
+    return JSON.stringify({ inbox: rows.slice(-150), free: left, charged: !!(pay && status !== 'Failed'), status: status });
+  } finally { lock.releaseLock(); }
+}
+
+/**
+ * Called when the inbox is read: if a question has been Asking for more than ASK_RETRY_MS and the task hasn't
+ * been started for that long, start it again (free). Never throws.
+ */
+function retryAsks_(trip, id, rows) {
+  var lock = null;
+  try {
+    if (!askOn_()) return;
+    var waiting = rows.filter(function (m) { return String(m.status).trim().toLowerCase() === 'asking'; });
+    if (!waiting.length || Date.now() - lastAskFire_(trip) < ASK_RETRY_MS) return;
+    var cutoff = Utilities.formatDate(new Date(Date.now() - ASK_RETRY_MS), trip.tz, 'yyyy-MM-dd HH:mm');
+    if (!waiting.some(function (m) { return String(m.time) <= cutoff; })) return;
+    // only one caller starts it: skip if askQuestion or another read holds the lock, and claim the start first
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(100)) { lock = null; return; }
+    if (Date.now() - lastAskFire_(trip) < ASK_RETRY_MS) return;
+    claimAskFire_(trip);
+    var session = fireAsk_(trip, id, askRows_(rows));
+    membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': newRef_('ASK'), 'Trip': trip.key, 'Row': askRows_(rows).join(','),
+      'Credits': 0, 'Status': 'Retried', 'Session': session === 'started' ? '' : session, 'Note': 'Started again for questions still waiting' });
+  } catch (err) { logError_(err, { fn: 'retryAsks', trip: trip.key }); }
+  finally { if (lock) lock.releaseLock(); }
+}
+
+/**
+ * Editor runner: gives free credits to a list of people, once. Script property GRANT_SPEC holds JSON:
+ *   {"credits": 50, "trips": ["<trip key>", ...], "emails": ["a@b.com", ...], "ref": "FRIENDS-50", "note": "Gift from Just Follow"}
+ * Everyone on the named trips (Members rows not Removed, joined or invited) plus the listed emails gets the
+ * credits as a Gift row that lapses in 18 months. An email that already has a row with this ref is skipped, so
+ * running it again only adds people who are new since. Credits belong to the email: someone who hasn't signed
+ * in yet finds them in their wallet when they do. Logs who got what. Works the same on test and live.
+ */
+function grantCredits() {
+  var spec = JSON.parse(PropertiesService.getScriptProperties().getProperty('GRANT_SPEC') || '{}');
+  var n = Math.floor(Number(spec.credits) || 0);
+  if (n < 1 || n > 500) throw new Error('GRANT_SPEC: credits must be 1 to 500');
+  var ref = String(spec.ref || ('GRANT-' + n)).replace(/[^A-Za-z0-9-]/g, '').slice(0, 40);
+  var note = String(spec.note || 'Gift from Just Follow').slice(0, 80);
+  var trips = (spec.trips || []).map(String), want = {};
+  (spec.emails || []).forEach(function (e) { want[normEmail_(e)] = 'listed'; });
+  if (trips.length) membersRows_('Members').forEach(function (r) {
+    if (trips.indexOf(String(r.Trip)) >= 0 && String(r.Status) !== 'Removed' && normEmail_(r.Email)) want[normEmail_(r.Email)] = want[normEmail_(r.Email)] || String(r.Trip);
+  });
+  var have = {};
+  membersRows_('Credit log').forEach(function (r) { if (String(r.Reference) === ref) have[normEmail_(r.Email)] = true; });
+  var lapses = isoDay_(addMonths_(new Date(), FREE_MONTHS)), given = [], skipped = [];
+  Object.keys(want).forEach(function (e) {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return;
+    if (have[e]) { skipped.push(e); return; }
+    creditRow_({ email: e, change: n, source: 'Gift', ref: ref, lapses: lapses, note: note, by: 'Just Follow' });
+    given.push(e);
+  });
+  Logger.log('%s: gave %s credits to %s people: %s', ref, n, given.length, given.join(', ') || '(nobody new)');
+  if (skipped.length) Logger.log('Already had them: %s', skipped.join(', '));
+  return { ref: ref, given: given, skipped: skipped };
+}
