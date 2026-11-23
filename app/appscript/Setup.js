@@ -126,6 +126,7 @@ function cleanSpec_(spec) {
     intro: String(spec.intro || '').trim().slice(0, 600),
     organiser: normEmail_(spec.organiser),
     access: spec.access === 'pin' ? 'pin' : 'signin',
+    pin: String(spec.pin || '').trim(),
     travellers: (Array.isArray(spec.travellers) ? spec.travellers : String(spec.travellers || '').split(/[,\n]+/))
       .map(function (t) { return String(t).replace(/\s+/g, ' ').trim().slice(0, 20); }).filter(Boolean)
   };
@@ -133,6 +134,7 @@ function cleanSpec_(spec) {
     tripDays_(s.start, s.end).length <= SETUP_MAX_DAYS && s.organiser && /^[A-Z]{3}$/.test(s.currency) && /^[A-Z]{3}$/.test(s.local) &&
     /^[A-Za-z_]+\/[A-Za-z_\/-]+$|^UTC$/.test(s.tz);
   if (!ok) throw new Error('badtrip');
+  if (s.access === 'pin' && s.pin && (!/^\d{4}$/.test(s.pin) || weakPin_(s.pin))) throw new Error('badpin');
   if (Array.isArray(spec.people) && spec.people.length) {
     s.people = cleanPeople_(spec.people, s.organiser);
     s.travellers = s.people.map(function (p) { return p.label; });
@@ -141,13 +143,18 @@ function cleanSpec_(spec) {
   return s;
 }
 
+/** 1111, 1234, 9876 and the like. */
+function weakPin_(pin) {
+  return /^(\d)\1{3}$/.test(pin) || '0123456789'.indexOf(pin) >= 0 || '9876543210'.indexOf(pin) >= 0;
+}
+
 /** A 4-digit PIN no other trip uses (a PIN opens whichever trip has it, so it must be unique). */
 function newPin_() {
   var taken = {};
   getTrips_(true).forEach(function (t) { taken[String(t.pin || '').trim()] = 1; });
   for (var i = 0; i < 200; i++) {
     var pin = String(1000 + Math.floor(Math.random() * 9000));
-    if (!taken[pin] && !/^(\d)\1{3}$/.test(pin) && '0123456789'.indexOf(pin) < 0 && '9876543210'.indexOf(pin) < 0) return pin;
+    if (!taken[pin] && !weakPin_(pin)) return pin;
   }
   throw new Error('busy');
 }
@@ -173,7 +180,12 @@ function createTrip_(spec) {
   try {
     var key = newTripKey_(spec);
     // 'pin': the organiser chose "Trip PIN as well"; the PIN lives only in the app's data sheet, never in the repo
-    var pin = spec.access === 'pin' ? newPin_() : '';
+    // the organiser's own PIN if they typed one (it must be free), otherwise one we pick
+    var pin = '';
+    if (spec.access === 'pin') {
+      if (spec.pin && getTrips_(true).some(function (t) { return String(t.pin || '').trim() === spec.pin; })) throw new Error('pintaken');
+      pin = spec.pin || newPin_();
+    }
     var folder = setupFolder_().createFolder(spec.start.slice(2, 4) + '-' + spec.start.slice(5, 7) + ' ' + spec.name);
     var docId = createDocFromHtml_(spec.name + ' Itinerary', tripDocHtml_(spec), folder.getId());
     var sheetId = DriveApp.getFileById(tpl).makeCopy(spec.name + ' Expenses', folder).getId();

@@ -614,6 +614,11 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.tripForPin_(trips, osaka.pin).key === pinTrip.key, 'the new PIN opens the new trip');
   check(res(api('getPeople', [pinTrip.key, S])).pin === osaka.pin, 'the organiser sees the PIN in Manage');
   check(!/"pin"/.test(JSON.stringify(pinTrip)), 'createTrip doesn\'t send the PIN back with the trip list');
+  const own = { name: 'Kyoto', start: '2027-05-01', end: '2027-05-02', tz: 'Asia/Tokyo', local: 'JPY', access: 'pin', people: [{ name: 'Jay', label: 'JY' }] };
+  check(api('createTrip', [tok, JSON.stringify(Object.assign({}, own, { pin: osaka.pin }))]).error === 'pintaken', 'a PIN another trip uses is refused');
+  check(api('createTrip', [tok, JSON.stringify(Object.assign({}, own, { pin: '1234' }))]).error === 'badpin', 'an easy PIN is refused');
+  const kyoto = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, own, { pin: '4817' }))]));
+  check(w.ctx.getTrips_(true).find(t => t.key === kyoto.key).pin === '4817', 'the organiser\'s own PIN is used');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
