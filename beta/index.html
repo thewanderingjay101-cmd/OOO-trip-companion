@@ -663,6 +663,19 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .mg-pin { margin: 0; font-size: 15px; } .mg-pin b { font-size: 22px; letter-spacing: .25em; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .st-pts { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
 .st-sub { display: block; margin-top: 2px; }
+.st-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.st-opt2 { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; font-size: 15px; }
+.st-opt2 span { font-size: 13px; color: var(--ink-2); }
+.st-opt2 input { position: absolute; opacity: 0; width: 1px !important; height: 1px; }
+.st-opt2:has(input:checked) { border-color: var(--duck); background: var(--accent-soft); }
+.st-opt2:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.st-cmp { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 4px; }
+.st-cmp th, .st-cmp td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: center; }
+.st-cmp thead th { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.st-cmp tbody th { text-align: left; font-weight: 400; }
+.st-cmp td { width: 64px; font-weight: 700; }
+.st-y { color: var(--pos); } .st-n { color: var(--neg); }
+.st-cmp:not(.pin) .st-pc { opacity: .3; }
 .st-step { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
 .newtrip h3 { margin: 0 0 2px; }
 .st-l { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
@@ -674,9 +687,6 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .st-sum { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
 .st-chk { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 .st-chk input { width: auto !important; }
-.st-acc .st-chk { align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; }
-.st-acc .st-chk:has(input:checked) { border-color: var(--duck); }
-.st-acc input[type=radio] { width: 20px !important; height: 20px; min-height: 0; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--duck); }
 .st-msg:empty { display: none; }
 .tv-f { display: flex; flex-direction: column; gap: 8px; }
 .tv-f input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; min-width: 0; }
@@ -3365,15 +3375,21 @@ function startApp(DATA) {
           (st.groups.length < 3 ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
       } else {
         var ppl = stPeople(), inv = ppl.slice(1).filter(function (p) { return p.email; });
-        h += '<h3>Ready to set up</h3><div class="st-sum"><div><b>' + esc(st.name) + '</b>, ' + esc(st.country === 'Other' ? st.local.toUpperCase() : st.country) + '</div>' +
+        var pin = st.access === 'pin', yes = '<td class="st-y" aria-label="Yes">✓</td>', no = '<td class="st-n" aria-label="No">✕</td>';
+        var names = inv.map(function (p) { return esc(p.name); }), nameList = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+        h += '<h3>You\'re the organiser for:</h3><div class="st-sum"><div><b>' + esc(st.name) + '</b>, ' + esc(st.country === 'Other' ? st.local.toUpperCase() : st.country) + '</div>' +
           '<div>' + esc(fmtRange(st.start, st.end)) + '</div>' +
           '<div>' + ppl.map(function (p) { return esc(p.label) + (stGroupOf(p) ? ' (' + esc(stGroupOf(p)) + ')' : ''); }).join(', ') + '</div></div>' +
-          '<p class="hint">We\'ll make the plan doc and a shared expense sheet. You\'ll be the organiser.</p>' +
-          '<fieldset class="st-acc"><legend>How do people open the trip?</legend>' +
-          '<label class="st-chk"><input type="radio" name="access" value="signin"' + (st.access !== 'pin' ? ' checked' : '') + '> <span><b>Email sign-in only</b><span class="hint st-sub">Only people you invite. You see who\'s in. Most private.</span></span></label>' +
-          '<label class="st-chk"><input type="radio" name="access" value="pin"' + (st.access === 'pin' ? ' checked' : '') + '> <span><b>Trip PIN as well</b><span class="hint st-sub">Anyone with the 4-digit PIN can view, request changes and vote. PIN users can\'t:</span>' +
-          '<ul class="st-pts st-sub"><li>Use credits or Apply now</li><li>Keep their name and trips across phones</li><li>Be seen or removed by you (switch the PIN off in Manage to lock them out)</li></ul></span></label></fieldset>' +
-          (inv.length ? '<label class="st-chk"><input type="checkbox" name="invite"' + (st.invite ? ' checked' : '') + '> Email the invites now (' + inv.map(function (p) { return esc(p.label); }).join(', ') + ')</label>' : '');
+          '<fieldset class="st-acc"><legend>How do people open the trip?</legend><div class="st-seg">' +
+          '<label class="st-opt2"><input type="radio" name="access" value="signin"' + (!pin ? ' checked' : '') + '><b>Email sign-in</b><span>Only people you invite</span></label>' +
+          '<label class="st-opt2"><input type="radio" name="access" value="pin"' + (pin ? ' checked' : '') + '><b>Email + Trip PIN</b><span>Anyone with the PIN too</span></label></div>' +
+          '<table class="st-cmp' + (pin ? ' pin' : '') + '"><thead><tr><th></th><th>Signed in</th><th class="st-pc">With PIN</th></tr></thead><tbody>' +
+          '<tr><th>See the plan, request changes, vote</th>' + yes + yes.replace('st-y', 'st-y st-pc') + '</tr>' +
+          '<tr><th>Use credits and Apply now</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr>' +
+          '<tr><th>Same name on all their phones</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr>' +
+          '<tr><th>You see who they are and can remove them</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr></tbody></table>' +
+          (pin ? '<p class="hint st-sub">To lock PIN users out later, switch the PIN off in Manage.</p>' : '') + '</fieldset>' +
+          (inv.length ? '<label class="st-chk"><input type="checkbox" name="invite"' + (st.invite ? ' checked' : '') + '> Email the invites to ' + nameList + ' now</label>' : '');
       }
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
@@ -3389,6 +3405,7 @@ function startApp(DATA) {
       form.addEventListener('submit', function (e) { e.preventDefault(); stNext(); });
       var cs = form.elements.country;
       if (cs) cs.addEventListener('change', function () { stRead(); stDraw(); });
+      Array.prototype.forEach.call(form.querySelectorAll('[name="access"]'), function (rb) { rb.addEventListener('change', function () { stRead(); stDraw(); }); });
       Array.prototype.forEach.call(form.querySelectorAll('[name="pn"]'), function (inp) {
         inp.addEventListener('input', function () {
           var row = inp.closest('[data-p]'), p = st.people[Number(row.getAttribute('data-p'))], lab = row.querySelector('[name="pl"]');
