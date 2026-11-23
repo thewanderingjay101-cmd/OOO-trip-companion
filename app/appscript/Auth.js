@@ -78,6 +78,43 @@ function sessionAccess_(trip, cred) {
   return trip;
 }
 
+/**
+ * Links a signed-in member with no name to a traveller on the expense sheet when only one fits, so they don't have to
+ * pick (JY, 23 Nov 2026). In order: the name they have on their other trips; the name before @ (or a part of it) matching
+ * one free traveller; the last free traveller when they are the last member without one. Free means no other member of
+ * this trip has it. Returns the name, or '' (then they pick it in Me, or the organiser links it in Manage).
+ */
+var AUTONAME_MISS_SECONDS = 600;
+function autoName_(trip, email, names) {
+  var cache = CacheService.getScriptCache(), mk = 'autoname-' + trip.key + '-' + emailHash_(email);
+  if (!names || !names.length || cache.get(mk)) return '';
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var rows = membersRows_('Members').filter(function (m) { return String(m.Status || 'Active') !== 'Removed'; });
+    var here = rows.filter(function (m) { return m.Trip === trip.key; });
+    var mine = here.filter(function (m) { return normEmail_(m.Email) === email; })[0];
+    if (!mine) return '';
+    if (mine.Name) return String(mine.Name);
+    var taken = here.filter(function (m) { return m.Name && normEmail_(m.Email) !== email; }).map(function (m) { return String(m.Name); });
+    var free = names.filter(function (n, i) { return n && names.indexOf(n) === i && taken.indexOf(n) < 0; });
+    var key = function (s) { return String(s).toLowerCase().replace(/[^a-z]/g, ''); };
+    var one = function (list) { return list.length === 1 ? list[0] : ''; };
+    var elsewhere = rows.filter(function (m) { return m.Trip !== trip.key && normEmail_(m.Email) === email && m.Name; })
+      .map(function (m) { return String(m.Name); });
+    var pick = one(free.filter(function (n) { return elsewhere.indexOf(n) > -1; }));
+    if (!pick) {
+      var local = email.split('@')[0], parts = local.split(/[^a-z]+/i).map(key).filter(Boolean);
+      pick = one(free.filter(function (n) { var k = key(n); return k && (k === key(local) || parts.indexOf(k) > -1); }));
+    }
+    if (!pick && free.length === 1 && here.filter(function (m) { return !m.Name; }).length === 1) pick = free[0];
+    if (!pick) { cache.put(mk, '1', AUTONAME_MISS_SECONDS); return ''; }
+    membersUpdate_('Members', mine._row, { 'Name': pick });
+    memberCacheClear_(trip.key, email);
+    return pick;
+  } finally { lock.releaseLock(); }
+}
+
 /** The trips an email is on, for Your trips: [{key, name, start, end, role}], soonest first. */
 function myTripsFor_(email) {
   var rows = memberRowsFor_(email), trips = getTrips_();

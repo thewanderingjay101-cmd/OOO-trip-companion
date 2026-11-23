@@ -236,7 +236,7 @@ var API_FNS = {
   setMyName: function (a) { return setMyName(a[0], a[1], a[2]); },
   // organiser Manage (Manage.js, task 8)
   getPeople: function (a) { return getPeople(a[0], a[1]); },
-  invitePeople: function (a) { return invitePeople(a[0], a[1], a[2]); },
+  invitePeople: function (a) { return invitePeople(a[0], a[1], a[2], a[3]); },
   resendInvite: function (a) { return resendInvite(a[0], a[1], a[2]); },
   removePerson: function (a) { return removePerson(a[0], a[1], a[2]); },
   signOutPerson: function (a) { return signOutPerson(a[0], a[1], a[2]); },
@@ -269,6 +269,12 @@ function doPost(e) {
       // saved keys object for openTrip (3rd arg); everything else is a short string or number
       if (req.fn === 'openTrip' && i === 2) return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
       if (typeof v === 'boolean' || typeof v === 'number') return v;
+      // invitePeople's who's who tags (4th arg): {email: traveller}, up to 20, short strings only
+      if (req.fn === 'invitePeople' && i === 3) {
+        var t = {};
+        if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).slice(0, 20).forEach(function (k) { t[String(k).slice(0, 200)] = String(v[k] == null ? '' : v[k]).slice(0, 40); });
+        return t;
+      }
       // the trip picture (setTripIcon, 3rd arg) is a small image data URL; one character over its cap and it is refused
       return String(v == null ? '' : v).slice(0, req.fn === 'setTripIcon' && i === 2 ? TRIP_ICON_MAX + 1 : 2000);
     });
@@ -450,6 +456,10 @@ function unlock(key, pin) {
 function accessInfo_(data, trip) {
   var a = ACCESS || {};
   if (a.kind === 'pin' || a.kind === 'key') data.deviceKey = deviceKey_(trip);
+  if (a.kind === 'session' && !a.name) {
+    try { a.name = autoName_(trip, a.email, ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; })); }
+    catch (err) { logError_(err, { fn: 'autoName', trip: trip.key }); }
+  }
   if (a.kind === 'session') data.me = { email: a.email, name: a.name || '', role: a.role || 'Can edit' };
   if (a.kind === 'demo') data.demo = true;
   if (a.kind === 'session' && creditsOn_()) data.credits = true;  // wallet and Apply now (Credits.js)

@@ -176,6 +176,9 @@ main .wrap { padding-block: 16px 0; display: flex; flex-direction: column; gap: 
 }
 .btn.primary { background: var(--accent-soft); border-color: transparent; }
 .btn.pbtn { padding: 0 11px; }
+/* Sign out: an exit, not an action, so it reads differently from the other buttons (JY, 23 Nov 2026) */
+.btn.out { background: transparent; border-color: var(--persimmon); color: var(--persimmon); cursor: pointer; margin-top: 4px; }
+.btn.out svg { width: 16px; height: 16px; }
 .gate { max-width: 360px; margin: 24px auto 0; width: 100%; }
 .gate + .gate { margin-top: 0; }
 .gate input { font: inherit; font-size: 20px; letter-spacing: .2em; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; }
@@ -596,6 +599,10 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .person .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); }
 .mg-in textarea, .help-in textarea, .mg-in select, .newtrip input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
 .mg-in textarea, .help-in textarea { min-height: 84px; resize: vertical; }
+.mg-tags { display: flex; flex-direction: column; gap: 8px; }
+.mg-tag { display: flex; align-items: center; gap: 10px; }
+.mg-tag span { min-width: 3.2em; font-weight: 600; }
+.mg-tag input { flex: 1; min-width: 0; font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
 .help-opt { text-align: left; justify-content: flex-start; min-height: 52px; cursor: pointer; }
 .help-det { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .help-det summary { cursor: pointer; text-decoration: underline; width: max-content; }
@@ -1968,9 +1975,9 @@ function startApp(DATA) {
       h += '<section class="section"><h3>You</h3>' + (myName ?
         '<p class="hint"><b>' + esc(myName) + '</b> · ' + esc(ME().email) + (isOrganiser() ? ' · organiser' : '') + '</p>' +
         '<p class="hint">Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
-        '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. Pick your name on this trip. It can\'t be changed afterwards.</p>' +
+        '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. We couldn\'t tell which traveller you are. Pick once and it sticks.</p>' +
         '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') +
-        '<button type="button" class="btn" data-signout style="align-self:flex-start">Sign out</button></section>';
+        '<button type="button" class="btn out" data-signout style="align-self:flex-start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Sign out</button></section>';
     } else {
       // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is without email sign-in)
       h += '<section class="section"><h3>Who are you?</h3>' + (meOk() ?
@@ -2107,6 +2114,15 @@ function startApp(DATA) {
   function ME() { return DATA.me || null; }
   function isOrganiser() { return !!(ME() && ME().role === 'Organiser'); }
   function syncMe() { if (ME() && ME().name) { state.me = ME().name; store(SK + 'me', state.me); } }
+  // signed in with no name yet but this phone already picked one under the PIN: keep it, quietly (JY, 23 Nov 2026)
+  var claimingMe = false;
+  function claimMe() {
+    if (claimingMe || !CAN_RUN || !ME() || ME().name || !meOk()) return;
+    claimingMe = true;
+    callServer('setMyName', [window.__tripKey || META.key, window.__tripCred, state.me],
+      function (json) { claimingMe = false; DATA.me.name = JSON.parse(json).name; syncMe(); render(); },
+      function (err) { claimingMe = false; if (/taken/.test(String(err && err.message))) { state.me = null; store(SK + 'me', ''); render(); } });
+  }
   var DEMO_MSG = 'This is the demo trip, so nothing is sent. Sign in to your own trip to send requests.';
   // an unexpected server error carries a reference (JF-XXXXXX) that Get help sends along
   function refT(err) { return err && err.ref ? ' (Ref ' + err.ref + ')' : ''; }
@@ -2368,7 +2384,7 @@ function startApp(DATA) {
     var c = String(err && err.message || err);
     return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
       bademail: 'Check the email addresses.', mailcap: 'The app has sent its emails for today. Try again tomorrow.',
-      taken: 'Someone else on the trip already has that name.', self: 'You can\'t remove the organiser.',
+      taken: 'Someone else on the trip already has that name.', empty: 'That name isn\'t on the trip\'s expense sheet.', self: 'You can\'t remove the organiser.',
       notallowed: 'This trip never had a PIN, so it stays sign-in only.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
       'Couldn\'t do that. Check your connection and try again.' + refT(err);
   }
@@ -2448,8 +2464,17 @@ function startApp(DATA) {
     if (state.mgMsg) h += '<p class="hint" role="status" style="margin:0 0 4px">' + esc(state.mgMsg) + '</p>';
     if (state.mgBusy) h += '<p class="hint" role="status">Working…</p>';
     h += '<section class="section"><div class="pcount"><div><b>' + joined.length + '</b>Joined</div><div><b>' + wait.length + '</b>Waiting</div><div><b>' + phones + '</b>Phones signed in</div></div></section>';
-    h += '<section class="section mg-in"><h3>Invite people</h3><p class="hint">Type their emails, one per line or separated by commas. Each gets an email with a link to sign in. They can see and edit the trip.</p>' +
-      '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com">' + esc(state.mgDraft || '') + '</textarea>' +
+    // who's who at the point of inviting (JY, 23 Nov 2026): one email box per traveller nobody has yet, so no one picks or gets guessed
+    var linked = ppl.filter(function (p) { return p.status !== 'Removed' && p.name; }).map(function (p) { return p.name; });
+    var untagged = travellers().filter(function (n) { return linked.indexOf(n) < 0; }), td = state.mgTagDraft || {};
+    h += '<section class="section mg-in"><h3>Invite people</h3>' + (untagged.length ?
+      '<p class="hint">Add each traveller\'s email. They get a sign-in link and land as the right duck. No guesswork.</p>' +
+      '<div class="mg-tags">' + untagged.map(function (n, i) {
+        return '<label class="mg-tag" for="mg-t' + i + '"><span>' + esc(n) + '</span><input id="mg-t' + i + '" type="email" data-mg-for="' + esc(n) + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(n) + '\'s email" value="' + esc(td[n] || '') + '"></label>';
+      }).join('') + '</div>' +
+      '<p class="hint">Anyone else (not on the expense sheet yet):</p>' :
+      '<p class="hint">Type their emails, one per line or separated by commas. Each gets a link to sign in, and can see and edit the trip.</p>') +
+      '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com"' + (untagged.length ? ' style="min-height:56px"' : '') + '>' + esc(state.mgDraft || '') + '</textarea>' +
       '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>Send invites</button></section>';
     if (wait.length) {
       h += '<section class="section"><h3>Waiting to join</h3><div class="list">' + wait.map(function (p) {
@@ -2475,11 +2500,20 @@ function startApp(DATA) {
   function mgClick(e) {
     var el;
     if ((el = e.target.closest('[data-mg-invite]'))) {
-      var ta = document.getElementById('mg-emails'), v = ta ? ta.value.trim() : '';
-      if (!v) { state.mgMsg = 'Type at least one email.'; render(); return true; }
-      state.mgDraft = v;
-      mgCall('invitePeople', [v], function (r) {
-        state.mgDraft = '';
+      var ta = document.getElementById('mg-emails'), v = ta ? ta.value.trim() : '', tags = {}, td = {}, bad = '';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-mg-for]'), function (inp) {
+        var n = inp.getAttribute('data-mg-for'), em = inp.value.trim();
+        if (!em) return;
+        td[n] = em;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) bad = bad || 'Check ' + n + '\'s email.';
+        else if (tags[em.toLowerCase()]) bad = bad || n + ' and ' + tags[em.toLowerCase()] + ' have the same email. Each person needs their own.';
+        else tags[em.toLowerCase()] = n;
+      });
+      state.mgDraft = v; state.mgTagDraft = td;
+      if (bad) { state.mgMsg = bad; render(); return true; }
+      if (!v && !Object.keys(tags).length) { state.mgMsg = 'Type at least one email.'; render(); return true; }
+      mgCall('invitePeople', [v, tags], function (r) {
+        state.mgDraft = ''; state.mgTagDraft = {};
         var out = [];
         if (r.sent) out.push('Sent ' + r.sent + ' invite' + (r.sent === 1 ? '' : 's') + '.');
         if (r.already && r.already.length) out.push(r.already.join(', ') + (r.already.length === 1 ? ' is' : ' are') + ' already on the trip.');
@@ -2707,6 +2741,7 @@ function startApp(DATA) {
   state.shares = store(SK + 'shares') === 'people' ? 'people' : 'groups';
   state.me = store(SK + 'me');
   syncMe();
+  claimMe();
   fromHash();
   render();
   if (CAN_RUN && state.inbox === null) loadInbox();
@@ -2718,7 +2753,7 @@ function startApp(DATA) {
       nd.boot = nd.boot || DATA.boot;
       markFerries(nd.plan && nd.plan.days);
       DATA = nd; days = DATA.plan.days; LIVE = DATA.mode === 'live';
-      syncMe();
+      syncMe(); claimMe();
       document.getElementById('sub').textContent = '';
       if (!days.some(function (d) { return d.date === state.day; })) state.day = pickDay();
       if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); if (DATA.credits) { walletLoading = false; loadWallet(); } }

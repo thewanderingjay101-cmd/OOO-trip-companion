@@ -77,12 +77,34 @@ function getPeople(key, cred) {
     access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people, icon: tripIcons_()[trip.key] || '' });
 }
 
-/** API: invites up to 20 emails (comma, space or newline separated) as Can edit, and emails each one. */
-function invitePeople(key, cred, emails) {
+/**
+ * API: invites up to 20 emails (comma, space or newline separated) as Can edit, and emails each one.
+ * names (optional, JY 23 Nov 2026): {email: traveller} tags who's who as they're invited, so nobody has to pick or be guessed.
+ * Each name must be a traveller on the expense sheet that no other member has.
+ */
+function invitePeople(key, cred, emails, names) {
   var trip = organiserAccess_(key, cred);
   var list = String(emails || '').split(/[\s,;]+/).map(normEmail_).filter(Boolean);
+  var tags = {};
+  Object.keys(names && typeof names === 'object' ? names : {}).forEach(function (k) {
+    var e = normEmail_(k), n = cleanName_(names[k]);
+    if (e && n) { tags[e] = n; list.push(e); }
+  });
   list = list.filter(function (e, i) { return list.indexOf(e) === i; }).slice(0, 20);
   if (!list.length) throw new Error('bademail');
+  var tagged = Object.keys(tags);
+  if (tagged.length) {
+    var data = getTripData_(trip, false, true);
+    var travellers = ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; });
+    var others = tripRows_(trip.key).filter(function (m) { return String(m.Status) !== 'Removed' && m.Name; });
+    var used = [];
+    tagged.forEach(function (e) {
+      var n = tags[e];
+      if (travellers.indexOf(n) < 0) throw new Error('empty');
+      if (used.indexOf(n) > -1 || others.some(function (m) { return m.Name === n && normEmail_(m.Email) !== e; })) throw new Error('taken');
+      used.push(n);
+    });
+  }
   var cache = CacheService.getScriptCache(), rk = 'invites-' + trip.key, n = Number(cache.get(rk) || 0);
   if (n + list.length > INVITES_PER_DAY) throw new Error('toomany');
   cache.put(rk, String(n + list.length), 86400);
@@ -93,9 +115,15 @@ function invitePeople(key, cred, emails) {
   try {
     list.forEach(function (e) {
       var r = rows.filter(function (m) { return normEmail_(m.Email) === e; })[0];
-      if (r && String(r.Status || 'Active') === 'Active') { already.push(e); return; }
-      if (r) membersUpdate_('Members', r._row, { 'Status': 'Invited', 'Role': 'Can edit', 'Added': nowText_(), 'Added by': ACCESS.email });
-      else membersAppend_('Members', { 'Trip': trip.key, 'Email': e, 'Role': 'Can edit', 'Added': nowText_(), 'Added by': ACCESS.email, 'Status': 'Invited' });
+      if (r && String(r.Status || 'Active') === 'Active') {
+        if (tags[e] && r.Name !== tags[e]) membersUpdate_('Members', r._row, { 'Name': tags[e] });
+        if (tags[e]) memberCacheClear_(trip.key, e);
+        already.push(e); return;
+      }
+      var vals = { 'Status': 'Invited', 'Role': 'Can edit', 'Added': nowText_(), 'Added by': ACCESS.email };
+      if (tags[e]) vals.Name = tags[e];
+      if (r) membersUpdate_('Members', r._row, vals);
+      else membersAppend_('Members', Object.assign({ 'Trip': trip.key, 'Email': e }, vals));
       memberCacheClear_(trip.key, e);
       sent.push(e);
     });
