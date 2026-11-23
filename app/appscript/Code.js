@@ -236,6 +236,9 @@ var API_FNS = {
   setMyName: function (a) { return setMyName(a[0], a[1], a[2]); },
   // organiser Manage (Manage.js, task 8)
   getPeople: function (a) { return getPeople(a[0], a[1]); },
+  addTraveller: function (a) { return addTraveller(a[0], a[1], a[2]); },
+  renameTraveller: function (a) { return renameTraveller(a[0], a[1], a[2], a[3]); },
+  removeTraveller: function (a) { return removeTraveller(a[0], a[1], a[2]); },
   invitePeople: function (a) { return invitePeople(a[0], a[1], a[2], a[3]); },
   resendInvite: function (a) { return resendInvite(a[0], a[1], a[2]); },
   removePerson: function (a) { return removePerson(a[0], a[1], a[2]); },
@@ -256,7 +259,7 @@ var API_FNS = {
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
-  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim'];
+  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim'];
 
 function doPost(e) {
   var out, req = null;
@@ -457,7 +460,7 @@ function accessInfo_(data, trip) {
   var a = ACCESS || {};
   if (a.kind === 'pin' || a.kind === 'key') data.deviceKey = deviceKey_(trip);
   if (a.kind === 'session' && !a.name) {
-    try { a.name = autoName_(trip, a.email, ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; })); }
+    try { a.name = autoName_(trip, a.email, travellerNames_(trip, data)); }
     catch (err) { logError_(err, { fn: 'autoName', trip: trip.key }); }
   }
   if (a.kind === 'session') data.me = { email: a.email, name: a.name || '', role: a.role || 'Can edit' };

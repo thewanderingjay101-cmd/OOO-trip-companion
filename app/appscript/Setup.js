@@ -93,6 +93,13 @@ function createDocFromHtml_(name, html, folderId) {
 
 /** The expense sheet's Setup tab values for a trip (travellers, groups, shares, currency, dates). */
 function setupSheetValues_(spec) {
+  if (spec.people) {  // Start a trip (25a): labels and groups from the app's people list
+    return peopleSetupValues_(spec.people).concat([
+      { range: 'Setup!C20', values: [[spec.currency || 'SGD']] },
+      { range: 'Setup!B22:C22', values: [['Local currency', spec.local || spec.currency || 'SGD']] },
+      { range: 'Setup!C35:C36', values: [[spec.start], [spec.end]] }
+    ]);
+  }
   var names = spec.travellers.slice(0, SETUP_MAX_TRAVELLERS);
   var rows = [];
   for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) rows.push(names[i] ? [names[i], 'Everyone', 1] : ['', '', '']);
@@ -125,6 +132,10 @@ function cleanSpec_(spec) {
     tripDays_(s.start, s.end).length <= SETUP_MAX_DAYS && s.organiser && /^[A-Z]{3}$/.test(s.currency) && /^[A-Z]{3}$/.test(s.local) &&
     /^[A-Za-z_]+\/[A-Za-z_\/-]+$|^UTC$/.test(s.tz);
   if (!ok) throw new Error('badtrip');
+  if (Array.isArray(spec.people) && spec.people.length) {
+    s.people = cleanPeople_(spec.people, s.organiser);
+    s.travellers = s.people.map(function (p) { return p.label; });
+  }
   if (!s.travellers.length) s.travellers = [s.organiser.split('@')[0].slice(0, 20)];
   return s;
 }
@@ -159,12 +170,24 @@ function createTrip_(spec) {
     membersAppend_('Members', { 'Trip': key, 'Email': spec.organiser, 'Role': 'Organiser', 'Name': spec.travellers[0] || '',
       'Added': nowText_(), 'Added by': 'Trip setup', 'Status': 'Active' });
     memberCacheClear_(key, spec.organiser);
+    var invited = [];
+    if (spec.people) {
+      // the app's list is the master for this trip; everyone else with an email is invited, already tagged
+      savePeople_(key, spec.people.map(function (p, i) { return { name: p.name, label: p.label, group: p.group, slot: i }; }), spec.organiser);
+      spec.people.slice(1).forEach(function (p) {
+        if (!p.email || p.email === spec.organiser) return;
+        membersAppend_('Members', { 'Trip': key, 'Email': p.email, 'Role': 'Can edit', 'Name': p.label,
+          'Added': nowText_(), 'Added by': spec.organiser, 'Status': 'Invited' });
+        memberCacheClear_(key, p.email);
+        invited.push(p.email);
+      });
+    }
     CacheService.getScriptCache().remove('trips-list');
-    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId };
+    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId, invited: invited };
   } finally { lock.releaseLock(); }
 }
 
-/** API: a signed-in person on the TRIP_CREATORS list sets up a new trip; they become its organiser. spec is JSON text. */
+/** API: a signed-in person who may create trips (canCreateTrips_) sets up a new trip; they become its organiser. spec is JSON text. */
 function createTrip(token, specJson) {
   var s = checkSession_(token);
   if (!s) throw new Error('signin');
@@ -174,7 +197,15 @@ function createTrip(token, specJson) {
   try { spec = JSON.parse(String(specJson || '{}')); } catch (err) { throw new Error('badtrip'); }
   spec.organiser = s.email;
   var t = createTrip_(spec);
-  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email) });
+  var sent = 0;
+  if (spec.invite !== false && t.invited && t.invited.length) {
+    var trip = { key: t.key, name: String(spec.name || '').trim().slice(0, 40), start: cellDate_(spec.start), end: cellDate_(spec.end) };
+    var from = (spec.people && spec.people[0] && String(spec.people[0].name || '').trim()) || s.email.split('@')[0];
+    t.invited.forEach(function (e) {
+      try { sendInvite_(trip, e, from); sent++; } catch (err) { if (err.message !== 'mailcap') logError_(err, { fn: 'createTrip', trip: t.key }); }
+    });
+  }
+  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email), invited: (t.invited || []).length, sent: sent });
 }
 
 /**

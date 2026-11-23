@@ -286,8 +286,11 @@ function tripsSheet(world, withOrganiser) {
   check(['Email log', 'Support', 'Trips'].every(t => t in M), 'new tabs: Email log, Support, Trips');
 
   // 35: the test backend with no provider writes to the outbox; nothing is sent
+  // with trip creation closed (live, no TRIP_CREATE = open), strangers get no code
+  delete w.props.APP_ENV;
   let r = api('requestCode', ['stranger@example.com', 'test']);
   check(r.ok && JSON.parse(r.result).sent === false && !w.sent.length, 'no code is sent to an email that is on no trip');
+  w.props.APP_ENV = 'test';
   r = api('requestCode', ['Organiser@Example.com', 'test']);
   check(r.ok && JSON.parse(r.result).sent === true, 'a code is sent to a trip member');
   const log = M['Email log'], lh = log[0];
@@ -409,7 +412,12 @@ function tripsSheet(world, withOrganiser) {
   w.ctx.createTrip_ = s2 => ({ key: '27-03-tokyo' });
   w.props.TRIP_CREATORS = 'organiser@example.com';
   check(api('createTrip', ['0'.repeat(64), '{}']).error === 'signin', 'only a live session can set up a trip');
-  check(api('createTrip', [ev.token, '{}']).error === 'notallowed', 'only emails on TRIP_CREATORS can set up a trip');
+  delete w.props.APP_ENV;
+  check(api('createTrip', [ev.token, '{}']).error === 'notallowed', 'live: only emails on TRIP_CREATORS can set up a trip');
+  w.props.TRIP_CREATE = 'open';
+  check(api('createTrip', [ev.token, '{}']).ok, 'live with TRIP_CREATE = open: anyone signed in can');
+  delete w.props.TRIP_CREATE; w.props.APP_ENV = 'test';
+  check(api('createTrip', [ev.token, '{}']).ok, 'test backend: anyone signed in can set up a trip (JY, 23 Nov 2026)');
 
   // 37: setupDemo registers the demo once from DEMO_DOC / DEMO_SHEET
   const tripsBefore = M.Trips.length; delete w.props.DEMO_TRIP;
@@ -548,6 +556,55 @@ function tripsSheet(world, withOrganiser) {
   check(open('zed@example.com').name === 'KA', 'the last member without a name gets the last free traveller');
   M.Members.push(['t-one', 'pat@example.com', 'Can edit', '', '', '', 'Active']);
   check(open('pat@example.com').name === '', 'no free traveller left: nothing is guessed');
+}
+
+// 10. Start a trip (25a): the app's people list is the master; the expense sheet's Setup tab follows it
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  check(w.ctx.labelFrom_('Jia Yi Lee') === 'JYL' && w.ctx.labelFrom_('kat') === 'KA', 'labels come from initials');
+  let threw = null; try { w.ctx.cleanPeople_([{ name: 'A', label: 'JY' }, { name: 'B', label: 'jy' }], 'o@example.com'); } catch (e) { threw = e; }
+  check(threw && threw.message === 'badpeople', 'two people can\'t share a label');
+  threw = null; try { w.ctx.cleanPeople_([{ name: 'A', group: 'g1' }, { name: 'B', group: 'g2' }, { name: 'C', group: 'g3' }, { name: 'D' }], 'o@example.com'); } catch (e) { threw = e; }
+  check(threw && threw.message === 'toomanygroups', 'the sheet holds 3 groups at most');
+  const ppl = w.ctx.cleanPeople_([{ name: 'Jay', label: 'JY', group: 'Lees', email: 'other@example.com' }, { name: 'Kat', group: 'Lees', email: 'kat@example.com' }, { name: 'Mo Wu' }], 'organiser@example.com');
+  check(ppl[0].email === 'organiser@example.com' && ppl[1].label === 'KA' && ppl[2].label === 'MW', 'the organiser is first, with their own email');
+  const sv = w.ctx.peopleSetupValues_(ppl);
+  check(sv[0].values[0].join() === 'JY,Lees,1' && sv[0].values[2].join() === 'MW,MW,1' && sv[1].values.map(r => r[0]).join() === 'Lees,MW,', 'sheet: groups, and a person left out is a group of one');
+  check(w.ctx.peopleSetupValues_(w.ctx.cleanPeople_([{ name: 'A' }, { name: 'B' }], 'o@example.com'))[0].values[1][1] === 'Everyone', 'nobody grouped: one group, Everyone');
+
+  // createTrip with people: folder, doc and sheet stubbed; Setup tab written, people saved, invites tagged
+  w.props.TEMPLATE_SHEET = 'tpl';
+  w.files.sx = { title: 'x', tabs: { Setup: [], Expenses: [[], ['', 'Date', 'Item', 'Cat', 'Amt', 'Cur', 'Paid by', 'Split', 'For', 'SGD'], ['', '1 Mar 2027', 'Dinner', 'Food', '10', 'SGD', 'MW', 'Everyone', 'JY, MW', '10']] } };
+  w.ctx.setupFolder_ = () => ({ createFolder: () => ({ getId: () => 'fold1' }) });
+  w.ctx.createDocFromHtml_ = () => 'docnew000000000000000000';
+  w.ctx.DriveApp.getFileById = () => ({ makeCopy: () => ({ getId: () => 'sx' }) });
+  const tok = w.ctx.newSession_('organiser@example.com', 'x'), S = 's:' + tok;
+  const made = res(api('createTrip', [tok, JSON.stringify({ name: 'Tokyo', place: 'Japan', start: '2027-03-01', end: '2027-03-04', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }, { name: 'Kat', email: 'kat@example.com' }, { name: 'Mo Wu', email: 'mo@example.com' }] })]));
+  check(made.key === '27-03-tokyo' && made.invited === 2 && made.sent === 2, 'createTrip with people: two invites sent');
+  const setup = w.files.sx.tabs.Setup;
+  check(setup[5][1] === 'JY' && setup[6][1] === 'KA' && setup[7][1] === 'MW' && setup[5][2] === 'Everyone', 'the expense sheet gets the travellers');
+  check(M.Members.some(m => m[0] === '27-03-tokyo' && m[1] === 'organiser@example.com' && m[3] === 'JY') &&
+    M.Members.some(m => m[0] === '27-03-tokyo' && m[1] === 'kat@example.com' && m[3] === 'KA' && m[6] === 'Invited'), 'members are tagged with their labels');
+  check(JSON.stringify(w.ctx.tripPeople_('27-03-tokyo').map(p => p.label)) === '["JY","KA","MW"]', 'the people list is stored for the trip');
+  const pp = res(api('getPeople', ['27-03-tokyo', S]));
+  check(pp.travellers && pp.travellers.length === 3, 'Manage gets the people list');
+  // add, rename, remove
+  res(api('addTraveller', ['27-03-tokyo', S, JSON.stringify({ name: 'Zed', email: 'zed@example.com' })]));
+  check(setup[8][1] === 'ZE' && M.Members.some(m => m[1] === 'zed@example.com' && m[3] === 'ZE'), 'add: a new row in the sheet and a tagged invite');
+  check(api('removeTraveller', ['27-03-tokyo', S, 'MW']).error === 'inuse', 'someone with expenses can\'t be removed');
+  res(api('renameTraveller', ['27-03-tokyo', S, 'MW', JSON.stringify({ name: 'Mo', label: 'MO' })]));
+  const ex = w.files.sx.tabs.Expenses[2];
+  check(setup[7][1] === 'MO' && ex[6] === 'MO' && ex[8] === 'JY, MO' && ex[7] === 'Everyone' && ex[2] === 'Dinner', 'rename: the sheet, Paid by and split cells follow; nothing else changes');
+  check(M.Members.some(m => m[1] === 'mo@example.com' && m[3] === 'MO'), 'rename: the member link follows');
+  res(api('removeTraveller', ['27-03-tokyo', S, 'ZE']));
+  check(!setup[8][1] && !w.ctx.tripPeople_('27-03-tokyo').some(p => p.label === 'ZE') && M.Members.some(m => m[1] === 'zed@example.com' && m[3] === ''), 'remove: the row clears and the name link goes; the member stays');
+  check(api('addTraveller', ['t-one', 's:' + w.ctx.newSession_('organiser@example.com', 'x'), '{"name":"Q"}']).error === 'notallowed', 'older trips keep the sheet as the master');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

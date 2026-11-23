@@ -74,7 +74,9 @@ function getPeople(key, cred) {
     return p;
   });
   return JSON.stringify({ organiser: org, me: { email: ACCESS.email, name: ACCESS.name, role: ACCESS.role },
-    access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people, icon: tripIcons_()[trip.key] || '' });
+    access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people, icon: tripIcons_()[trip.key] || '',
+    // app-made trips (25a): the people list the organiser edits; the expense sheet follows it
+    travellers: org ? tripPeople_(trip.key) : null });
 }
 
 /**
@@ -94,8 +96,7 @@ function invitePeople(key, cred, emails, names) {
   if (!list.length) throw new Error('bademail');
   var tagged = Object.keys(tags);
   if (tagged.length) {
-    var data = getTripData_(trip, false, true);
-    var travellers = ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; });
+    var travellers = travellerNames_(trip);
     var others = tripRows_(trip.key).filter(function (m) { return String(m.Status) !== 'Removed' && m.Name; });
     var used = [];
     tagged.forEach(function (e) {
@@ -193,8 +194,7 @@ function linkName(key, cred, email, name) {
   var r = memberRow_(trip, email);
   name = cleanName_(name);
   if (name) {
-    var data = getTripData_(trip, false, true);
-    var names = ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; });
+    var names = travellerNames_(trip);
     if (names.indexOf(name) < 0) throw new Error('empty');
     if (tripRows_(trip.key).some(function (m) { return m.Name === name && String(m.Status) !== 'Removed' && normEmail_(m.Email) !== normEmail_(email); })) throw new Error('taken');
   }
