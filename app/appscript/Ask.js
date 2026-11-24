@@ -131,35 +131,54 @@ function retryAsks_(trip, id, rows) {
   finally { if (lock) lock.releaseLock(); }
 }
 
+/** The GRANT_SPEC script property as {credits, ref, note, trips, emails}, or null when unset. Throws if it's wrong. */
+function grantSpec_() {
+  var raw = String(PropertiesService.getScriptProperties().getProperty('GRANT_SPEC') || '').trim();
+  if (!raw) return null;
+  var spec = JSON.parse(raw);
+  var n = Math.floor(Number(spec.credits) || 0);
+  if (n < 1 || n > 500) throw new Error('GRANT_SPEC: credits must be 1 to 500');
+  var emails = {};
+  (spec.emails || []).forEach(function (e) { if (normEmail_(e)) emails[normEmail_(e)] = true; });
+  return { credits: n, ref: String(spec.ref || ('GRANT-' + n)).replace(/[^A-Za-z0-9-]/g, '').slice(0, 40),
+    note: String(spec.note || 'Gift from Just Follow').slice(0, 80), trips: (spec.trips || []).map(String), emails: emails };
+}
+
+/** True when the spec covers this email: listed, or on one of its trips (Members row not Removed). */
+function grantCovers_(spec, email, members) {
+  email = normEmail_(email);
+  if (!email) return false;
+  if (spec.emails[email]) return true;
+  if (!spec.trips.length) return false;
+  return (members || membersRows_('Members')).some(function (r) {
+    return spec.trips.indexOf(String(r.Trip)) >= 0 && String(r.Status) !== 'Removed' && normEmail_(r.Email) === email;
+  });
+}
+
 /**
  * Editor runner: gives free credits to a list of people, once. Script property GRANT_SPEC holds JSON:
  *   {"credits": 50, "trips": ["<trip key>", ...], "emails": ["a@b.com", ...], "ref": "FRIENDS-50", "note": "Gift from Just Follow"}
  * Everyone on the named trips (Members rows not Removed, joined or invited) plus the listed emails gets the
- * credits as a Gift row that lapses in 18 months. An email that already has a row with this ref is skipped, so
- * running it again only adds people who are new since. Credits belong to the email: someone who hasn't signed
- * in yet finds them in their wallet when they do. Logs who got what. Works the same on test and live.
+ * credits as a Gift row that lapses in 18 months. An email that already has a row with this ref is skipped.
+ * Since 25 Nov 2026 nobody has to run this again for people who join later: while GRANT_SPEC is set and credits
+ * are on, anyone it covers gets the gift the first time their wallet is read (ensureWelcome_ in Credits.js).
+ * Running it still gives everyone covered theirs at once. Logs who got what. Works the same on test and live.
  */
 function grantCredits() {
-  var spec = JSON.parse(PropertiesService.getScriptProperties().getProperty('GRANT_SPEC') || '{}');
-  var n = Math.floor(Number(spec.credits) || 0);
-  if (n < 1 || n > 500) throw new Error('GRANT_SPEC: credits must be 1 to 500');
-  var ref = String(spec.ref || ('GRANT-' + n)).replace(/[^A-Za-z0-9-]/g, '').slice(0, 40);
-  var note = String(spec.note || 'Gift from Just Follow').slice(0, 80);
-  var trips = (spec.trips || []).map(String), want = {};
-  (spec.emails || []).forEach(function (e) { want[normEmail_(e)] = 'listed'; });
-  if (trips.length) membersRows_('Members').forEach(function (r) {
-    if (trips.indexOf(String(r.Trip)) >= 0 && String(r.Status) !== 'Removed' && normEmail_(r.Email)) want[normEmail_(r.Email)] = want[normEmail_(r.Email)] || String(r.Trip);
-  });
+  var spec = grantSpec_();
+  if (!spec) throw new Error('GRANT_SPEC: set the script property first');
+  var members = membersRows_('Members'), want = {};
+  Object.keys(spec.emails).forEach(function (e) { want[e] = true; });
+  members.forEach(function (r) { var e = normEmail_(r.Email); if (e && grantCovers_(spec, e, members)) want[e] = true; });
   var have = {};
-  membersRows_('Credit log').forEach(function (r) { if (String(r.Reference) === ref) have[normEmail_(r.Email)] = true; });
+  membersRows_('Credit log').forEach(function (r) { if (String(r.Reference) === spec.ref) have[normEmail_(r.Email)] = true; });
   var lapses = isoDay_(addMonths_(new Date(), FREE_MONTHS)), given = [], skipped = [];
   Object.keys(want).forEach(function (e) {
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return;
     if (have[e]) { skipped.push(e); return; }
-    creditRow_({ email: e, change: n, source: 'Gift', ref: ref, lapses: lapses, note: note, by: 'Just Follow' });
+    creditRow_({ email: e, change: spec.credits, source: 'Gift', ref: spec.ref, lapses: lapses, note: spec.note, by: 'Just Follow' });
     given.push(e);
   });
-  Logger.log('%s: gave %s credits to %s people: %s', ref, n, given.length, given.join(', ') || '(nobody new)');
+  Logger.log('%s: gave %s credits to %s people: %s', spec.ref, spec.credits, given.length, given.join(', ') || '(nobody new)');
   if (skipped.length) Logger.log('Already had them: %s', skipped.join(', '));
-  return { ref: ref, given: given, skipped: skipped };
+  return { ref: spec.ref, given: given, skipped: skipped };
 }

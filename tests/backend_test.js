@@ -614,6 +614,26 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.creditState_('other@example.com', '2026-11-23').balance === 50, 'someone who hasn\'t signed in yet has the 50 credits waiting');
   g = w.ctx.grantCredits();
   check(g.given.length === 0 && g.skipped.length === 4, 'running it again gives nothing twice');
+  // someone who joins a listed trip later gets the gift when their wallet is first read, no editor run (25 Nov 2026)
+  M.Members.push(['t-two', 'late@example.com', 'Can edit', '', '', '', 'Active']);
+  const L = 's:' + w.ctx.newSession_('late@example.com', 'x');
+  let lw = res(api('getWallet', ['t-two', L]));
+  check(lw.balance === 55, 'a friend who joins a GRANT_SPEC trip later gets the 50 (plus welcome) on first wallet read');
+  lw = res(api('getWallet', ['t-two', L]));
+  check(lw.balance === 55 && M['Credit log'].filter(x => x[1] === 'late@example.com' && x[4] === 'FRIENDS-50').length === 1, 'and only once');
+  const spec = w.ctx.grantSpec_();
+  check(!w.ctx.grantCovers_(spec, 'stranger@example.com') && !w.ctx.grantCovers_(spec, 'gone@example.com'), 'nobody outside the spec (or Removed) gets it');
+  check(w.ctx.grantCredits().given.length === 0, 'grantCredits then has nobody new');
+  // unlimited credits for UNLIMITED_EMAILS (25 Nov 2026)
+  w.props.UNLIMITED_EMAILS = 'someone@example.com, EV@example.com';
+  let uw = res(api('getWallet', ['t-one', E]));
+  check(uw.unlimited === true && uw.balance > 100000, 'an UNLIMITED_EMAILS person never runs out');
+  const giftRows = M['Credit log'].length;
+  uw = res(api('giftCredits', ['t-one', E, 'late@example.com', 100]));
+  const got = M['Credit log'].slice(giftRows).filter(x => x[1] === 'late@example.com');
+  check(uw.unlimited && got.length && got.every(x => x[6] < '9999'), 'their gifts arrive with a normal 18-month lapse date');
+  delete w.props.UNLIMITED_EMAILS;
+  check(!res(api('getWallet', ['t-one', E])).unlimited, 'off again once they are taken off the list');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

@@ -97,7 +97,23 @@ function creditState_(email, today, allRows) {
   var good = buckets.filter(function (b) { return b.left > 0 && b.lapses >= today; });
   var lapsed = buckets.filter(function (b) { return b.left > 0 && b.lapses < today; }).map(function (b) { return { n: b.left, on: b.lapses }; });
   good.sort(function (a, b) { return a.lapses < b.lapses ? -1 : a.lapses > b.lapses ? 1 : 0; });
-  return { balance: good.reduce(function (a, b) { return a + b.left; }, 0), buckets: good, lapsed: lapsed, rows: rows };
+  var real = good.reduce(function (a, b) { return a + b.left; }, 0), unl = unlimited_(email);
+  // unlimited (JY, 25 Nov 2026): a pool that never runs out, spent after the person's own credits
+  if (unl) good.push({ left: UNLIMITED_POOL, lapses: '9999-12-31', source: 'Unlimited' });
+  return { balance: real + (unl ? UNLIMITED_POOL : 0), real: real, unlimited: unl, buckets: good, lapsed: lapsed, rows: rows };
+}
+
+/**
+ * Unlimited credits (JY, 25 Nov 2026): script property UNLIMITED_EMAILS, a comma separated list. Those people
+ * never run out. Their Apply now, questions and gifts are still logged as usual; gifts they give lapse like free
+ * credits (18 months).
+ */
+var UNLIMITED_POOL = 1000000;
+function unlimited_(email) {
+  email = normEmail_(email);
+  if (!email) return false;
+  return String(PropertiesService.getScriptProperties().getProperty('UNLIMITED_EMAILS') || '').split(/[\s,;]+/)
+    .map(normEmail_).indexOf(email) > -1;
 }
 
 /** Which buckets n credits would come out of now (soonest-lapsing first): [{n, lapses}]. Throws 'nocredits'. */
@@ -107,7 +123,7 @@ function creditTake_(st, n) {
   st.buckets.forEach(function (b) {
     if (!need) return;
     var take = Math.min(b.left, need);
-    if (take) { out.push({ n: take, lapses: b.lapses }); need -= take; }
+    if (take) { out.push({ n: take, lapses: b.source === 'Unlimited' ? isoDay_(addMonths_(new Date(), FREE_MONTHS)) : b.lapses }); need -= take; }
   });
   return out;
 }
@@ -119,12 +135,27 @@ function creditRow_(o) {
 
 function newRef_(prefix) { return prefix + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase(); }
 
-/** 5 welcome credits, once per person, the first time their wallet is read. */
+/**
+ * 5 welcome credits, once per person, the first time their wallet is read. Also gives the GRANT_SPEC gift
+ * (grantCredits in Ask.js) to anyone it covers who doesn't have it yet, so friends who join a listed trip later
+ * get theirs when they first open their wallet, with no editor run (JY, 25 Nov 2026). Returns true if it added any.
+ */
 function ensureWelcome_(email, st) {
-  if (st.rows.some(function (r) { return String(r.Source) === 'Welcome'; })) return false;
-  creditRow_({ email: email, change: WELCOME_CREDITS, source: 'Welcome', ref: newRef_('WEL'), lapses: isoDay_(addMonths_(new Date(), FREE_MONTHS)),
-    note: 'Welcome credits' });
-  return true;
+  var added = false;
+  if (!st.rows.some(function (r) { return String(r.Source) === 'Welcome'; })) {
+    creditRow_({ email: email, change: WELCOME_CREDITS, source: 'Welcome', ref: newRef_('WEL'), lapses: isoDay_(addMonths_(new Date(), FREE_MONTHS)),
+      note: 'Welcome credits' });
+    added = true;
+  }
+  try {
+    var spec = grantSpec_();
+    if (spec && !st.rows.some(function (r) { return String(r.Reference) === spec.ref; }) && grantCovers_(spec, email)) {
+      creditRow_({ email: email, change: spec.credits, source: 'Gift', ref: spec.ref, lapses: isoDay_(addMonths_(new Date(), FREE_MONTHS)),
+        note: spec.note, by: 'Just Follow' });
+      added = true;
+    }
+  } catch (err) { logError_(err, { fn: 'ensureWelcome', detail: 'GRANT_SPEC' }); }
+  return added;
 }
 
 /** The wallet as the page shows it. */
@@ -143,7 +174,7 @@ function walletFor_(trip, email) {
     var n = st.buckets.filter(function (b) { return b.lapses === first.lapses; }).reduce(function (a, b) { return a + b.left; }, 0);
     if (first.lapses < '9999') soon = { n: n, on: first.lapses };
   }
-  return { on: true, balance: st.balance, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
+  return { on: true, balance: st.balance, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
     cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key) };
 }
 

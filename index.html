@@ -1815,6 +1815,8 @@ function startApp(DATA) {
       function () { walletLoading = false; state.wallet = state.wallet || false; render(); });
   }
   function credN(n) { return n + ' credit' + (n === 1 ? '' : 's'); }
+  // the wallet's balance in words: "Unlimited credits" for people on UNLIMITED_EMAILS (JY, 25 Nov 2026)
+  function balN(W) { return W && W.unlimited ? 'Unlimited credits' : credN((W && W.balance) || 0); }
   function fmtDay(iso) {
     var d = new Date(String(iso).slice(0, 10) + 'T12:00:00Z');
     return isNaN(d) ? String(iso) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -1835,7 +1837,7 @@ function startApp(DATA) {
     if (!W) return '<section class="section"><h3>Credits</h3><p class="hint">Couldn\'t load your credits. Pull down to try again.</p></section>';
     var tx = W.tx || [], all = !!state.walletAll;
     return '<section class="section"><h3>Credits</h3>' +
-      '<div class="wal-bal"><b>' + W.balance + '</b><span>' + (W.balance === 1 ? 'credit' : 'credits') + '</span></div>' +
+      (W.unlimited ? '<div class="wal-bal"><b>Unlimited</b><span>credits</span></div>' : '<div class="wal-bal"><b>' + W.balance + '</b><span>' + (W.balance === 1 ? 'credit' : 'credits') + '</span></div>') +
       '<p class="hint">1 credit = 1 update. Everything waiting goes in at once.</p>' +
       (W.lapse ? '<p class="hint">' + W.lapse.n + ' lapse on ' + esc(fmtDay(W.lapse.on)) + '.</p>' : '') +
       '<div class="actions"><button type="button" class="btn duck" data-wal-buy>Buy credits</button><button type="button" class="btn" data-wal-gift' + (W.balance ? '' : ' disabled') + '>Gift credits</button></div>' +
@@ -1861,7 +1863,7 @@ function startApp(DATA) {
     var W = state.wallet || {}, n = Math.min(state.giftN || 1, W.balance || 1);
     state.giftN = n;
     var ppl = W.people || [], pick = state.giftPick || (ppl.length ? '' : 'other');
-    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You have ' + credN(W.balance || 0) + '.</p>' +
+    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You have ' + (W.unlimited ? 'unlimited credits' : credN(W.balance || 0)) + '.</p>' +
       (msg ? '<p class="hint" role="alert" style="color:var(--persimmon)">' + esc(msg) + '</p>' : '') +
       '<div class="gift-ppl" role="group" aria-label="Who gets them">' + ppl.map(function (p) {
         return '<button type="button" class="gp" data-gift-p="' + esc(p.id) + '" aria-pressed="' + (pick === p.id) + '"><span class="av">' + esc(p.initials) + '</span><span class="gn">' + esc(p.name) + '</span></button>';
@@ -1926,7 +1928,7 @@ function startApp(DATA) {
     if (W === undefined) loadWallet();
     var bal = W ? W.balance : null, n = wait.length;
     var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b>' +
-      (bal !== null ? '<span class="hint" style="margin:0">' + credN(bal) + '</span>' : '') + '</div>' +
+      (bal !== null ? '<span class="hint" style="margin:0">' + balN(W) + '</span>' : '') + '</div>' +
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
     if (runningNow()) h += '<p class="hint">Updating now. Pull down in a few minutes.</p>';
     else if (n) h += '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply all · 1 credit') + '</button>';
@@ -1948,7 +1950,7 @@ function startApp(DATA) {
     }
     if ((el = e.target.closest('[data-gift-n]'))) {
       var ge = document.getElementById('gift-e'); if (ge) state.giftTo = ge.value;
-      var max = Math.max(1, (state.wallet && state.wallet.balance) || 1);
+      var max = Math.max(1, Math.min(100, (state.wallet && state.wallet.balance) || 1));
       state.giftN = Math.max(1, Math.min(max, (state.giftN || 1) + Number(el.getAttribute('data-gift-n')))); giftSheet(); return true;
     }
     if ((el = e.target.closest('[data-wal-pack]'))) {
@@ -1958,7 +1960,7 @@ function startApp(DATA) {
         function (json) {
           state.walBusy = false; state.wallet = JSON.parse(json); render();
           var b = state.wallet.bought || {};
-          sheetOpen('<h3>' + credN(b.credits || 0) + ' added</h3><p class="hint">You now have ' + credN(state.wallet.balance) + '.' + (state.wallet.sim ? ' (Pretend money.)' : '') + '</p>' +
+          sheetOpen('<h3>' + credN(b.credits || 0) + ' added</h3><p class="hint">You now have ' + balN(state.wallet) + '.' + (state.wallet.sim ? ' (Pretend money.)' : '') + '</p>' +
             '<button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">Keep them</button>' +
             '<button type="button" class="btn" data-wal-gift style="justify-content:center;min-height:44px">Gift some</button>');
         },
