@@ -259,6 +259,28 @@ function setTripAccess(key, cred, mode) {
   return JSON.stringify({ access: mode });
 }
 
+/**
+ * API: changes the trip's PIN (organiser, PIN trips only). 4 digits, not an easy one (badpin), not one another trip
+ * uses (pintaken). Stored in the Members sheet's Trip settings tab (Setting "PIN"), which wins over the PIN the trip
+ * was set up with, so the private Trips sheet is never written. The old PIN and every Home Screen icon made with it
+ * stop working; signed-in people are not affected.
+ */
+function setTripPin(key, cred, pin) {
+  var trip = organiserAccess_(key, cred);
+  if (!pinOpen_(trip)) throw new Error('notallowed');
+  pin = String(pin || '').trim();
+  if (!/^\d{4}$/.test(pin) || weakPin_(pin)) throw new Error('badpin');
+  if (pin === String(trip.pin || '').trim()) return JSON.stringify({ pin: pin });
+  if (getTrips_(true).some(function (t) { return t.key !== trip.key && String(t.pin || '').trim() === pin; })) throw new Error('pintaken');
+  var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'pin'; })[0];
+  var vals = { 'Value': pin, 'Updated': nowText_(), 'Updated by': ACCESS.email };
+  if (row) membersUpdate_('Trip settings', row._row, vals);
+  else membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': 'PIN' }, vals));
+  CacheService.getScriptCache().remove('trips-list');
+  getTrips_(true);
+  return JSON.stringify({ pin: pin });
+}
+
 /* ---------- Trip picture ----------
  * Anyone on the trip can replace the generated tile on Your trips with a photo, for everyone on the trip. The page crops and shrinks it to a
  * 192px JPEG first, so it is stored as a small data URL in the Trip settings tab (Setting "Icon"), one row per trip,

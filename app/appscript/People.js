@@ -45,7 +45,7 @@ function checkPeople_(people) {
     if (labels[k] || (p.email && emails[p.email])) throw new Error('badpeople');
     labels[k] = 1; if (p.email) emails[p.email] = 1;
   });
-  if (groupNames_(people).length > PEOPLE_GROUP_SLOTS) throw new Error('toomanygroups');
+  if (groupNames_(people).length > PEOPLE_GROUP_SLOTS && !allOnOwn_(people)) throw new Error('toomanygroups');
   return people;
 }
 
@@ -59,6 +59,15 @@ function cleanPeople_(list, organiser) {
 function groupOf_(p, people) {
   if (!people.some(function (x) { return x.group; })) return 'Everyone';
   return p.group || p.label;
+}
+
+/**
+ * Everyone is their own group (a sheet where each traveller's group is their own name, like Danang): nobody is really
+ * grouped, so there is no limit of 3. Anyone past the sheet's 3 group rows just has no group total; settling by person
+ * covers them.
+ */
+function allOnOwn_(people) {
+  return people.length > 0 && people.every(function (p) { return groupOf_(p, people) === p.label; });
 }
 
 function groupNames_(people) {
@@ -181,7 +190,7 @@ function writePeople_(trip, people) {
   groups.forEach(function (g) {
     if (slots.indexOf(g) > -1) return;
     var free = slots.indexOf('');
-    if (free < 0) throw new Error('toomanygroups');
+    if (free < 0) { if (allOnOwn_(people)) return; throw new Error('toomanygroups'); }
     slots[free] = g;
   });
   slots.forEach(function (g, i) { if ((gcur[i] || '') !== g) data.push({ range: 'Setup!B' + (15 + i), values: [[g]] }); });

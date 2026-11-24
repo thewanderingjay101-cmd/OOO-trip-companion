@@ -707,12 +707,11 @@ function tripsSheet(world, withOrganiser) {
   let P = res(api('getPeople', ['t-one', S]));
   check(P.travellers && P.travellers.map(t => t.label).join() === 'JY,MN,LL', 'an older trip copies its travellers from the sheet the first time Manage opens');
   check(w.files[SID].tabs.Setup[6][3] === 2, 'copying only reads the sheet');
-  // a new traveller with no free group slot on the sheet: they must pay with an existing group
-  check(api('addTraveller', ['t-one', S, JSON.stringify({ name: 'Kat Tan', role: 'View only' })]).error === 'toomanygroups', 'no free group row: refused, nothing written');
-  check(!w.files[SID].tabs.Setup[8] || !w.files[SID].tabs.Setup[8][1], 'and the sheet is unchanged');
-  P = res(api('addTraveller', ['t-one', S, JSON.stringify({ name: 'Kat Tan', label: 'KT', group: 'LL', email: 'Kat@Example.com', role: 'View only' })]));
+  // everyone is on their own (each group is their own name): a 4th traveller is on their own too, with no group row needed
+  P = res(api('addTraveller', ['t-one', S, JSON.stringify({ name: 'Kat Tan', label: 'KT', email: 'Kat@Example.com', role: 'View only' })]));
   const st = w.files[SID].tabs.Setup;
-  check(st[8][1] === 'KT' && st[8][2] === 'LL' && st[8][3] === 1, 'add: the next empty Setup row gets label, group and share 1');
+  check(st[8][1] === 'KT' && st[8][2] === 'KT' && st[8][3] === 1, 'add: the next empty Setup row gets label, their own group and share 1');
+  check(st[14][1] === 'JY' && st[15][1] === 'MN' && st[16][1] === 'LL', 'all on their own: the 3 group rows stay as they were, no toomanygroups');
   check(st[5].join() === ',JY,JY,1' && st[6].join() === ',MN,MN,2' && st[7].join() === ',LL,LL,1' && st[14][1] === 'JY' && st[16][1] === 'LL', 'existing travellers, shares and groups are untouched');
   check(JSON.stringify(w.files[SID].tabs.Expenses) === before, 'expenses are never touched');
   check(M.Members.some(m => m[1] === 'kat@example.com' && m[2] === 'View only' && m[3] === 'KT' && m[6] === 'Invited'), 'they are invited as View only, tagged KT');
@@ -749,6 +748,18 @@ function tripsSheet(world, withOrganiser) {
   check(M.Members.some(m => m[1] === 'kat@example.com' && m[2] === 'Can edit'), 'setRole: View only to Can edit');
   check(api('setRole', ['t-one', S, 'mum@example.com', 'Can edit']).error === 'notallowed', 'a viewer can\'t be switched to a traveller role');
   check(api('setRole', ['t-one', S, 'organiser@example.com', 'View only']).error === 'notallowed', 'the organiser can\'t be switched');
+  // a real group plus people on their own: the 3 group rows are a real limit
+  check(w.ctx.allOnOwn_([{ label: 'A', group: 'A' }, { label: 'B', group: 'B' }]) && !w.ctx.allOnOwn_([{ label: 'A', group: 'Lees' }, { label: 'B', group: 'Lees' }]), 'allOnOwn_ tells individuals from real groups');
+  let thr = null; try { w.ctx.checkPeople_([{ label: 'A', group: 'G' }, { label: 'B', group: 'G' }, { label: 'C' }, { label: 'D' }, { label: 'E' }]); } catch (e) { thr = e; }
+  check(thr && thr.message === 'toomanygroups', 'with a real group, more than 3 groups is refused');
+  // change the trip PIN: stored in Trip settings, wins over the Trips sheet, old PIN stops working
+  check(api('setTripPin', ['t-one', S, '1234']).error === 'badpin', 'an easy PIN is refused');
+  w.files[w.props.TRIPS_SHEET].tabs.Trips[2][6] = '5821'; w.cacheStore['trips-list'] && delete w.cacheStore['trips-list'];
+  check(api('setTripPin', ['t-one', S, '5821']).error === 'pintaken', 'another trip\'s PIN is refused');
+  check(api('setTripPin', ['t-one', K, '4817']).error === 'notorganiser', 'only the organiser can change the PIN');
+  check(res(api('setTripPin', ['t-one', S, '4817'])).pin === '4817', 'the organiser changes the PIN');
+  check(w.ctx.getTrips_(true).find(t => t.key === 't-one').pin === '4817' && w.files[w.props.TRIPS_SHEET].tabs.Trips[1][6] === '1111', 'the new PIN wins; the private Trips sheet is not written');
+  check(api('openTrip', ['t-one', '1111', {}, false]).error && api('openTrip', ['t-one', '4817', {}, false]).ok, 'the old PIN stops working, the new one opens the trip');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

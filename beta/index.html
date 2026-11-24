@@ -2534,7 +2534,7 @@ function startApp(DATA) {
     return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
       bademail: 'Check the email addresses.', mailcap: 'The app has sent its emails for today. Try again tomorrow.',
       taken: 'Someone else on the trip already has that name.', empty: 'That name isn\'t on the trip\'s expense sheet.', self: 'You can\'t remove the organiser.',
-      notallowed: 'This trip never had a PIN, so it stays sign-in only.', inuse: 'They have expenses on the sheet, so they stay. You can rename them instead.', badpeople: 'Check the name and initials: each traveller needs their own.', onalready: 'That email is already on the trip.', sheetrow: 'The expense sheet has someone in that row the app doesn\'t know about. Nothing was changed.', viewonly: 'View only people can\'t do that.', toomanygroups: 'The expense sheet splits between up to 3 groups.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
+      notallowed: 'This trip never had a PIN, so it stays sign-in only.', inuse: 'They have expenses on the sheet, so they stay. You can rename them instead.', badpeople: 'Check the name and initials: each traveller needs their own.', onalready: 'That email is already on the trip.', sheetrow: 'The expense sheet has someone in that row the app doesn\'t know about. Nothing was changed.', viewonly: 'View only people can\'t do that.', badpin: 'Pick a PIN that\'s harder to guess: 4 digits, not 1111 or 1234.', pintaken: 'Another trip uses that PIN. Pick a different one.', toomanygroups: 'The expense sheet splits between up to 3 groups.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
       'Couldn\'t do that. Check your connection and try again.' + refT(err);
   }
   function mgCall(fn, extra, okMsg) {
@@ -2668,7 +2668,9 @@ function startApp(DATA) {
     }).join('') + '</div>' : '<p class="hint">Nobody has joined yet.</p>') + '</section>';
     h += '<section class="section"><h3>How people open the trip</h3>' + (P.access === 'pin' ?
       '<p class="hint">PIN or sign-in. You can\'t see who uses the PIN. Once everyone has joined, move to sign-in only.</p>' +
-      (P.pin ? '<p class="mg-pin">Trip PIN <b>' + esc(P.pin) + '</b></p>' : '') +
+      // hidden until tapped, so it isn't on show whenever Manage is open (JY, 25 Nov 2026)
+      (P.pin ? '<p class="mg-pin">Trip PIN <b>' + (state.pinShown ? esc(P.pin) : '••••') + '</b> <button type="button" class="linkbtn" data-pin-show>' + (state.pinShown ? 'Hide' : 'Show') + '</button></p>' +
+        '<button type="button" class="btn" data-pin-change style="align-self:flex-start">Change PIN</button>' : '') +
       '<button type="button" class="btn" data-mg-access="signin" style="align-self:flex-start">Move to sign-in only</button>' :
       '<p class="hint">Sign-in only. Only the people above can open the trip, each with their own email.</p>' +
       (P.hasPin ? '<button type="button" class="btn" data-mg-access="pin" style="align-self:flex-start">Turn the PIN back on</button>' : '')) + '</section>';
@@ -2704,13 +2706,15 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-tv-add]')) {
       // the expense sheet's groups (up to 3); a new traveller is their own group unless they pay with one of these
-      var tl = (state.people && state.people.travellers) || [], gs = [];
-      if (tl.some(function (t) { return t.group; })) tl.forEach(function (t) { var g = t.group || t.label; if (gs.indexOf(g) < 0) gs.push(g); });
+      // only real groups count (a group someone is in that isn't just their own name); everyone on their own means no groups
+      var tl = (state.people && state.people.travellers) || [], gs = [], solo = 0;
+      tl.forEach(function (t) { var g = t.group || ''; if (g && g !== t.label) { if (gs.indexOf(g) < 0) gs.push(g); } else solo++; });
+      var full = gs.length && gs.length + solo >= 3;
       sheetOpen('<h3>Add a traveller</h3><form id="tv-f" class="mg-in tv-f">' +
         '<label for="tv-n" class="hint" style="margin:0">Name</label><input id="tv-n" name="n" maxlength="30" required autocomplete="off">' +
         '<label for="tv-l" class="hint" style="margin:0">Initials or alias for expenses</label><input id="tv-l" name="l" maxlength="12" required autocomplete="off" autocapitalize="characters" style="max-width:8em">' +
         '<p class="hint" style="margin:0">How they show in expenses, requests and votes. Each traveller\'s is different.</p>' +
-        (gs.length ? '<label for="tv-g" class="hint" style="margin:0">Pays together with</label><select id="tv-g" name="g">' + (gs.length < 3 ? '<option value="">On their own</option>' : '') + gs.map(function (g) { return '<option>' + esc(g) + '</option>'; }).join('') + '</select>' + (gs.length < 3 ? '' : '<p class="hint" style="margin:0">The expense sheet splits between 3 groups at most, so pick who they pay with.</p>') : '') +
+        (gs.length ? '<label for="tv-g" class="hint" style="margin:0">Pays together with</label><select id="tv-g" name="g">' + (full ? '' : '<option value="">On their own</option>') + gs.map(function (g) { return '<option>' + esc(g) + '</option>'; }).join('') + '</select>' + (full ? '<p class="hint" style="margin:0">The expense sheet splits between 3 groups at most, so pick who they pay with.</p>' : '') : '') +
         '<label for="tv-e" class="hint" style="margin:0">Email (optional)</label><input id="tv-e" name="e" type="email" autocapitalize="off" spellcheck="false" placeholder="To send them an invite">' +
         mgRights('Can edit') +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Add traveller</button>' +
@@ -2803,6 +2807,24 @@ function startApp(DATA) {
       return true;
     }
     if (e.target.closest('[data-mg-remove-ok]')) { mgCall('removePerson', [state.mgEmail], 'Removed ' + state.mgEmail + '.'); return true; }
+    if (e.target.closest('[data-pin-show]')) { state.pinShown = !state.pinShown; render(); return true; }
+    if (e.target.closest('[data-pin-change]')) {
+      var sug = function () { for (;;) { var x = String(1000 + Math.floor(Math.random() * 9000)); if (!/^(\d)\1{3}$/.test(x) && '0123456789'.indexOf(x) < 0 && '9876543210'.indexOf(x) < 0) return x; } };
+      sheetOpen('<h3>Change the trip PIN</h3><p class="hint">The old PIN stops working at once, and so does every Home Screen icon made with it. People who sign in with their email aren\'t affected. Share the new PIN with anyone who uses the PIN.</p>' +
+        '<form id="pin-f" class="mg-in tv-f"><label for="pin-n" class="hint" style="margin:0">New PIN (4 digits)</label>' +
+        '<div style="display:flex;gap:8px;align-items:center"><input id="pin-n" name="p" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" value="' + sug() + '" style="max-width:7em;letter-spacing:.25em;text-align:center">' +
+        '<button type="button" class="btn" data-pin-gen aria-label="Suggest another PIN">↻</button></div>' +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Change PIN</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+      var pf = document.getElementById('pin-f');
+      pf.querySelector('[data-pin-gen]').addEventListener('click', function () { pf.elements.p.value = sug(); });
+      pf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var np = pf.elements.p.value.trim();
+        mgCall('setTripPin', [np], function (r) { if (state.people) state.people.pin = r.pin; state.pinShown = true; return 'The trip PIN is now ' + r.pin + '. The old one no longer works.'; });
+      });
+      return true;
+    }
     if ((el = e.target.closest('[data-mg-access]'))) {
       var mode = el.getAttribute('data-mg-access'), w = ((state.people && state.people.people) || []).filter(function (x) { return x.status === 'Invited'; }).length;
       sheetOpen((mode === 'signin' ?

@@ -153,6 +153,8 @@ function getTrips_(fresh) {
       st.forEach(function (r) {
         var t = byKey[String(r[0] || '')];
         if (t && String(r[1] || '').trim().toLowerCase() === 'access') t.access = String(r[2] || '').trim().toLowerCase();
+        // a PIN the organiser changed in Manage people (setTripPin) wins over the one the trip was set up with
+        if (t && String(r[1] || '').trim().toLowerCase() === 'pin' && /^\d{4}$/.test(String(r[2] || '').trim())) t.pin = String(r[2]).trim();
       });
     } catch (err) { console.error('Trip settings unreadable: ' + err.message); }
   }
@@ -242,6 +244,7 @@ var API_FNS = {
   inviteTraveller: function (a) { return inviteTraveller(a[0], a[1], a[2], a[3], a[4]); },
   addViewer: function (a) { return addViewer(a[0], a[1], a[2]); },
   setRole: function (a) { return setRole(a[0], a[1], a[2], a[3]); },
+  setTripPin: function (a) { return setTripPin(a[0], a[1], a[2]); },
   invitePeople: function (a) { return invitePeople(a[0], a[1], a[2], a[3]); },
   resendInvite: function (a) { return resendInvite(a[0], a[1], a[2]); },
   removePerson: function (a) { return removePerson(a[0], a[1], a[2]); },
