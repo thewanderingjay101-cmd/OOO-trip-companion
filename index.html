@@ -639,6 +639,68 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .demo-bar { background: var(--accent-soft); color: var(--ink); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
 .newtrip { display: flex; flex-direction: column; gap: 8px; }
 .yt-list + .newtrip.gate, .nocard + .newtrip.gate, .gate + .newtrip.gate { margin-top: 22px; }
+.st-hero { text-align: center; display: flex; flex-direction: column; gap: 12px; margin-top: 8vh; }
+.st-hero h2 { margin: 0; font-size: 26px; }
+.st-duck { font-size: 44px; line-height: 1; }
+.st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-chip { min-height: 40px; min-width: 52px; padding: 6px 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.st-chip.on { background: var(--duck); border-color: var(--duck); color: var(--on-duck, #1B2340); }
+.st-chip:disabled { opacity: .35; cursor: not-allowed; }
+.st-opt { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-left: 6px; }
+.st-acc { border: 0; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.st-acc legend { font-weight: 600; margin-bottom: 4px; }
+.mg-pin { margin: 0; font-size: 15px; } .mg-pin b { font-size: 22px; letter-spacing: .25em; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.st-pts { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 14px; line-height: 1.45; }
+.st-sub { display: block; margin-top: 2px; }
+.st-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.st-opt2 { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; font-size: 15px; }
+.st-opt2 span { font-size: 13px; color: var(--ink-2); }
+.st-opt2 input { position: absolute; opacity: 0; width: 1px !important; height: 1px; }
+.st-opt2:has(input:checked) { border-color: var(--duck); background: var(--accent-soft); }
+.st-opt2:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.st-cmp { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 4px; }
+.st-cmp th, .st-cmp td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: center; }
+.st-cmp thead th { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.st-cmp tbody th { text-align: left; font-weight: 400; }
+.st-cmp td { width: 64px; font-weight: 700; }
+.st-y { color: var(--pos); } .st-n { color: var(--neg); }
+.st-cmp:not(.pin) .st-pc { opacity: .3; }
+.st-pinbox { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.st-pinrow { display: flex; align-items: center; gap: 12px; }
+.st-tog { display: inline-flex; align-self: flex-start; padding: 3px; gap: 3px; border-radius: 999px; background: var(--chip); }
+.st-tog button { border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 14px; font-weight: 600; padding: 7px 14px; min-height: 36px; border-radius: 999px; cursor: pointer; }
+.st-tog button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.st-regen { width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+.st-pinrow input[readonly] { background: var(--chip); }
+.st-pinrow input { width: 120px !important; font-size: 22px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+.st-step { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.newtrip h3 { margin: 0 0 2px; }
+.st-l { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.newtrip select { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); }
+.st-p { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; }
+.st-ph { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+.st-pr { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em; gap: 8px; }
+.st-lab { text-transform: uppercase; text-align: center; }
+.st-sum { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.st-chk { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+.st-chk input { width: auto !important; }
+.st-msg:empty { display: none; }
+.tv-f { display: flex; flex-direction: column; gap: 8px; }
+.mg-add { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; border: 1.5px solid var(--line); border-radius: 16px; padding: 12px 14px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
+.mg-add b { display: block; font-size: 16px; }
+.mg-add small { display: block; color: var(--ink-2); font-size: 13px; line-height: 1.35; }
+.mg-add i { flex: none; width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); font-style: normal; }
+.mg-add.vw i { background: var(--good-soft); }
+.mg-rights { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0; }
+.mg-rights legend { font-weight: 600; font-size: 14px; margin-bottom: 6px; padding: 0; }
+.mg-rights label { display: flex; flex-direction: column; gap: 2px; border: 1.5px solid var(--line); border-radius: 14px; padding: 10px 12px; cursor: pointer; }
+.mg-rights label:has(input:checked) { border: 2px solid var(--ink); background: var(--accent-soft); }
+.mg-rights input { position: absolute; opacity: 0; pointer-events: none; }
+.mg-rights b { font-size: 15px; }
+.mg-rights small { font-size: 12.5px; color: var(--ink-2); line-height: 1.3; }
+.rchip { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; background: var(--chip); color: var(--on-chip); white-space: nowrap; }
+.rchip.vw { background: var(--good-soft); color: var(--good); }
+.tv-f input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; min-width: 0; }
 .newtrip .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .gate.newtrip input { letter-spacing: 0; font-size: 16px; min-width: 0; }
 .errref { font-size: 13px; color: var(--ink-3); }
@@ -1993,9 +2055,10 @@ function startApp(DATA) {
     if (B && B.url && ME()) {
       // signed in (task 7): who you are and the sign-in in one place (JY, 22 Nov 2026)
       var myName = ME().name || (meOk() ? state.me : '');
-      h += '<section class="section"><h3>You</h3>' + (myName ?
+      h += '<section class="section"><h3>You</h3>' + (isViewer() ?
+        '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. You\'re following this trip as a viewer: you see the plan and bookings.</p>' : myName ?
         '<p class="hint"><b>' + esc(myName) + '</b> · ' + esc(ME().email) + (isOrganiser() ? ' · organiser' : '') + '</p>' +
-        '<p class="hint">Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
+        '<p class="hint">' + (canSend() ? 'Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' : 'You\'re on this trip as view only: you can see everything and vote under ' + esc(myName) + ', but not send requests or expenses.') + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
         '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. We couldn\'t tell which traveller you are. Pick once and it sticks.</p>' +
         '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') +
         '<button type="button" class="btn out" data-signout style="align-self:flex-start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Sign out</button></section>';
@@ -2127,7 +2190,10 @@ function startApp(DATA) {
      The chat bar (above the tab bar on every tab but Me) sends to the trip inbox under the name picked in
      "Who are you?" on this phone. The clock button opens the messages list. */
   var CAN_RUN = canCallServer();
-  function travellers() { return ((DATA.expenses && DATA.expenses.by_person) || []).map(function (p) { return p.name; }).filter(Boolean); }
+  function travellers() { return (DATA.expenses ? (DATA.expenses.by_person || []).map(function (p) { return p.name; }) : DATA.travellers || []).filter(Boolean); }
+  // View only travellers vote but don't send requests; viewers (not travelling) see the plan only (JY, 23 Nov 2026)
+  function canSend() { return !(ME() && (ME().role === 'View only' || ME().role === 'Viewer')); }
+  function isViewer() { return !!(ME() && ME().role === 'Viewer'); }
   function snip(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
   function inboxRow(r) { return (state.inbox || []).filter(function (m) { return m.row === r; })[0]; }
   function meOk() { return !!state.me && travellers().indexOf(state.me) > -1; }
@@ -2160,17 +2226,13 @@ function startApp(DATA) {
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
   function isOpen(m) { var c = reqState(m)[1]; return c === 'wait' || c === 'vote' || c === 'ask' || c === 'asking'; }
-  // the scheduled runs are at 9am, 1pm and 5pm trip time (quiet 9pm to 9am)
-  function nextRun() {
-    var m = tokyoMinutes();
-    if (m < 0) return 'at the next run';
-    return m < 540 ? 'by about 9am' : m < 780 ? 'by about 1pm' : m < 1020 ? 'by about 5pm' : 'by about 9am tomorrow';
-  }
+  // no scheduled runs any more (JY, 22 Nov 2026): requests wait until someone taps Apply (or the organiser applies them)
+
   function reqHtml(m) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
-    if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Will be applied ' + nextRun() + '.';
+    if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'asking') res = 'Claude is on it. Usually 2 to 5 minutes.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
@@ -2201,7 +2263,7 @@ function startApp(DATA) {
     }).join('') + '</div>';
     h += '<section class="section">' + (list.length ? '<div>' + list.map(reqHtml).join('') + '</div>' :
       '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' + (mine.length ? 'Nothing here.' : 'Nothing sent yet. Type below to suggest a change or log an expense.') + '</p></div>') + '</section>';
-    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests are applied at 9am, 1pm and 5pm.') + ' Finished ones are on <a href="#group" data-go="group">Group</a>.</p>';
+    h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests wait here until your organiser applies them.') + ' Tap Finished to see the ones already done.</p>';
     return h;
   }
   var inboxLoading = false;
@@ -2291,7 +2353,7 @@ function startApp(DATA) {
     callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, text, state.replyTo || 0],
       function (json) {
         state.sending = false; state.draft = ''; state.replyTo = 0; state.askClaude = null; state.inbox = JSON.parse(json);
-        state.toast = 'Got it. Logged. Quack. It’ll be applied at the next run (9am, 1pm or 5pm).';
+        state.toast = 'Got it. Logged. Quack. It’ll be applied when your organiser runs the updates.';
         if (DATA.credits) { state.toast = 'Got it. Quack.'; state.offerApply = Date.now(); }
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render();
@@ -2305,7 +2367,7 @@ function startApp(DATA) {
   // the chat bar is drawn once and only updated here, so typing is never interrupted by a re-render
   function drawChat() {
     var bar = document.getElementById('chatbar');
-    var show = CAN_RUN && state.tab !== 'me' && state.tab !== 'manage';
+    var show = CAN_RUN && canSend() && state.tab !== 'me' && state.tab !== 'manage';
     bar.hidden = !show; document.body.classList.toggle('has-chat', show);
     if (!show) return;
     var n = openCount(), hb = document.getElementById('chat-hist');
@@ -2457,7 +2519,7 @@ function startApp(DATA) {
     return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
       bademail: 'Check the email addresses.', mailcap: 'The app has sent its emails for today. Try again tomorrow.',
       taken: 'Someone else on the trip already has that name.', empty: 'That name isn\'t on the trip\'s expense sheet.', self: 'You can\'t remove the organiser.',
-      notallowed: 'This trip never had a PIN, so it stays sign-in only.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
+      notallowed: 'This trip never had a PIN, so it stays sign-in only.', inuse: 'They have expenses on the sheet, so they stay. You can rename them instead.', badpeople: 'Check the name and initials: each traveller needs their own.', onalready: 'That email is already on the trip.', sheetrow: 'The expense sheet has someone in that row the app doesn\'t know about. Nothing was changed.', viewonly: 'View only people can\'t do that.', badpin: 'Pick a PIN that\'s harder to guess: 4 digits, not 1111 or 1234.', pintaken: 'Another trip uses that PIN. Pick a different one.', toomanygroups: 'The expense sheet splits between up to 3 groups.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
       'Couldn\'t do that. Check your connection and try again.' + refT(err);
   }
   function mgCall(fn, extra, okMsg) {
@@ -2529,6 +2591,16 @@ function startApp(DATA) {
     rd.readAsDataURL(e.target.files[0]);
   });
   function mgPerson(email) { return ((state.people && state.people.people) || []).filter(function (p) { return p.email === email; })[0]; }
+  function mgWho(p) { return p.name || p.display || p.email.split('@')[0]; }
+  function mgChip(p) {
+    return p.role === 'Organiser' ? '<span class="orgchip">Organiser</span>' : p.role === 'Viewer' ? '<span class="rchip vw">Viewer</span>' :
+      '<span class="rchip">' + esc(p.role === 'View only' ? 'View only' : 'Can edit') + '</span>';
+  }
+  function mgRights(cur) {
+    return '<fieldset class="mg-rights"><legend>What can they do in the app?</legend>' +
+      '<label><input type="radio" name="r" value="Can edit"' + (cur !== 'View only' ? ' checked' : '') + '><b>Can edit</b><small>Add expenses, ask for changes, vote</small></label>' +
+      '<label><input type="radio" name="r" value="View only"' + (cur === 'View only' ? ' checked' : '') + '><b>View only</b><small>Sees everything and votes, but can\'t send requests</small></label></fieldset>';
+  }
   function shortWhen(s) { return String(s || '').replace(/:\d\d$/, '').slice(0, 16); }
   function renderManage() {
     var P = state.people;
@@ -2540,35 +2612,50 @@ function startApp(DATA) {
     var phones = joined.reduce(function (a, p) { return a + (p.phones || 0); }, 0);
     if (state.mgMsg) h += '<p class="hint" role="status" style="margin:0 0 4px">' + esc(state.mgMsg) + '</p>';
     if (state.mgBusy) h += '<p class="hint" role="status">Working…</p>';
+    if (P.travellers) {
+      // the app's people list is the master for every trip (JY, 23 Nov 2026); the expense sheet follows every change
+      var tv = P.travellers, anyG = tv.some(function (t) { return t.group && t.group !== t.label; });
+      h += '<section class="section"><h3>Travellers</h3><p class="hint">Everyone coming on the trip. The expense sheet follows this list.</p><div class="list">' +
+        tv.map(function (t) {
+          var who = ppl.filter(function (p) { return p.name === t.label && p.status !== 'Removed'; })[0];
+          var st = who ? (who.status === 'Invited' ? 'invited' : 'joined') : 'no email yet';
+          return '<div class="person"><span class="av" aria-hidden="true">' + esc(t.label.slice(0, 3)) + '</span><span class="pn">' + esc(t.name) +
+            (who && who.role === 'Organiser' ? ' <span class="orgchip">Organiser</span>' : who ? ' <span class="rchip">' + esc(who.role) + '</span>' : '') +
+            '<span class="pd">' + [t.name !== t.label ? t.label : '', anyG ? (t.group && t.group !== t.label ? t.group : 'own group') : '', st].filter(Boolean).map(esc).join(' · ') + '</span></span>' +
+            '<button type="button" class="btn pa" data-tv="' + esc(t.label) + '" aria-label="Change ' + esc(t.name) + '">…</button></div>';
+        }).join('') + '</div></section>';
+    }
     h += '<section class="section"><div class="pcount"><div><b>' + joined.length + '</b>Joined</div><div><b>' + wait.length + '</b>Waiting</div><div><b>' + phones + '</b>Phones signed in</div></div></section>';
-    // who's who at the point of inviting (JY, 23 Nov 2026): one email box per traveller nobody has yet, so no one picks or gets guessed
-    var linked = ppl.filter(function (p) { return p.status !== 'Removed' && p.name; }).map(function (p) { return p.name; });
-    var untagged = travellers().filter(function (n) { return linked.indexOf(n) < 0; }), td = state.mgTagDraft || {};
-    h += '<section class="section mg-in"><h3>Invite people</h3>' + (untagged.length ?
-      '<p class="hint">Add each traveller\'s email. They get a sign-in link and land as the right duck. No guesswork.</p>' +
-      '<div class="mg-tags">' + untagged.map(function (n, i) {
-        return '<label class="mg-tag" for="mg-t' + i + '"><span>' + esc(n) + '</span><input id="mg-t' + i + '" type="email" data-mg-for="' + esc(n) + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(n) + '\'s email" value="' + esc(td[n] || '') + '"></label>';
-      }).join('') + '</div>' +
-      '<p class="hint">Anyone else (not on the expense sheet yet):</p>' :
-      '<p class="hint">Type their emails, one per line or separated by commas. Each gets a link to sign in, and can see and edit the trip.</p>') +
-      '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com"' + (untagged.length ? ' style="min-height:56px"' : '') + '>' + esc(state.mgDraft || '') + '</textarea>' +
-      '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>' + (state.mgBusy && state.mgInviting ? 'Sending invites…' : 'Send invites') + '</button>' +
-      // the result shows right under the button too, so it's seen without scrolling back up (JY, 23 Nov 2026)
-      (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
+    if (P.travellers) {
+      h += '<section class="section"><h3>Add someone</h3><p class="hint">Who are you adding?</p>' +
+        (P.travellers.length < 7 ? '<button type="button" class="mg-add" data-tv-add><i aria-hidden="true">' + DUCKS('one', 22) + '</i><span><b>A traveller</b><small>Coming on the trip. Gets initials for expenses, requests and votes.</small></span></button>' :
+          '<p class="hint">That\'s 7 travellers, the most one expense sheet holds.</p>') +
+        '<button type="button" class="mg-add vw" data-vw-add><i aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></i><span><b>A viewer, not travelling</b><small>Family or friends following along. They see the plan only.</small></span></button>' +
+        (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
+    } else {
+      // the people list couldn't be read from the expense sheet: plain email invites still work
+      h += '<section class="section mg-in"><h3>Invite people</h3><p class="hint">Type their emails, one per line or separated by commas. Each gets a link to sign in.</p>' +
+        '<label for="mg-emails" class="sr">Emails to invite</label><textarea id="mg-emails" maxlength="2000" autocapitalize="off" spellcheck="false" placeholder="sam@example.com, alex@example.com">' + esc(state.mgDraft || '') + '</textarea>' +
+        '<button type="button" class="btn duck" data-mg-invite style="justify-content:center"' + (state.mgBusy ? ' disabled' : '') + '>' + (state.mgBusy && state.mgInviting ? 'Sending invites…' : 'Send invites') + '</button>' +
+        (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
+    }
     if (wait.length) {
       h += '<section class="section"><h3>Waiting to join</h3><div class="list">' + wait.map(function (p) {
-        return '<div class="person"><span class="av dash" aria-hidden="true"></span><span class="pn">' + esc(p.email) + '<span class="pd">Invited ' + esc(shortWhen(p.invited)) + '</span></span>' +
+        return '<div class="person"><span class="av dash" aria-hidden="true">' + esc(mgWho(p).slice(0, 3)) + '</span><span class="pn">' + esc(mgWho(p)) + ' ' + mgChip(p) + '<span class="pd">' + esc(p.email) + ' · invited ' + esc(shortWhen(p.invited)) + '</span></span>' +
           '<button type="button" class="btn pa" data-mg-resend="' + esc(p.email) + '">Resend</button></div>';
       }).join('') + '</div></section>';
     }
     h += '<section class="section"><h3>Joined</h3>' + (joined.length ? '<div class="list">' + joined.map(function (p) {
       var bits = [p.email, p.phones ? p.phones + ' phone' + (p.phones === 1 ? '' : 's') : 'not signed in', p.seen ? 'seen ' + shortWhen(p.seen) : ''].filter(Boolean);
-      return '<div class="person"><span class="av">' + esc((p.name || p.email).slice(0, 3)) + '</span><span class="pn">' + esc(p.name || p.email.split('@')[0]) +
-        (p.me ? ' <span class="hint">(you)</span>' : '') + (p.role === 'Organiser' ? ' <span class="orgchip">Organiser</span>' : '') + '<span class="pd">' + esc(bits.join(' · ')) + '</span></span>' +
+      return '<div class="person"><span class="av">' + esc(mgWho(p).slice(0, 3)) + '</span><span class="pn">' + esc(mgWho(p)) +
+        (p.me ? ' <span class="hint">(you)</span>' : '') + ' ' + mgChip(p) + '<span class="pd">' + esc(bits.join(' · ')) + '</span></span>' +
         '<button type="button" class="btn pa" data-mg-more="' + esc(p.email) + '" aria-label="Options for ' + esc(p.name || p.email) + '">…</button></div>';
     }).join('') + '</div>' : '<p class="hint">Nobody has joined yet.</p>') + '</section>';
     h += '<section class="section"><h3>How people open the trip</h3>' + (P.access === 'pin' ?
-      '<p class="hint">With the trip PIN, or by signing in. Anyone who has the PIN can open the trip, and you can\'t see who they are. Move to sign-in only once everyone has joined.</p>' +
+      '<p class="hint">PIN or sign-in. You can\'t see who uses the PIN. Once everyone has joined, move to sign-in only.</p>' +
+      // hidden until tapped, so it isn't on show whenever Manage is open (JY, 25 Nov 2026)
+      (P.pin ? '<p class="mg-pin">Trip PIN <b>' + (state.pinShown ? esc(P.pin) : '••••') + '</b> <button type="button" class="linkbtn" data-pin-show>' + (state.pinShown ? 'Hide' : 'Show') + '</button></p>' +
+        '<button type="button" class="btn" data-pin-change style="align-self:flex-start">Change PIN</button>' : '') +
       '<button type="button" class="btn" data-mg-access="signin" style="align-self:flex-start">Move to sign-in only</button>' :
       '<p class="hint">Sign-in only. Only the people above can open the trip, each with their own email.</p>' +
       (P.hasPin ? '<button type="button" class="btn" data-mg-access="pin" style="align-self:flex-start">Turn the PIN back on</button>' : '')) + '</section>';
@@ -2602,13 +2689,84 @@ function startApp(DATA) {
       });
       return true;
     }
+    if (e.target.closest('[data-tv-add]')) {
+      // the expense sheet's groups (up to 3); a new traveller is their own group unless they pay with one of these
+      // only real groups count (a group someone is in that isn't just their own name); everyone on their own means no groups
+      var tl = (state.people && state.people.travellers) || [], gs = [], solo = 0;
+      tl.forEach(function (t) { var g = t.group || ''; if (g && g !== t.label) { if (gs.indexOf(g) < 0) gs.push(g); } else solo++; });
+      var full = gs.length && gs.length + solo >= 3;
+      sheetOpen('<h3>Add a traveller</h3><form id="tv-f" class="mg-in tv-f">' +
+        '<label for="tv-n" class="hint" style="margin:0">Name</label><input id="tv-n" name="n" maxlength="30" required autocomplete="off">' +
+        '<label for="tv-l" class="hint" style="margin:0">Initials or alias for expenses</label><input id="tv-l" name="l" maxlength="12" required autocomplete="off" autocapitalize="characters" style="max-width:8em">' +
+        '<p class="hint" style="margin:0">How they show in expenses, requests and votes. Each traveller\'s is different.</p>' +
+        (gs.length ? '<label for="tv-g" class="hint" style="margin:0">Pays together with</label><select id="tv-g" name="g">' + (full ? '' : '<option value="">On their own</option>') + gs.map(function (g) { return '<option>' + esc(g) + '</option>'; }).join('') + '</select>' + (full ? '<p class="hint" style="margin:0">The expense sheet splits between 3 groups at most, so pick who they pay with.</p>' : '') : '') +
+        '<label for="tv-e" class="hint" style="margin:0">Email (optional)</label><input id="tv-e" name="e" type="email" autocapitalize="off" spellcheck="false" placeholder="To send them an invite">' +
+        mgRights('Can edit') +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Add traveller</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+      var tf = document.getElementById('tv-f');
+      tf.elements.n.addEventListener('input', function () { if (!tf.elements.l.dataset.typed) tf.elements.l.value = (function (n) { var w = String(n || '').replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean); return !w.length ? '' : w.length === 1 ? w[0].slice(0, 2).toUpperCase() : w.map(function (x) { return x[0]; }).join('').slice(0, 3).toUpperCase(); })(tf.elements.n.value); });
+      tf.elements.l.addEventListener('input', function () { tf.elements.l.dataset.typed = '1'; });
+      tf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var t = { name: tf.elements.n.value.trim(), label: tf.elements.l.value.trim(), email: tf.elements.e.value.trim(), group: tf.elements.g ? tf.elements.g.value : '', role: tf.elements.r.value };
+        state.mgInviting = true; state.mgInviteMsg = '';
+        mgCall('addTraveller', [JSON.stringify(t)], t.name + ' (' + t.label + ') is on the trip' + (t.email ? ' and invited.' : '. Add their email any time to invite them.'));
+      });
+      return true;
+    }
+    if (e.target.closest('[data-vw-add]')) {
+      sheetOpen('<h3>Invite a viewer</h3><p class="hint">For people following along from home. They see the plan and bookings, but aren\'t on the expense sheet and can\'t send requests or vote.</p><form id="vw-f" class="mg-in tv-f">' +
+        '<label for="vw-n" class="hint" style="margin:0">Name</label><input id="vw-n" name="n" maxlength="30" autocomplete="off" placeholder="So you know who\'s who">' +
+        '<label for="vw-e" class="hint" style="margin:0">Email</label><input id="vw-e" name="e" type="email" required autocapitalize="off" spellcheck="false">' +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send invite</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+      var vf = document.getElementById('vw-f');
+      vf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var v = { name: vf.elements.n.value.trim(), email: vf.elements.e.value.trim() };
+        state.mgInviting = true; state.mgInviteMsg = '';
+        mgCall('addViewer', [JSON.stringify(v)], 'Invited ' + (v.name || v.email) + ' as a viewer.');
+      });
+      return true;
+    }
+    if ((el = e.target.closest('[data-tv]'))) {
+      var lab = el.getAttribute('data-tv'), tv = ((state.people && state.people.travellers) || []).filter(function (t) { return t.label === lab; })[0];
+      if (!tv) return true;
+      state.tvLabel = lab;
+      var whoT = ((state.people && state.people.people) || []).filter(function (p) { return p.name === lab && p.status !== 'Removed'; })[0];
+      sheetOpen('<h3>' + esc(tv.name) + ' (' + esc(tv.label) + ')</h3>' +
+        (whoT ? '<p class="hint">' + esc(whoT.email) + ' · ' + esc(whoT.status === 'Invited' ? 'invited' : 'joined') + '</p>' :
+          '<form id="tv-i" class="mg-in tv-f"><label for="tv-ie" class="hint" style="margin:0">Invite them by email</label><input id="tv-ie" name="e" type="email" required autocapitalize="off" spellcheck="false">' +
+          mgRights('Can edit') + '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send invite</button></form>') +
+        '<form id="tv-r" class="mg-in tv-f"><div class="st-pr"><input name="n" value="' + esc(tv.name) + '" maxlength="30" required aria-label="Name"><input name="l" value="' + esc(tv.label) + '" maxlength="12" required aria-label="Initials or alias" style="text-align:center"></div>' +
+        '<button type="submit" class="btn" style="justify-content:center;min-height:44px">Save name</button></form>' +
+        '<button type="button" class="btn help-opt" data-tv-rm style="color:var(--persimmon)">Remove from the trip</button>' +
+        '<p class="hint">Only someone with no expenses yet can be removed.</p>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+      var inf = document.getElementById('tv-i');
+      if (inf) inf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var em2 = inf.elements.e.value.trim();
+        mgCall('inviteTraveller', [lab, em2, inf.elements.r.value], 'Invited ' + lab + ' (' + em2 + ').');
+      });
+      var rf = document.getElementById('tv-r');
+      rf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var to = { name: rf.elements.n.value.trim(), label: rf.elements.l.value.trim() };
+        mgCall('renameTraveller', [lab, JSON.stringify(to)], 'Saved. The expense sheet is updated.');
+      });
+      return true;
+    }
+    if (e.target.closest('[data-tv-rm]')) { var rl = state.tvLabel; mgCall('removeTraveller', [rl], rl + ' is off the trip.'); return true; }
     if ((el = e.target.closest('[data-mg-resend]'))) { var em = el.getAttribute('data-mg-resend'); mgCall('resendInvite', [em], 'Sent again to ' + em + '.'); return true; }
     if ((el = e.target.closest('[data-mg-more]'))) {
       var p = mgPerson(el.getAttribute('data-mg-more')); if (!p) return true;
       state.mgEmail = p.email;
       var self = p.me || p.role === 'Organiser';
       sheetOpen('<h3>' + esc(p.name || p.email) + '</h3><p class="hint">' + esc(p.email) + '</p>' +
-        '<button type="button" class="btn help-opt" data-mg-name>' + (p.name ? 'Change their name on the trip (' + esc(p.name) + ')' : 'Link their name on the trip') + '</button>' +
+        (p.role === 'Viewer' ? '' : '<button type="button" class="btn help-opt" data-mg-name>' + (p.name ? 'Change their name on the trip (' + esc(p.name) + ')' : 'Link their name on the trip') + '</button>') +
+        (p.role === 'Can edit' || p.role === 'View only' ? '<button type="button" class="btn help-opt" data-mg-role="' + (p.role === 'View only' ? 'Can edit' : 'View only') + '">' + (p.role === 'View only' ? 'Change to Can edit' : 'Change to View only') + '</button>' : '') +
         '<button type="button" class="btn help-opt" data-mg-resend="' + esc(p.email) + '">Email them a sign-in link</button>' +
         (p.phones ? '<button type="button" class="btn help-opt" data-mg-signout>Sign out of all phones (' + p.phones + ')</button>' : '') +
         (self ? '' : '<button type="button" class="btn help-opt" data-mg-remove style="color:var(--persimmon)">Remove from the trip</button>') +
@@ -2624,6 +2782,7 @@ function startApp(DATA) {
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
       return true;
     }
+    if ((el = e.target.closest('[data-mg-role]'))) { var rl2 = el.getAttribute('data-mg-role'); mgCall('setRole', [state.mgEmail, rl2], state.mgEmail + ' is now ' + rl2 + '.'); return true; }
     if ((el = e.target.closest('[data-mg-link]'))) { var nm = el.getAttribute('data-mg-link'); mgCall('linkName', [state.mgEmail, nm], nm ? state.mgEmail + ' is now ' + nm + '.' : 'Name unlinked.'); return true; }
     if (e.target.closest('[data-mg-signout]')) { mgCall('signOutPerson', [state.mgEmail], 'Signed ' + state.mgEmail + ' out of every phone. They can sign back in with a new code.'); return true; }
     if (e.target.closest('[data-mg-remove]')) {
@@ -2633,6 +2792,24 @@ function startApp(DATA) {
       return true;
     }
     if (e.target.closest('[data-mg-remove-ok]')) { mgCall('removePerson', [state.mgEmail], 'Removed ' + state.mgEmail + '.'); return true; }
+    if (e.target.closest('[data-pin-show]')) { state.pinShown = !state.pinShown; render(); return true; }
+    if (e.target.closest('[data-pin-change]')) {
+      var sug = function () { for (;;) { var x = String(1000 + Math.floor(Math.random() * 9000)); if (!/^(\d)\1{3}$/.test(x) && '0123456789'.indexOf(x) < 0 && '9876543210'.indexOf(x) < 0) return x; } };
+      sheetOpen('<h3>Change the trip PIN</h3><p class="hint">The old PIN stops working at once, and so does every Home Screen icon made with it. People who sign in with their email aren\'t affected. Share the new PIN with anyone who uses the PIN.</p>' +
+        '<form id="pin-f" class="mg-in tv-f"><label for="pin-n" class="hint" style="margin:0">New PIN (4 digits)</label>' +
+        '<div style="display:flex;gap:8px;align-items:center"><input id="pin-n" name="p" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" value="' + sug() + '" style="max-width:7em;letter-spacing:.25em;text-align:center">' +
+        '<button type="button" class="btn" data-pin-gen aria-label="Suggest another PIN">↻</button></div>' +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Change PIN</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+      var pf = document.getElementById('pin-f');
+      pf.querySelector('[data-pin-gen]').addEventListener('click', function () { pf.elements.p.value = sug(); });
+      pf.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var np = pf.elements.p.value.trim();
+        mgCall('setTripPin', [np], function (r) { if (state.people) state.people.pin = r.pin; state.pinShown = true; return 'The trip PIN is now ' + r.pin + '. The old one no longer works.'; });
+      });
+      return true;
+    }
     if ((el = e.target.closest('[data-mg-access]'))) {
       var mode = el.getAttribute('data-mg-access'), w = ((state.people && state.people.people) || []).filter(function (x) { return x.status === 'Invited'; }).length;
       sheetOpen((mode === 'signin' ?
@@ -2718,6 +2895,8 @@ function startApp(DATA) {
   function render() {
     var t = state.tab, n = travellers().length;
     if (t === 'manage' && !isOrganiser()) t = state.tab = 'group';
+    if (t === 'expenses' && isViewer()) t = state.tab = 'plan';
+    document.getElementById('tab-expenses').hidden = isViewer();
     var eyebrows = { group: 'Group', bookings: 'Bookings', plan: 'Plan', expenses: 'Expenses', me: 'Me', requests: 'Only you see this list', manage: 'Group · organiser' };
     document.getElementById('eyebrow').textContent = eyebrows[t];
     document.getElementById('title').textContent = t === 'group' ? META.name + (n ? ' · ' + n + ' traveller' + (n === 1 ? '' : 's') : '') :
@@ -3194,6 +3373,7 @@ function startApp(DATA) {
         '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(fmtRange(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
         (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
     }
+    if (!mine.length && r.canCreate) { newTrip(r); return; }  // new accounts land on Start a trip (25a)
     var h = justIn ? '<div class="okcard gate yt-ok" id="yt-ok">✓ You\'re in. This phone stays signed in, so next time the app just opens.</div>' : '';
     if (now.length) h += '<h4 class="gate yt-h">Coming up</h4><div class="gate yt-list">' + now.map(card).join('') + '</div>';
     if (past.length) h += '<h4 class="gate yt-h">Past trips</h4><div class="gate yt-list">' + past.map(card).join('') + '</div>';
@@ -3209,28 +3389,243 @@ function startApp(DATA) {
     if (nb) nb.addEventListener('click', function () { newTrip(r); });
     if (boot.newTrip && r.canCreate) { boot.newTrip = false; newTrip(r); }
   }
-  // Start a trip. Until the Start a trip flow (task 25) and the trip quiz (task 26) ship, this is the short form.
+  /* ---- Start a trip (task 25a, JY 23 Nov 2026) ----
+     New accounts land here. Three short steps: the trip, who's coming, set up. The people list made here is the
+     trip's master list: the server writes everyone's label and group into the expense sheet and sends tagged invites.
+     The AI doors (Plan it with me, I already have a plan) come with 25b. */
+  var ST_COUNTRIES = {
+    'Japan': ['JPY', 'Asia/Tokyo'], 'South Korea': ['KRW', 'Asia/Seoul'], 'Taiwan': ['TWD', 'Asia/Taipei'], 'Hong Kong': ['HKD', 'Asia/Hong_Kong'],
+    'China': ['CNY', 'Asia/Shanghai'], 'Thailand': ['THB', 'Asia/Bangkok'], 'Vietnam': ['VND', 'Asia/Ho_Chi_Minh'], 'Malaysia': ['MYR', 'Asia/Kuala_Lumpur'],
+    'Indonesia (Bali)': ['IDR', 'Asia/Makassar'], 'Indonesia (Batam, Jakarta)': ['IDR', 'Asia/Jakarta'], 'Philippines': ['PHP', 'Asia/Manila'],
+    'Cambodia': ['USD', 'Asia/Phnom_Penh'], 'Singapore': ['SGD', 'Asia/Singapore'], 'India': ['INR', 'Asia/Kolkata'], 'Maldives': ['MVR', 'Indian/Maldives'],
+    'Australia (Sydney, Melbourne)': ['AUD', 'Australia/Sydney'], 'Australia (Perth)': ['AUD', 'Australia/Perth'], 'New Zealand': ['NZD', 'Pacific/Auckland'],
+    'United Kingdom': ['GBP', 'Europe/London'], 'France': ['EUR', 'Europe/Paris'], 'Italy': ['EUR', 'Europe/Rome'], 'Spain': ['EUR', 'Europe/Madrid'],
+    'Germany': ['EUR', 'Europe/Berlin'], 'Switzerland': ['CHF', 'Europe/Zurich'], 'Turkey': ['TRY', 'Europe/Istanbul'],
+    'USA (West Coast)': ['USD', 'America/Los_Angeles'], 'USA (East Coast)': ['USD', 'America/New_York']
+  };
+  function stLabel(name) {
+    var w = String(name || '').replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!w.length) return '';
+    return w.length === 1 ? w[0].slice(0, 2).toUpperCase() : w.map(function (x) { return x[0]; }).join('').slice(0, 3).toUpperCase();
+  }
+  var st = null;
   function newTrip(r) {
-    yourtrips.innerHTML = '<p class="gate yt-back"><button type="button" class="linkbtn" id="nt-back">‹ Your trips</button></p>' +
-      '<form class="section gate newtrip" id="nt"><h3>Start a new trip</h3><p class="hint">Makes the trip\'s folder, itinerary doc and expense sheet. You\'ll be its organiser.</p>' +
-      '<input name="name" placeholder="Destination, e.g. Tokyo" required maxlength="40"><input name="place" placeholder="Country, e.g. Japan" maxlength="60">' +
-      '<div class="row2"><input name="start" type="date" required aria-label="First day"><input name="end" type="date" required aria-label="Last day"></div>' +
-      '<div class="row2"><input name="local" placeholder="Local currency, e.g. JPY" maxlength="3"><input name="tz" placeholder="Time zone, e.g. Asia/Tokyo"></div>' +
-      '<input name="travellers" placeholder="Travellers, e.g. JY, KA, MW (up to 7)">' +
-      '<button type="submit" class="btn duck">Set up the trip</button><p class="hint" id="nt-msg" role="status" aria-live="polite"></p></form>';
-    screen('trips');
-    document.getElementById('title').textContent = 'Start a trip';
-    document.getElementById('nt-back').addEventListener('click', function () { showTrips(r, false); });
-    var nt = document.getElementById('nt');
-    nt.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var f = nt.elements, spec = { name: f.name.value, place: f.place.value, start: f.start.value, end: f.end.value,
-        local: (f.local.value || 'SGD').toUpperCase(), currency: 'SGD', tz: f.tz.value || 'Asia/Singapore', travellers: f.travellers.value };
-      var m = document.getElementById('nt-msg'); m.textContent = 'Setting it up… (this takes about half a minute)';
-      callServer('createTrip', [SESSION, JSON.stringify(spec)], function (json) { location.href = tripLink(JSON.parse(json).key); },
-        function (err) { var c = String(err && err.message || err); m.textContent = c === 'badtrip' ? 'Check the dates, currency and time zone.' : c === 'notemplate' ? 'Trip setup isn\'t switched on yet.' : 'Couldn\'t set up the trip.' + refText(err); });
+    st = { r: r, step: 0, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
+      people: [{ name: '', label: '', email: r.email, g: -1, auto: true }] };
+    stDraw();
+  }
+  function stRead() {
+    if (!st) return;
+    var f = document.getElementById('st');
+    if (!f) return;
+    ['name', 'country', 'local', 'tz', 'start', 'end'].forEach(function (k) { if (f.elements[k]) st[k] = f.elements[k].value.trim(); });
+    if (f.elements.invite) st.invite = f.elements.invite.checked;
+    var acc = f.querySelector('[name="access"]:checked'); if (acc) st.access = acc.value;
+    if (f.elements.pin) st.pin = f.elements.pin.value.replace(/\D/g, '').slice(0, 4);
+    if (st.access === 'pin' && !st.pin && !f.elements.pin) st.pin = stNewPin();
+    Array.prototype.forEach.call(f.querySelectorAll('[data-gname]'), function (inp) {
+      var g = st.groups[Number(inp.getAttribute('data-gname'))]; if (g) g.name = inp.value.trim();
+    });
+    Array.prototype.forEach.call(f.querySelectorAll('[data-p]'), function (row) {
+      var p = st.people[Number(row.getAttribute('data-p'))]; if (!p) return;
+      var g = function (n) { var el = row.querySelector('[name="' + n + '"]'); return el ? el.value.trim() : null; };
+      if (g('pn') !== null) p.name = g('pn');
+      if (g('pl') !== null) { var l = g('pl').toUpperCase(); if (l !== p.label) { p.auto = !l; } p.label = l; }
+      if (g('pe') !== null) p.email = g('pe');
+      if (p.auto || !p.label) { p.label = stLabel(p.name); p.auto = true; }
     });
   }
+  function stWeakPin(p) { return /^(\d)\1{3}$/.test(p) || '0123456789'.indexOf(p) >= 0 || '9876543210'.indexOf(p) >= 0; }
+  function stNewPin() { var p; do { p = String(1000 + Math.floor(Math.random() * 9000)); } while (stWeakPin(p)); return p; }
+  function stPeople() { return st.people.filter(function (p) { return p.name; }); }
+  function stGroupOf(p) { var g = st.groups[p.g]; return g && g.name ? g.name : ''; }
+  function stCountry() { return ST_COUNTRIES[st.country] || null; }
+  function stCheck() {
+    if (st.step === 1) {
+      if (!st.name) return 'Where are you going? A city or region is enough.';
+      if (!st.country) return 'Pick the country.';
+      if (st.country === 'Other' && !/^[A-Za-z]{3}$/.test(st.local)) return 'Type the local currency as 3 letters, like JPY.';
+      if (!st.start || !st.end) return 'Pick the first and last day.';
+      if (st.end < st.start) return 'The last day is before the first day.';
+      if ((Date.parse(st.end) - Date.parse(st.start)) / 86400000 > 30) return 'Trips can be up to 31 days.';
+    }
+    if (st.step === 2) {
+      var ppl = st.people.filter(function (p) { return p.name || p.email || p === st.people[0]; });
+      if (!st.people[0].name) return 'Add your own name first.';
+      var seen = {}, emails = {}, groups = [], bad = '';
+      ppl.forEach(function (p) {
+        if (bad) return;
+        if (!p.name) bad = 'Every traveller needs a name.';
+        else if (!p.label) bad = 'Give ' + p.name + ' a short label, like their initials.';
+        else if (seen[p.label]) bad = p.name + ' and ' + seen[p.label] + ' have the same label, ' + p.label + '. Change one.';
+        else if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)) bad = 'Check ' + p.name + '\'s email.';
+        else if (p.email && emails[p.email.toLowerCase()]) bad = p.name + ' has the same email as ' + emails[p.email.toLowerCase()] + '.';
+        seen[p.label] = p.name; if (p.email) emails[p.email.toLowerCase()] = p.name;
+      });
+      if (bad) return bad;
+    }
+    if (st.step === 4 && st.access === 'pin') {
+      if (!/^\d{4}$/.test(st.pin)) return 'The trip PIN needs 4 digits.';
+      if (stWeakPin(st.pin)) return 'That PIN is easy to guess. Try another.';
+    }
+    if (st.step === 3 && st.groups.length) {
+      var names = {}, gbad = '';
+      st.groups.forEach(function (g, gi) {
+        if (gbad) return;
+        var n = stPeople().filter(function (p) { return p.g === gi; }).length;
+        if (!g.name) gbad = 'Give group ' + (gi + 1) + ' a name, like The Lees.';
+        else if (names[g.name.toLowerCase()]) gbad = 'Two groups are called ' + g.name + '. Rename one.';
+        else if (!n) gbad = 'Tap who pays with ' + g.name + ', or remove the group.';
+        names[g.name.toLowerCase()] = 1;
+      });
+      if (gbad) return gbad;
+      var solo = stPeople().filter(function (p) { return p.g < 0; }).length;
+      if (st.groups.length + solo > 3) return 'The expense sheet splits between up to 3 groups, and anyone not in a group counts as their own. Put more people into groups.';
+    }
+    return '';
+  }
+  function stDraw() {
+    var r = st.r, h = '', c = stCountry();
+    var back = st.step ? '<button type="button" class="linkbtn" data-st-back>‹ Back</button>' : (r.trips && r.trips.length ? '<button type="button" class="linkbtn" id="nt-back">‹ Your trips</button>' : '');
+    h += back ? '<p class="gate yt-back">' + back + '</p>' : '';
+    if (st.step === 0) {
+      h += '<section class="gate st-hero"><div class="st-duck" aria-hidden="true">🦆</div><h2>Where are we flying?</h2>' +
+        '<p class="hint">Set up the trip, its plan and the shared expenses in about a minute. Then invite the flock.</p>' +
+        '<button type="button" class="btn duck" data-st-next style="justify-content:center;min-height:48px">Start a trip</button>' +
+        '<p class="alt">Got a link or PIN from your organiser? <a href="' + esc(location.pathname + '?add=1') + '">Join a trip</a></p></section>';
+      if (!(r.trips && r.trips.length)) h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
+    } else {
+      h += '<form class="section gate newtrip" id="st" novalidate><p class="st-step">Step ' + st.step + ' of 4</p>';
+      if (st.step === 1) {
+        h += '<h3>The trip</h3>' +
+          '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="40" value="' + esc(st.name) + '">' +
+          '<label class="st-l" for="st-c">Country</label><select id="st-c" name="country"><option value="">Pick one</option>' +
+          Object.keys(ST_COUNTRIES).concat(['Other']).map(function (k) { return '<option' + (k === st.country ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
+          (st.country === 'Other' ? '<div class="row2"><input name="local" placeholder="Currency, e.g. JPY" maxlength="3" value="' + esc(st.local) + '" aria-label="Local currency">' +
+            '<input name="tz" placeholder="Time zone, e.g. Asia/Tokyo" value="' + esc(st.tz) + '" aria-label="Time zone"></div>' :
+            c ? '<p class="hint">Money in ' + c[0] + ', times in ' + esc(c[1].split('/').pop().replace(/_/g, ' ')) + ' time.</p>' : '') +
+          '<div class="row2"><label class="st-l">First day<input name="start" type="date" value="' + esc(st.start) + '"></label>' +
+          '<label class="st-l">Last day<input name="end" type="date" value="' + esc(st.end) + '"></label></div>';
+      } else if (st.step === 2) {
+        h += '<h3>Who\'s coming?</h3><p class="hint">Label: how they show on the expense sheet. Email: optional, to invite them.</p>' +
+          st.people.map(function (p, i) {
+            return '<div class="st-p" data-p="' + i + '"><div class="st-ph"><b>' + (i ? 'Traveller ' + (i + 1) : 'You') + '</b>' +
+              (i ? '<button type="button" class="linkbtn" data-st-del="' + i + '" aria-label="Remove traveller ' + (i + 1) + '">Remove</button>' : '') + '</div>' +
+              '<div class="st-pr"><input name="pn" placeholder="' + (i ? 'Name' : 'Your name') + '" maxlength="30" value="' + esc(p.name) + '" aria-label="Name">' +
+              '<input name="pl" class="st-lab" placeholder="Label" maxlength="12" value="' + esc(p.label) + '" aria-label="Label"></div>' +
+              (i ? '<input name="pe" type="email" placeholder="Email (to invite them, optional)" autocapitalize="off" value="' + esc(p.email) + '" aria-label="Email">' :
+                '<p class="hint" style="margin:0">' + esc(r.email) + ' · organiser</p>') + '</div>';
+          }).join('') +
+          (st.people.length < 7 ? '<button type="button" class="btn" data-st-add style="align-self:flex-start">＋ Add someone</button>' : '<p class="hint">That\'s 7, the most one expense sheet holds.</p>');
+      } else if (st.step === 3) {
+        var pp = stPeople();
+        h += '<h3>Who pays together? <span class="st-opt">Optional</span></h3>' +
+          '<ul class="st-pts"><li>For couples or families who share costs</li><li>Up to 3 groups</li><li>Anyone not in a group pays for themselves</li></ul>' +
+          st.groups.map(function (g, gi) {
+            return '<div class="st-p"><div class="st-ph"><b>Group ' + (gi + 1) + '</b><button type="button" class="linkbtn" data-st-gdel="' + gi + '">Remove</button></div>' +
+              '<input data-gname="' + gi + '" placeholder="Group name, e.g. The Lees" maxlength="20" value="' + esc(g.name) + '" aria-label="Group ' + (gi + 1) + ' name">' +
+              '<div class="st-chips" role="group" aria-label="Who is in group ' + (gi + 1) + '">' + pp.map(function (p) {
+                var i = st.people.indexOf(p), on = p.g === gi, other = p.g >= 0 && !on;
+                return '<button type="button" class="st-chip' + (on ? ' on' : '') + '" data-st-gp="' + gi + ':' + i + '" aria-pressed="' + on + '"' + (other ? ' disabled title="In ' + esc(stGroupOf(p) || 'another group') + '"' : '') + '>' + esc(p.label) + '</button>';
+              }).join('') + '</div></div>';
+          }).join('') +
+          (st.groups.length < 3 ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
+      } else {
+        var ppl = stPeople(), inv = ppl.slice(1).filter(function (p) { return p.email; });
+        var pin = st.access === 'pin', yes = '<td class="st-y" aria-label="Yes">✓</td>', no = '<td class="st-n" aria-label="No">✕</td>';
+        h += '<h3>You\'re the organiser for:</h3><div class="st-sum"><div><b>' + esc(st.name) + '</b>, ' + esc(st.country === 'Other' ? st.local.toUpperCase() : st.country) + '</div>' +
+          '<div>' + esc(fmtRange(st.start, st.end)) + '</div>' +
+          '<div>' + ppl.map(function (p) { return esc(p.label) + (stGroupOf(p) ? ' (' + esc(stGroupOf(p)) + ')' : ''); }).join(', ') + '</div></div>' +
+          '<fieldset class="st-acc"><legend>How do people open the trip?</legend><div class="st-seg">' +
+          '<label class="st-opt2"><input type="radio" name="access" value="signin"' + (!pin ? ' checked' : '') + '><b>Email sign-in</b><span>Only people you invite</span></label>' +
+          '<label class="st-opt2"><input type="radio" name="access" value="pin"' + (pin ? ' checked' : '') + '><b>Email + Trip PIN</b><span>Anyone with the PIN too</span></label></div>' +
+          '<table class="st-cmp' + (pin ? ' pin' : '') + '"><thead><tr><th></th><th>Signed in</th><th class="st-pc">With PIN</th></tr></thead><tbody>' +
+          '<tr><th>See the plan, request changes, vote</th>' + yes + yes.replace('st-y', 'st-y st-pc') + '</tr>' +
+          '<tr><th>Use credits and Apply now</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr>' +
+          '<tr><th>Same name on all their phones</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr>' +
+          '<tr><th>You see who they are and can remove them</th>' + yes + no.replace('st-n', 'st-n st-pc') + '</tr></tbody></table>' +
+          (pin ? '<div class="st-pinbox"><label class="st-l" for="st-pin">Trip PIN</label>' +
+            '<div class="st-tog" role="group" aria-label="How to set the PIN"><button type="button" data-st-pinmode="gen" aria-pressed="' + (st.pinMode !== 'own') + '">Generate</button>' +
+            '<button type="button" data-st-pinmode="own" aria-pressed="' + (st.pinMode === 'own') + '">Type my own</button></div>' +
+            '<div class="st-pinrow"><input id="st-pin" name="pin" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="····" value="' + esc(st.pin) + '"' +
+            (st.pinMode !== 'own' ? ' readonly' : '') + ' aria-describedby="st-pinh">' +
+            (st.pinMode !== 'own' ? '<button type="button" class="st-regen" data-st-newpin aria-label="Generate another PIN" title="Generate another">↻</button>' : '') + '</div>' +
+            '<p class="hint" id="st-pinh">4 digits to share with your travellers. You\'ll find it in Manage, where you can also switch it off.</p></div>' : '') + '</fieldset>' +
+          (inv.length ? '<label class="st-chk"><input type="checkbox" name="invite"' + (st.invite ? ' checked' : '') + '> Email the invites now</label>' : '');
+      }
+      h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
+        (st.step === 4 ? (st.busy ? 'Getting our ducks in a row…' : 'Set up the trip') : st.step === 3 && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
+    }
+    yourtrips.innerHTML = h;
+    screen('trips');
+    document.getElementById('title').textContent = 'Start a trip';
+    var nb = document.getElementById('nt-back'); if (nb) nb.addEventListener('click', function () { st = null; showTrips(r, false); });
+    var so = document.getElementById('yt-out'); if (so) so.addEventListener('click', signOutNow);
+    var form = document.getElementById('st');
+    if (form) {
+      form.addEventListener('submit', function (e) { e.preventDefault(); stNext(); });
+      var cs = form.elements.country;
+      if (cs) cs.addEventListener('change', function () { stRead(); stDraw(); });
+      Array.prototype.forEach.call(form.querySelectorAll('[name="access"]'), function (rb) { rb.addEventListener('change', function () { stRead(); stDraw(); }); });
+      Array.prototype.forEach.call(form.querySelectorAll('[name="pn"]'), function (inp) {
+        inp.addEventListener('input', function () {
+          var row = inp.closest('[data-p]'), p = st.people[Number(row.getAttribute('data-p'))], lab = row.querySelector('[name="pl"]');
+          if (p.auto || !lab.value) { p.auto = true; lab.value = stLabel(inp.value); p.label = lab.value; }
+        });
+      });
+    }
+  }
+  function stNext() {
+    stRead();
+    if (st.step === 0) { st.step = 1; st.msg = ''; stDraw(); return; }
+    var bad = stCheck();
+    if (bad) { st.msg = bad; stDraw(); return; }
+    st.msg = '';
+    if (st.step < 4) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
+    if (st.busy) return;
+    var c = stCountry(), ppl = st.people.filter(function (p) { return p.name; });
+    var spec = { name: st.name, place: st.country === 'Other' ? '' : st.country.replace(/ \(.*\)$/, ''), start: st.start, end: st.end,
+      local: (c ? c[0] : st.local).toUpperCase(), currency: 'SGD', tz: c ? c[1] : (st.tz || 'Asia/Singapore'), invite: st.invite, access: st.access, pin: st.access === 'pin' ? st.pin : '',
+      people: ppl.map(function (p) { return { name: p.name, label: p.label, email: p.email, group: stGroupOf(p) }; }) };
+    st.busy = true; st.msg = 'Setting it up. This takes about half a minute.'; stDraw();
+    callServer('createTrip', [SESSION, JSON.stringify(spec)], function (json) { location.href = tripLink(JSON.parse(json).key); },
+      function (err) {
+        var code = String(err && err.message || err);
+        st.busy = false;
+        st.msg = ({ badtrip: 'Check the dates, currency and time zone.', badpeople: 'Check the names and labels: each label can only be used once.',
+          toomanygroups: 'The expense sheet splits between up to 3 groups.', pintaken: 'Another trip already uses that PIN. Try another.', badpin: 'Pick a 4-digit PIN that isn\'t easy to guess.', notemplate: 'Trip setup isn\'t switched on yet.',
+          notallowed: 'Starting trips isn\'t open to this email yet.', toomany: 'That\'s a lot of new trips today. Try again tomorrow.' })[code] ||
+          'Couldn\'t set up the trip.' + refText(err);
+        stDraw();
+      });
+  }
+  yourtrips.addEventListener('click', function (e) {
+    if (!st || !document.getElementById('st') && !e.target.closest('[data-st-next]')) return;
+    var el;
+    if (e.target.closest('[data-st-next]')) { stNext(); return; }
+    if (e.target.closest('[data-st-back]')) { stRead(); st.step--; st.msg = ''; stDraw(); return; }
+    if (e.target.closest('[data-st-add]')) { stRead(); st.people.push({ name: '', label: '', email: '', g: -1, auto: true }); stDraw(); return; }
+    if ((el = e.target.closest('[data-st-del]'))) { stRead(); st.people.splice(Number(el.getAttribute('data-st-del')), 1); stDraw(); return; }
+    if ((el = e.target.closest('[data-st-pinmode]'))) {
+      stRead(); var mode = el.getAttribute('data-st-pinmode');
+      if (mode !== (st.pinMode || 'gen')) { st.pinMode = mode; st.pin = mode === 'own' ? '' : stNewPin(); }
+      st.msg = ''; stDraw(); if (mode === 'own') { var po = document.getElementById('st-pin'); if (po) po.focus(); } return;
+    }
+    if (e.target.closest('[data-st-newpin]')) { stRead(); st.pin = stNewPin(); st.msg = ''; stDraw(); var pi = document.querySelector('[data-st-newpin]'); if (pi) pi.focus(); return; }
+    if (e.target.closest('[data-st-gadd]')) { stRead(); if (st.groups.length < 3) st.groups.push({ name: '' }); st.msg = ''; stDraw(); return; }
+    if ((el = e.target.closest('[data-st-gdel]'))) {
+      stRead(); var gi = Number(el.getAttribute('data-st-gdel'));
+      st.groups.splice(gi, 1);
+      st.people.forEach(function (p) { if (p.g === gi) p.g = -1; else if (p.g > gi) p.g--; });
+      st.msg = ''; stDraw(); return;
+    }
+    if ((el = e.target.closest('[data-st-gp]'))) {
+      stRead(); var v = el.getAttribute('data-st-gp').split(':'), p = st.people[Number(v[1])], g = Number(v[0]);
+      if (p && (p.g < 0 || p.g === g)) p.g = p.g === g ? -1 : g;
+      st.msg = ''; stDraw();
+    }
+  });
   function signOutNow() {
     var t = SESSION; SESSION = ''; window.__jfSession = ''; store('jf-session', null); forgetLast();
     if (t && canCallServer()) callServer('signOut', [t], function () { location.replace(location.pathname); }, function () { location.replace(location.pathname); });

@@ -190,7 +190,7 @@ function startVote(key, cred, from, text, closes) {
 /** One person's vote (changing it replaces the earlier one) while the vote is open. */
 function castVote(key, cred, voteId, name, choice) {
   var trip = checkAccess_(key, cred);
-  name = cleanName_(writeAs_(name));
+  name = cleanName_(writeAs_(name, true));
   choice = Number(choice);
   if (!name || !(choice === 0 || choice === 1)) throw new Error('empty');
   votesReady_();

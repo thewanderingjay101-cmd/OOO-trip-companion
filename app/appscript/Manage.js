@@ -7,7 +7,9 @@
  * emails). Members rows are only ever added or changed in place (Status, Name, Joined); nothing is deleted, so a
  * removed person's past expenses and votes stay exactly as they were.
  *
- * Beta and pilot members are invited as Can edit (JY, 22 Nov 2026); View only arrives with task 23.
+ * Roles (Members Role, JY 23 Nov 2026): Organiser; Can edit and View only (travellers, tagged with their label in Name);
+ * Viewer (not travelling: no label, not on the expense sheet, sees the plan only). View only travellers can vote but
+ * can't send requests or expenses; viewers can do neither (writeAs_ in Auth.js).
  */
 var INVITES_PER_DAY = 60;  // per trip
 
@@ -21,6 +23,13 @@ function organiserAccess_(key, cred) {
 function appUrl_() {
   var p = PropertiesService.getScriptProperties().getProperty('APP_URL');
   return p || (LAUNCHER_URL + (isTest_() ? 'beta/' : ''));
+}
+
+/** Counts invites against the trip's daily limit; throws 'toomany' past it. */
+function inviteCount_(trip, k) {
+  var cache = CacheService.getScriptCache(), rk = 'invites-' + trip.key, n = Number(cache.get(rk) || 0);
+  if (n + k > INVITES_PER_DAY) throw new Error('toomany');
+  cache.put(rk, String(n + k), 86400);
 }
 
 function tripRows_(tripKey) {
@@ -69,12 +78,17 @@ function getPeople(key, cred) {
   var phones = org ? phoneCounts_() : {};
   var people = rows.filter(function (m) { return org || String(m.Status || 'Active') === 'Active'; }).map(function (m) {
     var e = normEmail_(m.Email);
-    var p = { name: String(m.Name || ''), role: String(m.Role || 'Can edit'), status: String(m.Status || 'Active'), me: e === ACCESS.email };
+    var p = { name: String(m.Name || ''), role: String(m.Role || 'Can edit'), status: String(m.Status || 'Active'), me: e === ACCESS.email,
+      display: String(m['Display name'] || '') };
     if (org) { p.email = e; p.invited = String(m.Added || ''); p.joined = String(m.Joined || ''); p.seen = seen[e] || ''; p.phones = phones[e] || 0; }
     return p;
   });
   return JSON.stringify({ organiser: org, me: { email: ACCESS.email, name: ACCESS.name, role: ACCESS.role },
-    access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people, icon: tripIcons_()[trip.key] || '' });
+    access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people, icon: tripIcons_()[trip.key] || '',
+    // app-made trips (25a): the people list the organiser edits; the expense sheet follows it
+    travellers: org ? peopleFor_(trip) : null,
+    // organisers see the PIN so they can share it; nobody else gets it from here
+    pin: org && pinOpen_(trip) ? String(trip.pin).trim() : '' });
 }
 
 /**
@@ -94,8 +108,7 @@ function invitePeople(key, cred, emails, names) {
   if (!list.length) throw new Error('bademail');
   var tagged = Object.keys(tags);
   if (tagged.length) {
-    var data = getTripData_(trip, false, true);
-    var travellers = ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; });
+    var travellers = travellerNames_(trip);
     var others = tripRows_(trip.key).filter(function (m) { return String(m.Status) !== 'Removed' && m.Name; });
     var used = [];
     tagged.forEach(function (e) {
@@ -105,9 +118,7 @@ function invitePeople(key, cred, emails, names) {
       used.push(n);
     });
   }
-  var cache = CacheService.getScriptCache(), rk = 'invites-' + trip.key, n = Number(cache.get(rk) || 0);
-  if (n + list.length > INVITES_PER_DAY) throw new Error('toomany');
-  cache.put(rk, String(n + list.length), 86400);
+  inviteCount_(trip, list.length);
   var rows = tripRows_(trip.key), fromName = displayName_(ACCESS.email, rows);
   var sent = [], already = [];
   var lock = LockService.getScriptLock();
@@ -133,6 +144,38 @@ function invitePeople(key, cred, emails, names) {
   var out = JSON.parse(getPeople(key, cred));
   out.sent = sent.length - failed.length; out.already = already; out.failed = failed;
   return JSON.stringify(out);
+}
+
+/** API: invites a viewer who isn't travelling (organiser). viewer is JSON {name, email}. They see the plan only. */
+function addViewer(key, cred, viewerJson) {
+  var trip = organiserAccess_(key, cred);
+  var v = parseJson_(viewerJson), email = normEmail_(v.email);
+  var name = String(v.name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('bademail');
+  var r = tripRows_(trip.key).filter(function (m) { return normEmail_(m.Email) === email; })[0];
+  if (r && String(r.Status || 'Active') !== 'Removed') throw new Error('onalready');
+  inviteCount_(trip, 1);
+  membersEnsureCols_('Members', ['Display name']);
+  var vals = { 'Status': 'Invited', 'Role': 'Viewer', 'Name': '', 'Display name': name, 'Added': nowText_(), 'Added by': ACCESS.email };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (r) membersUpdate_('Members', r._row, vals);
+    else membersAppend_('Members', Object.assign({ 'Trip': trip.key, 'Email': email }, vals));
+    memberCacheClear_(trip.key, email);
+  } finally { lock.releaseLock(); }
+  sendInvite_(trip, email, displayName_(ACCESS.email, tripRows_(trip.key)));
+  return getPeople(key, cred);
+}
+
+/** API: switches a traveller between Can edit and View only (organiser). Organisers and viewers can't be switched. */
+function setRole(key, cred, email, role) {
+  var trip = organiserAccess_(key, cred);
+  var r = memberRow_(trip, email);
+  if (String(r.Status) === 'Removed' || ['Can edit', 'View only'].indexOf(String(r.Role || 'Can edit')) < 0) throw new Error('notallowed');
+  membersUpdate_('Members', r._row, { 'Role': cleanRole_(role) });
+  memberCacheClear_(trip.key, email);
+  return getPeople(key, cred);
 }
 
 function memberRow_(trip, email) {
@@ -193,8 +236,7 @@ function linkName(key, cred, email, name) {
   var r = memberRow_(trip, email);
   name = cleanName_(name);
   if (name) {
-    var data = getTripData_(trip, false, true);
-    var names = ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; });
+    var names = travellerNames_(trip);
     if (names.indexOf(name) < 0) throw new Error('empty');
     if (tripRows_(trip.key).some(function (m) { return m.Name === name && String(m.Status) !== 'Removed' && normEmail_(m.Email) !== normEmail_(email); })) throw new Error('taken');
   }
@@ -215,6 +257,28 @@ function setTripAccess(key, cred, mode) {
   CacheService.getScriptCache().remove('trips-list');
   getTrips_(true);
   return JSON.stringify({ access: mode });
+}
+
+/**
+ * API: changes the trip's PIN (organiser, PIN trips only). 4 digits, not an easy one (badpin), not one another trip
+ * uses (pintaken). Stored in the Members sheet's Trip settings tab (Setting "PIN"), which wins over the PIN the trip
+ * was set up with, so the private Trips sheet is never written. The old PIN and every Home Screen icon made with it
+ * stop working; signed-in people are not affected.
+ */
+function setTripPin(key, cred, pin) {
+  var trip = organiserAccess_(key, cred);
+  if (!pinOpen_(trip)) throw new Error('notallowed');
+  pin = String(pin || '').trim();
+  if (!/^\d{4}$/.test(pin) || weakPin_(pin)) throw new Error('badpin');
+  if (pin === String(trip.pin || '').trim()) return JSON.stringify({ pin: pin });
+  if (getTrips_(true).some(function (t) { return t.key !== trip.key && String(t.pin || '').trim() === pin; })) throw new Error('pintaken');
+  var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'pin'; })[0];
+  var vals = { 'Value': pin, 'Updated': nowText_(), 'Updated by': ACCESS.email };
+  if (row) membersUpdate_('Trip settings', row._row, vals);
+  else membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': 'PIN' }, vals));
+  CacheService.getScriptCache().remove('trips-list');
+  getTrips_(true);
+  return JSON.stringify({ pin: pin });
 }
 
 /* ---------- Trip picture ----------

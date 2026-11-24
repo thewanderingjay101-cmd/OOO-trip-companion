@@ -93,6 +93,13 @@ function createDocFromHtml_(name, html, folderId) {
 
 /** The expense sheet's Setup tab values for a trip (travellers, groups, shares, currency, dates). */
 function setupSheetValues_(spec) {
+  if (spec.people) {  // Start a trip (25a): labels and groups from the app's people list
+    return peopleSetupValues_(spec.people).concat([
+      { range: 'Setup!C20', values: [[spec.currency || 'SGD']] },
+      { range: 'Setup!B22:C22', values: [['Local currency', spec.local || spec.currency || 'SGD']] },
+      { range: 'Setup!C35:C36', values: [[spec.start], [spec.end]] }
+    ]);
+  }
   var names = spec.travellers.slice(0, SETUP_MAX_TRAVELLERS);
   var rows = [];
   for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) rows.push(names[i] ? [names[i], 'Everyone', 1] : ['', '', '']);
@@ -118,6 +125,8 @@ function cleanSpec_(spec) {
     from: String(spec.from || '').trim().slice(0, 60),
     intro: String(spec.intro || '').trim().slice(0, 600),
     organiser: normEmail_(spec.organiser),
+    access: spec.access === 'pin' ? 'pin' : 'signin',
+    pin: String(spec.pin || '').trim(),
     travellers: (Array.isArray(spec.travellers) ? spec.travellers : String(spec.travellers || '').split(/[,\n]+/))
       .map(function (t) { return String(t).replace(/\s+/g, ' ').trim().slice(0, 20); }).filter(Boolean)
   };
@@ -125,8 +134,29 @@ function cleanSpec_(spec) {
     tripDays_(s.start, s.end).length <= SETUP_MAX_DAYS && s.organiser && /^[A-Z]{3}$/.test(s.currency) && /^[A-Z]{3}$/.test(s.local) &&
     /^[A-Za-z_]+\/[A-Za-z_\/-]+$|^UTC$/.test(s.tz);
   if (!ok) throw new Error('badtrip');
+  if (s.access === 'pin' && s.pin && (!/^\d{4}$/.test(s.pin) || weakPin_(s.pin))) throw new Error('badpin');
+  if (Array.isArray(spec.people) && spec.people.length) {
+    s.people = cleanPeople_(spec.people, s.organiser);
+    s.travellers = s.people.map(function (p) { return p.label; });
+  }
   if (!s.travellers.length) s.travellers = [s.organiser.split('@')[0].slice(0, 20)];
   return s;
+}
+
+/** 1111, 1234, 9876 and the like. */
+function weakPin_(pin) {
+  return /^(\d)\1{3}$/.test(pin) || '0123456789'.indexOf(pin) >= 0 || '9876543210'.indexOf(pin) >= 0;
+}
+
+/** A 4-digit PIN no other trip uses (a PIN opens whichever trip has it, so it must be unique). */
+function newPin_() {
+  var taken = {};
+  getTrips_(true).forEach(function (t) { taken[String(t.pin || '').trim()] = 1; });
+  for (var i = 0; i < 200; i++) {
+    var pin = String(1000 + Math.floor(Math.random() * 9000));
+    if (!taken[pin] && !weakPin_(pin)) return pin;
+  }
+  throw new Error('busy');
 }
 
 /** A key that isn't taken: 27-03-tokyo, then 27-03-tokyo-2, ... */
@@ -149,22 +179,41 @@ function createTrip_(spec) {
   lock.waitLock(30000);
   try {
     var key = newTripKey_(spec);
+    // 'pin': the organiser chose "Trip PIN as well"; the PIN lives only in the app's data sheet, never in the repo
+    // the organiser's own PIN if they typed one (it must be free), otherwise one we pick
+    var pin = '';
+    if (spec.access === 'pin') {
+      if (spec.pin && getTrips_(true).some(function (t) { return String(t.pin || '').trim() === spec.pin; })) throw new Error('pintaken');
+      pin = spec.pin || newPin_();
+    }
     var folder = setupFolder_().createFolder(spec.start.slice(2, 4) + '-' + spec.start.slice(5, 7) + ' ' + spec.name);
     var docId = createDocFromHtml_(spec.name + ' Itinerary', tripDocHtml_(spec), folder.getId());
     var sheetId = DriveApp.getFileById(tpl).makeCopy(spec.name + ' Expenses', folder).getId();
     Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: setupSheetValues_(spec) }, sheetId);
     membersAppend_('Trips', { 'Key': key, 'Name': spec.name, 'Start': spec.start, 'End': spec.end, 'Doc': docId, 'Sheet': sheetId,
-      'PIN': '', 'Time zone': spec.tz, 'Place': spec.place, 'Organiser email': spec.organiser, 'Folder': folder.getId(),
+      'PIN': pin, 'Time zone': spec.tz, 'Place': spec.place, 'Organiser email': spec.organiser, 'Folder': folder.getId(),
       'Created': nowText_(), 'Status': 'Active' });
     membersAppend_('Members', { 'Trip': key, 'Email': spec.organiser, 'Role': 'Organiser', 'Name': spec.travellers[0] || '',
       'Added': nowText_(), 'Added by': 'Trip setup', 'Status': 'Active' });
     memberCacheClear_(key, spec.organiser);
+    var invited = [];
+    if (spec.people) {
+      // the app's list is the master for this trip; everyone else with an email is invited, already tagged
+      savePeople_(key, spec.people.map(function (p, i) { return { name: p.name, label: p.label, group: p.group, slot: i }; }), spec.organiser);
+      spec.people.slice(1).forEach(function (p) {
+        if (!p.email || p.email === spec.organiser) return;
+        membersAppend_('Members', { 'Trip': key, 'Email': p.email, 'Role': 'Can edit', 'Name': p.label,
+          'Added': nowText_(), 'Added by': spec.organiser, 'Status': 'Invited' });
+        memberCacheClear_(key, p.email);
+        invited.push(p.email);
+      });
+    }
     CacheService.getScriptCache().remove('trips-list');
-    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId };
+    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId, invited: invited, pin: pin };
   } finally { lock.releaseLock(); }
 }
 
-/** API: a signed-in person on the TRIP_CREATORS list sets up a new trip; they become its organiser. spec is JSON text. */
+/** API: a signed-in person who may create trips (canCreateTrips_) sets up a new trip; they become its organiser. spec is JSON text. */
 function createTrip(token, specJson) {
   var s = checkSession_(token);
   if (!s) throw new Error('signin');
@@ -174,7 +223,15 @@ function createTrip(token, specJson) {
   try { spec = JSON.parse(String(specJson || '{}')); } catch (err) { throw new Error('badtrip'); }
   spec.organiser = s.email;
   var t = createTrip_(spec);
-  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email) });
+  var sent = 0;
+  if (spec.invite !== false && t.invited && t.invited.length) {
+    var trip = { key: t.key, name: String(spec.name || '').trim().slice(0, 40), start: cellDate_(spec.start), end: cellDate_(spec.end) };
+    var from = (spec.people && spec.people[0] && String(spec.people[0].name || '').trim()) || s.email.split('@')[0];
+    t.invited.forEach(function (e) {
+      try { sendInvite_(trip, e, from); sent++; } catch (err) { if (err.message !== 'mailcap') logError_(err, { fn: 'createTrip', trip: t.key }); }
+    });
+  }
+  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email), invited: (t.invited || []).length, sent: sent });
 }
 
 /**

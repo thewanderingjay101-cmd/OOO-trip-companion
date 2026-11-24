@@ -286,8 +286,11 @@ function tripsSheet(world, withOrganiser) {
   check(['Email log', 'Support', 'Trips'].every(t => t in M), 'new tabs: Email log, Support, Trips');
 
   // 35: the test backend with no provider writes to the outbox; nothing is sent
+  // with trip creation closed (live, no TRIP_CREATE = open), strangers get no code
+  delete w.props.APP_ENV;
   let r = api('requestCode', ['stranger@example.com', 'test']);
   check(r.ok && JSON.parse(r.result).sent === false && !w.sent.length, 'no code is sent to an email that is on no trip');
+  w.props.APP_ENV = 'test';
   r = api('requestCode', ['Organiser@Example.com', 'test']);
   check(r.ok && JSON.parse(r.result).sent === true, 'a code is sent to a trip member');
   const log = M['Email log'], lh = log[0];
@@ -409,7 +412,12 @@ function tripsSheet(world, withOrganiser) {
   w.ctx.createTrip_ = s2 => ({ key: '27-03-tokyo' });
   w.props.TRIP_CREATORS = 'organiser@example.com';
   check(api('createTrip', ['0'.repeat(64), '{}']).error === 'signin', 'only a live session can set up a trip');
-  check(api('createTrip', [ev.token, '{}']).error === 'notallowed', 'only emails on TRIP_CREATORS can set up a trip');
+  delete w.props.APP_ENV;
+  check(api('createTrip', [ev.token, '{}']).error === 'notallowed', 'live: only emails on TRIP_CREATORS can set up a trip');
+  w.props.TRIP_CREATE = 'open';
+  check(api('createTrip', [ev.token, '{}']).ok, 'live with TRIP_CREATE = open: anyone signed in can');
+  delete w.props.TRIP_CREATE; w.props.APP_ENV = 'test';
+  check(api('createTrip', [ev.token, '{}']).ok, 'test backend: anyone signed in can set up a trip (JY, 23 Nov 2026)');
 
   // 37: setupDemo registers the demo once from DEMO_DOC / DEMO_SHEET
   const tripsBefore = M.Trips.length; delete w.props.DEMO_TRIP;
@@ -550,7 +558,70 @@ function tripsSheet(world, withOrganiser) {
   check(open('pat@example.com').name === '', 'no free traveller left: nothing is guessed');
 }
 
-// 10. Questions answered by Claude (Ask.js, task 12) and grantCredits
+// 10. Start a trip (25a): the app's people list is the master; the expense sheet's Setup tab follows it
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  check(w.ctx.labelFrom_('Jia Yi Lee') === 'JYL' && w.ctx.labelFrom_('kat') === 'KA', 'labels come from initials');
+  let threw = null; try { w.ctx.cleanPeople_([{ name: 'A', label: 'JY' }, { name: 'B', label: 'jy' }], 'o@example.com'); } catch (e) { threw = e; }
+  check(threw && threw.message === 'badpeople', 'two people can\'t share a label');
+  threw = null; try { w.ctx.cleanPeople_([{ name: 'A', group: 'g1' }, { name: 'B', group: 'g2' }, { name: 'C', group: 'g3' }, { name: 'D' }], 'o@example.com'); } catch (e) { threw = e; }
+  check(threw && threw.message === 'toomanygroups', 'the sheet holds 3 groups at most');
+  const ppl = w.ctx.cleanPeople_([{ name: 'Jay', label: 'JY', group: 'Lees', email: 'other@example.com' }, { name: 'Kat', group: 'Lees', email: 'kat@example.com' }, { name: 'Mo Wu' }], 'organiser@example.com');
+  check(ppl[0].email === 'organiser@example.com' && ppl[1].label === 'KA' && ppl[2].label === 'MW', 'the organiser is first, with their own email');
+  const sv = w.ctx.peopleSetupValues_(ppl);
+  check(sv[0].values[0].join() === 'JY,Lees,1' && sv[0].values[2].join() === 'MW,MW,1' && sv[1].values.map(r => r[0]).join() === 'Lees,MW,', 'sheet: groups, and a person left out is a group of one');
+  check(w.ctx.peopleSetupValues_(w.ctx.cleanPeople_([{ name: 'A' }, { name: 'B' }], 'o@example.com'))[0].values[1][1] === 'Everyone', 'nobody grouped: one group, Everyone');
+
+  // createTrip with people: folder, doc and sheet stubbed; Setup tab written, people saved, invites tagged
+  w.props.TEMPLATE_SHEET = 'tpl';
+  w.files.sx = { title: 'x', tabs: { Setup: [], Expenses: [[], ['', 'Date', 'Item', 'Cat', 'Amt', 'Cur', 'Paid by', 'Split', 'For', 'SGD'], ['', '1 Mar 2027', 'Dinner', 'Food', '10', 'SGD', 'MW', 'Everyone', 'JY, MW', '10']] } };
+  w.ctx.setupFolder_ = () => ({ createFolder: () => ({ getId: () => 'fold1' }) });
+  w.ctx.createDocFromHtml_ = () => 'docnew000000000000000000';
+  w.ctx.DriveApp.getFileById = () => ({ makeCopy: () => ({ getId: () => 'sx' }) });
+  const tok = w.ctx.newSession_('organiser@example.com', 'x'), S = 's:' + tok;
+  const made = res(api('createTrip', [tok, JSON.stringify({ name: 'Tokyo', place: 'Japan', start: '2027-03-01', end: '2027-03-04', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }, { name: 'Kat', email: 'kat@example.com' }, { name: 'Mo Wu', email: 'mo@example.com' }] })]));
+  check(made.key === '27-03-tokyo' && made.invited === 2 && made.sent === 2, 'createTrip with people: two invites sent');
+  const setup = w.files.sx.tabs.Setup;
+  check(setup[5][1] === 'JY' && setup[6][1] === 'KA' && setup[7][1] === 'MW' && setup[5][2] === 'Everyone', 'the expense sheet gets the travellers');
+  check(M.Members.some(m => m[0] === '27-03-tokyo' && m[1] === 'organiser@example.com' && m[3] === 'JY') &&
+    M.Members.some(m => m[0] === '27-03-tokyo' && m[1] === 'kat@example.com' && m[3] === 'KA' && m[6] === 'Invited'), 'members are tagged with their labels');
+  check(JSON.stringify(w.ctx.tripPeople_('27-03-tokyo').map(p => p.label)) === '["JY","KA","MW"]', 'the people list is stored for the trip');
+  const pp = res(api('getPeople', ['27-03-tokyo', S]));
+  check(pp.travellers && pp.travellers.length === 3, 'Manage gets the people list');
+  // add, rename, remove
+  res(api('addTraveller', ['27-03-tokyo', S, JSON.stringify({ name: 'Zed', email: 'zed@example.com' })]));
+  check(setup[8][1] === 'ZE' && M.Members.some(m => m[1] === 'zed@example.com' && m[3] === 'ZE'), 'add: a new row in the sheet and a tagged invite');
+  check(api('removeTraveller', ['27-03-tokyo', S, 'MW']).error === 'inuse', 'someone with expenses can\'t be removed');
+  res(api('renameTraveller', ['27-03-tokyo', S, 'MW', JSON.stringify({ name: 'Mo', label: 'MO' })]));
+  const ex = w.files.sx.tabs.Expenses[2];
+  check(setup[7][1] === 'MO' && ex[6] === 'MO' && ex[8] === 'JY, MO' && ex[7] === 'Everyone' && ex[2] === 'Dinner', 'rename: the sheet, Paid by and split cells follow; nothing else changes');
+  check(M.Members.some(m => m[1] === 'mo@example.com' && m[3] === 'MO'), 'rename: the member link follows');
+  res(api('removeTraveller', ['27-03-tokyo', S, 'ZE']));
+  check(!setup[8][1] && !w.ctx.tripPeople_('27-03-tokyo').some(p => p.label === 'ZE') && M.Members.some(m => m[1] === 'zed@example.com' && m[3] === ''), 'remove: the row clears and the name link goes; the member stays');
+  check(api('addTraveller', ['t-one', 's:' + w.ctx.newSession_('organiser@example.com', 'x'), '{"name":"Q"}']).error === 'notallowed', 'an older trip whose sheet can\'t be read has no people list');
+  check(pp.pin === '', 'a sign-in-only trip has no PIN to show');
+  // "Trip PIN as well": a unique 4-digit PIN that opens the trip, shown to the organiser in Manage
+  const pinTrip = res(api('createTrip', [tok, JSON.stringify({ name: 'Osaka', start: '2027-04-01', end: '2027-04-03', tz: 'Asia/Tokyo', local: 'JPY', access: 'pin',
+    people: [{ name: 'Jay', label: 'JY' }] })]));
+  const trips = w.ctx.getTrips_(true), osaka = trips.find(t => t.key === pinTrip.key);
+  check(osaka && /^\d{4}$/.test(osaka.pin) && trips.filter(t => String(t.pin).trim() === osaka.pin).length === 1, 'access pin: the trip gets a 4-digit PIN no other trip uses');
+  check(w.ctx.tripForPin_(trips, osaka.pin).key === pinTrip.key, 'the new PIN opens the new trip');
+  check(res(api('getPeople', [pinTrip.key, S])).pin === osaka.pin, 'the organiser sees the PIN in Manage');
+  check(!/"pin"/.test(JSON.stringify(pinTrip)), 'createTrip doesn\'t send the PIN back with the trip list');
+  const own = { name: 'Kyoto', start: '2027-05-01', end: '2027-05-02', tz: 'Asia/Tokyo', local: 'JPY', access: 'pin', people: [{ name: 'Jay', label: 'JY' }] };
+  check(api('createTrip', [tok, JSON.stringify(Object.assign({}, own, { pin: osaka.pin }))]).error === 'pintaken', 'a PIN another trip uses is refused');
+  check(api('createTrip', [tok, JSON.stringify(Object.assign({}, own, { pin: '1234' }))]).error === 'badpin', 'an easy PIN is refused');
+  const kyoto = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, own, { pin: '4817' }))]));
+  check(w.ctx.getTrips_(true).find(t => t.key === kyoto.key).pin === '4817', 'the organiser\'s own PIN is used');
+}
+
+// 11. Questions answered by Claude (Ask.js, task 12) and grantCredits
 {
   const w = makeWorld({ APP_ENV: 'test' });
   tripsSheet(w, true);
@@ -614,6 +685,81 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.creditState_('other@example.com', '2026-11-23').balance === 50, 'someone who hasn\'t signed in yet has the 50 credits waiting');
   g = w.ctx.grantCredits();
   check(g.given.length === 0 && g.skipped.length === 4, 'running it again gives nothing twice');
+}
+
+// 12. Invite people redesign (JY 23 Nov 2026): add a traveller (Can edit / View only) or a viewer; older trips copy their list once
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one: organiser@example.com, sheet sheetid000...
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const SID = 'sheetid00000000000000000';
+  // an older trip's expense sheet: 3 travellers, each their own group, one share set to 2 by hand, and an expense
+  w.files[SID] = { title: 'Old trip expenses', tabs: {
+    Setup: [[], [], [], [], ['', 'Traveller', 'Group', 'Default share'], ['', 'JY', 'JY', 1], ['', 'MN', 'MN', 2], ['', 'LL', 'LL', 1], [], [], [], [], [], ['', 'Group', 'Members'], ['', 'JY'], ['', 'MN'], ['', 'LL']],
+    Expenses: [[], ['', 'Date', 'Item', 'Cat', 'Amt', 'Cur', 'Paid by'], ['', '16 Jan', 'Pho', 'Food', '100000', 'VND', 'MN']] } };
+  const before = JSON.stringify(w.files[SID].tabs.Expenses);
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [{ name: 'JY', paid: 5 }, { name: 'MN' }, { name: 'LL' }] } });
+  M.Members.push(['t-one', 'mn@example.com', 'Can edit', 'MN', '', '', 'Invited']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const S = 's:' + w.ctx.newSession_('organiser@example.com', 'x');
+  let P = res(api('getPeople', ['t-one', S]));
+  check(P.travellers && P.travellers.map(t => t.label).join() === 'JY,MN,LL', 'an older trip copies its travellers from the sheet the first time Manage opens');
+  check(w.files[SID].tabs.Setup[6][3] === 2, 'copying only reads the sheet');
+  // everyone is on their own (each group is their own name): a 4th traveller is on their own too, with no group row needed
+  P = res(api('addTraveller', ['t-one', S, JSON.stringify({ name: 'Kat Tan', label: 'KT', email: 'Kat@Example.com', role: 'View only' })]));
+  const st = w.files[SID].tabs.Setup;
+  check(st[8][1] === 'KT' && st[8][2] === 'KT' && st[8][3] === 1, 'add: the next empty Setup row gets label, their own group and share 1');
+  check(st[14][1] === 'JY' && st[15][1] === 'MN' && st[16][1] === 'LL', 'all on their own: the 3 group rows stay as they were, no toomanygroups');
+  check(st[5].join() === ',JY,JY,1' && st[6].join() === ',MN,MN,2' && st[7].join() === ',LL,LL,1' && st[14][1] === 'JY' && st[16][1] === 'LL', 'existing travellers, shares and groups are untouched');
+  check(JSON.stringify(w.files[SID].tabs.Expenses) === before, 'expenses are never touched');
+  check(M.Members.some(m => m[1] === 'kat@example.com' && m[2] === 'View only' && m[3] === 'KT' && m[6] === 'Invited'), 'they are invited as View only, tagged KT');
+  check(api('addTraveller', ['t-one', S, JSON.stringify({ name: 'Mo', email: 'mn@example.com' })]).error === 'onalready', 'an email already on the trip as a traveller is refused');
+  // the sheet has someone the list doesn't know about: never written over
+  st[9] = ['', 'XX', 'XX', 1];
+  check(api('addTraveller', ['t-one', S, JSON.stringify({ name: 'Zed', group: 'JY' })]).error === 'sheetrow' && st[9][1] === 'XX', 'a filled Setup row is never overwritten');
+  st[9] = [];
+  // invite someone on the list with no email yet
+  P = res(api('inviteTraveller', ['t-one', S, 'LL', 'll@example.com', 'Can edit']));
+  check(M.Members.some(m => m[1] === 'll@example.com' && m[2] === 'Can edit' && m[3] === 'LL'), 'inviteTraveller tags the invite with their label');
+  check(api('inviteTraveller', ['t-one', S, 'LL', 'other@example.com', 'Can edit']).error === 'taken', 'a label already invited under another email is refused');
+  // a viewer: not on the sheet, no name, plan only
+  P = res(api('addViewer', ['t-one', S, JSON.stringify({ name: 'Mum', email: 'mum@example.com' })]));
+  const mum = P.people.find(p => p.email === 'mum@example.com');
+  check(mum && mum.role === 'Viewer' && mum.display === 'Mum' && mum.name === '' && mum.status === 'Invited', 'addViewer: a Viewer row with their display name and no label');
+  check(st.slice(5, 12).every(r => !r || r[1] !== 'Mum'), 'a viewer never goes on the expense sheet');
+  check(api('addViewer', ['t-one', S, JSON.stringify({ email: 'kat@example.com' })]).error === 'onalready', 'someone already on the trip can\'t be added as a viewer');
+  const V = 's:' + w.ctx.newSession_('mum@example.com', 'x');
+  const vo = JSON.parse(api('openTrip', ['t-one', V, {}, false]).result);
+  check(vo.me.role === 'Viewer' && vo.me.name === '' && !vo.expenses && vo.travellers.join() === 'JY,MN,LL', 'a viewer gets the plan and who\'s coming, no expenses, and no traveller name');
+  check(api('postInbox', ['t-one', V, 'JY', 'hi', 0]).error === 'viewonly', 'a viewer can\'t send requests');
+  check(api('setMyName', ['t-one', V, 'LL']).error === 'viewonly', 'a viewer can\'t take a traveller name');
+  // View only traveller: votes, but no requests
+  const K = 's:' + w.ctx.newSession_('kat@example.com', 'x');
+  const ko = JSON.parse(api('openTrip', ['t-one', K, {}, false]).result);
+  check(ko.me.role === 'View only' && ko.me.name === 'KT' && ko.expenses, 'a View only traveller sees expenses under their own label');
+  check(api('postInbox', ['t-one', K, 'KT', 'Add lunch 5 SGD', 0]).error === 'viewonly', 'View only can\'t send requests or expenses');
+  check(api('startVote', ['t-one', K, 'KT', 'Sushi?', 'hour']).error === 'viewonly', 'View only can\'t start a vote');
+  const vt = JSON.parse(w.ctx.startVote('t-one', S, 'JY', 'Sushi tonight?', 'hour'));
+  check(api('castVote', ['t-one', K, vt.vote || vt.id || (vt.votes && vt.votes[0] && vt.votes[0].id), 'KT', 0]).ok, 'View only can vote');
+  // switch rights
+  res(api('setRole', ['t-one', S, 'kat@example.com', 'Can edit']));
+  check(M.Members.some(m => m[1] === 'kat@example.com' && m[2] === 'Can edit'), 'setRole: View only to Can edit');
+  check(api('setRole', ['t-one', S, 'mum@example.com', 'Can edit']).error === 'notallowed', 'a viewer can\'t be switched to a traveller role');
+  check(api('setRole', ['t-one', S, 'organiser@example.com', 'View only']).error === 'notallowed', 'the organiser can\'t be switched');
+  // a real group plus people on their own: the 3 group rows are a real limit
+  check(w.ctx.allOnOwn_([{ label: 'A', group: 'A' }, { label: 'B', group: 'B' }]) && !w.ctx.allOnOwn_([{ label: 'A', group: 'Lees' }, { label: 'B', group: 'Lees' }]), 'allOnOwn_ tells individuals from real groups');
+  let thr = null; try { w.ctx.checkPeople_([{ label: 'A', group: 'G' }, { label: 'B', group: 'G' }, { label: 'C' }, { label: 'D' }, { label: 'E' }]); } catch (e) { thr = e; }
+  check(thr && thr.message === 'toomanygroups', 'with a real group, more than 3 groups is refused');
+  // change the trip PIN: stored in Trip settings, wins over the Trips sheet, old PIN stops working
+  check(api('setTripPin', ['t-one', S, '1234']).error === 'badpin', 'an easy PIN is refused');
+  w.files[w.props.TRIPS_SHEET].tabs.Trips[2][6] = '5821'; w.cacheStore['trips-list'] && delete w.cacheStore['trips-list'];
+  check(api('setTripPin', ['t-one', S, '5821']).error === 'pintaken', 'another trip\'s PIN is refused');
+  check(api('setTripPin', ['t-one', K, '4817']).error === 'notorganiser', 'only the organiser can change the PIN');
+  check(res(api('setTripPin', ['t-one', S, '4817'])).pin === '4817', 'the organiser changes the PIN');
+  check(w.ctx.getTrips_(true).find(t => t.key === 't-one').pin === '4817' && w.files[w.props.TRIPS_SHEET].tabs.Trips[1][6] === '1111', 'the new PIN wins; the private Trips sheet is not written');
+  check(api('openTrip', ['t-one', '1111', {}, false]).error && api('openTrip', ['t-one', '4817', {}, false]).ok, 'the old PIN stops working, the new one opens the trip');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

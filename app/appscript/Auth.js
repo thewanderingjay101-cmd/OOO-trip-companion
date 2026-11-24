@@ -92,7 +92,7 @@ function autoName_(trip, email, names) {
   lock.waitLock(10000);
   try {
     var rows = membersRows_('Members').filter(function (m) { return String(m.Status || 'Active') !== 'Removed'; });
-    var here = rows.filter(function (m) { return m.Trip === trip.key; });
+    var here = rows.filter(function (m) { return m.Trip === trip.key && String(m.Role) !== 'Viewer'; });
     var mine = here.filter(function (m) { return normEmail_(m.Email) === email; })[0];
     if (!mine) return '';
     if (mine.Name) return String(mine.Name);
@@ -146,8 +146,13 @@ function touchPerson_(email) {
   else membersAppend_('People', { 'Email': email, 'Created': nowText_(), 'Last seen': nowText_(), 'Status': 'Active' });
 }
 
-/** Whether this email may set up new trips in the beta (script property TRIP_CREATORS, comma-separated emails). */
+/**
+ * Whether this email may set up new trips. Anyone signed in on the test backend (JY, 23 Nov 2026), and on live once
+ * script property TRIP_CREATE = open; otherwise only the emails on TRIP_CREATORS (comma-separated).
+ * Open creation also means a sign-in code goes to any email, so new people can sign up.
+ */
 function canCreateTrips_(email) {
+  if (email && (isTest_() || String(PropertiesService.getScriptProperties().getProperty('TRIP_CREATE') || '').toLowerCase() === 'open')) return true;
   var list = String(PropertiesService.getScriptProperties().getProperty('TRIP_CREATORS') || '').split(/[\s,;]+/).map(normEmail_);
   return !!email && list.indexOf(normEmail_(email)) > -1;
 }
@@ -207,9 +212,9 @@ function setMyName(key, cred, name) {
   var trip = checkAccess_(key, cred);
   if (!ACCESS || ACCESS.kind !== 'session') throw new Error('signin');
   name = cleanName_(name);
+  if (ACCESS.role === 'Viewer') throw new Error('viewonly');
   if (ACCESS.name) return JSON.stringify({ name: ACCESS.name });
-  var data = getTripData_(trip, false, true);
-  var names = ((data.expenses && data.expenses.by_person) || []).map(function (p) { return p.name; });
+  var names = travellerNames_(trip);
   if (names.indexOf(name) < 0) throw new Error('empty');
   var rows = membersRows_('Members').filter(function (m) { return m.Trip === trip.key && String(m.Status) !== 'Removed'; });
   if (rows.some(function (m) { return m.Name === name && normEmail_(m.Email) !== ACCESS.email; })) throw new Error('taken');
@@ -225,8 +230,10 @@ function demoKey_() {
 }
 
 /** Call before any write: the demo trip is read-only. Returns the "from" name to record (a signed-in member's own name wins). */
-function writeAs_(from) {
+function writeAs_(from, vote) {
   if (ACCESS && ACCESS.kind === 'demo') throw new Error('demo');
+  // View only travellers can vote but not send requests or expenses; viewers (not travelling) can do neither
+  if (ACCESS && ACCESS.kind === 'session' && (ACCESS.role === 'Viewer' || (ACCESS.role === 'View only' && !vote))) throw new Error('viewonly');
   if (ACCESS && ACCESS.kind === 'session' && ACCESS.name) return ACCESS.name;
   return from;
 }
