@@ -520,7 +520,7 @@ function getTripData_(trip, fresh, fast) {
   var doc = Docs.Documents.get(trip.doc, { includeTabsContent: true });
   // Sheets advanced service: works with read-only access (SpreadsheetApp needs full edit access)
   var res = Sheets.Spreadsheets.Values.batchGet(trip.sheet, {
-    ranges: ['Summary!A1:O60', 'Settlement!A1:N60', 'Expenses!A1:J500'],
+    ranges: ['Summary!A1:O400', 'Settlement!A1:N400', 'Expenses!A1:J500'],  // open sheets list everyone, so Summary and Settlement can run long
     valueRenderOption: 'FORMATTED_VALUE'
   });
   function vals(i) { return (res.valueRanges[i] && res.valueRanges[i].values) || []; }

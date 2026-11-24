@@ -9,11 +9,37 @@
  * sheet, requests and votes use. The list is stored as JSON in the Members sheet's "Trip settings" tab
  * (Setting "People"), one row per trip, changed in place.
  *
- * The expense template has 7 traveller rows (Setup!B6:D12: name, group, share) and 3 group rows (Setup!B15:B17).
+ * Two expense sheet layouts (sheetLayout_):
+ *   - classic (every trip made before 25 Nov 2026): 7 traveller rows (Setup!B6:D12: name, group, share) and 3 group
+ *     rows (Setup!B15:B17), with a share column per traveller on the Expenses tab. Up to 7 travellers and 3 groups.
+ *   - open (new trips from 25 Nov 2026, JY): a People tab (B3:D down: name, group, share) and one "Split between" cell
+ *     per expense, so there is no per-person column and no set limit on travellers or groups.
  * Nobody grouped: everyone is in one group, "Everyone". Some grouped: anyone left out is a group of one.
  */
 var PEOPLE_GROUP_SLOTS = 3;
-var PEOPLE_SETUP_FIRST = 6;  // Setup!B6 is the first traveller row
+var PEOPLE_SETUP_FIRST = 6;  // Setup!B6 is the first traveller row (classic)
+var PEOPLE_OPEN_FIRST = 3;   // People!B3 is the first traveller row (open)
+var PEOPLE_OPEN_MAX = 500;   // a safety cap only; the open sheet's formulas cover its first 998 rows
+
+var LAYOUT_CLASSIC = { open: false, tab: 'Setup', first: PEOPLE_SETUP_FIRST, max: 7, groups: PEOPLE_GROUP_SLOTS };
+var LAYOUT_OPEN = { open: true, tab: 'People', first: PEOPLE_OPEN_FIRST, max: PEOPLE_OPEN_MAX, groups: 0 };
+
+/** The layout of an expense sheet (or the template): open when it has a People tab. Cached 6 h per sheet. */
+function sheetLayout_(sheetId) {
+  if (!sheetId) return LAYOUT_CLASSIC;
+  var cache = CacheService.getScriptCache(), k = 'sheet-layout-' + sheetId, hit = cache.get(k);
+  if (hit) return hit === 'open' ? LAYOUT_OPEN : LAYOUT_CLASSIC;
+  var open = false;
+  try {
+    var meta = Sheets.Spreadsheets.get(sheetId, { fields: 'sheets.properties.title' });
+    open = (meta.sheets || []).some(function (sh) { return sh.properties && sh.properties.title === 'People'; });
+  } catch (err) { logError_(err, { fn: 'sheetLayout' }); return LAYOUT_CLASSIC; }
+  cache.put(k, open ? 'open' : 'classic', 21600);
+  return open ? LAYOUT_OPEN : LAYOUT_CLASSIC;
+}
+
+/** What the page needs to know about a layout's limits: max travellers and max groups (0 = no limit). */
+function layoutLimits_(L) { return { max: L.max, groups: L.groups, open: L.open }; }
 
 function cleanLabel_(s) { return String(s || '').replace(/[^A-Za-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 12); }
 
@@ -35,25 +61,31 @@ function cleanPerson_(p) {
   return { name: name, label: label, group: String(p.group || '').replace(/\s+/g, ' ').trim().slice(0, 20), email: normEmail_(p.email) };
 }
 
-/** Throws 'badpeople' on a repeated label or email, 'toomany' past the sheet's 7 rows, 'toomanygroups' past its 3 groups. */
-function checkPeople_(people) {
+/**
+ * Throws 'badpeople' on a repeated label or email (labels count as the same ignoring case and spaces, because the
+ * open sheet's Split between cells are matched that way), 'toomany' past the layout's rows, 'toomanygroups' past a
+ * classic sheet's 3 groups.
+ */
+function checkPeople_(people, L) {
+  L = L || LAYOUT_CLASSIC;
   if (!people.length) throw new Error('badpeople');
-  if (people.length > SETUP_MAX_TRAVELLERS) throw new Error('toomany');
+  if (people.length > L.max) throw new Error('toomany');
   var labels = {}, emails = {};
   people.forEach(function (p) {
-    var k = p.label.toLowerCase();
+    var k = p.label.toLowerCase().replace(/\s+/g, '');
     if (labels[k] || (p.email && emails[p.email])) throw new Error('badpeople');
     labels[k] = 1; if (p.email) emails[p.email] = 1;
   });
-  if (groupNames_(people).length > PEOPLE_GROUP_SLOTS && !allOnOwn_(people)) throw new Error('toomanygroups');
+  if (L.groups && groupNames_(people).length > L.groups && !allOnOwn_(people)) throw new Error('toomanygroups');
   return people;
 }
 
-/** The list for a new trip: the organiser first (their email, whatever was typed), then up to 6 more. */
-function cleanPeople_(list, organiser) {
-  var people = (Array.isArray(list) ? list : []).slice(0, SETUP_MAX_TRAVELLERS + 1).map(cleanPerson_);
+/** The list for a new trip: the organiser first (their email, whatever was typed), then everyone else. */
+function cleanPeople_(list, organiser, L) {
+  L = L || LAYOUT_CLASSIC;
+  var people = (Array.isArray(list) ? list : []).slice(0, L.max + 1).map(cleanPerson_);
   if (people.length) people[0].email = organiser;
-  return checkPeople_(people);
+  return checkPeople_(people, L);
 }
 
 function groupOf_(p, people) {
@@ -76,10 +108,14 @@ function groupNames_(people) {
   return out;
 }
 
-/** The Setup tab ranges for a people list (each person in their own row: row = PEOPLE_SETUP_FIRST + p.slot). */
-function peopleSetupValues_(people) {
+/** The sheet ranges for a new trip's people list (each person in their own row: row = L.first + p.slot). */
+function peopleSetupValues_(people, L) {
+  L = L || LAYOUT_CLASSIC;
+  if (L.open) {
+    return [{ range: 'People!B' + L.first + ':D' + (L.first + people.length - 1), values: people.map(function (p) { return [p.label, groupOf_(p, people), 1]; }) }];
+  }
   var rows = [];
-  for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) rows.push(['', '', '']);
+  for (var i = 0; i < L.max; i++) rows.push(['', '', '']);
   people.forEach(function (p, i) {
     var slot = typeof p.slot === 'number' ? p.slot : i;
     rows[slot] = [p.label, groupOf_(p, people), 1];
@@ -137,13 +173,13 @@ function tripDataStale_(trip) {
  */
 function seedPeople_(trip) {
   if (!trip.sheet) return null;
-  var rows;
-  try { rows = Sheets.Spreadsheets.Values.get(trip.sheet, 'Setup!B6:C12').values || []; }
+  var L = sheetLayout_(trip.sheet), rows;
+  try { rows = Sheets.Spreadsheets.Values.get(trip.sheet, peopleRange_(L, 'C')).values || []; }
   catch (err) { logError_(err, { fn: 'seedPeople', trip: trip.key }); return null; }
   var people = [];
   rows.forEach(function (r, i) {
     var label = String((r || [])[0] || '').trim();
-    if (label && i < SETUP_MAX_TRAVELLERS) people.push({ name: label, label: label, group: String((r || [])[1] || '').trim(), slot: i });
+    if (label && i < L.max) people.push({ name: label, label: label, group: String((r || [])[1] || '').trim(), slot: i });
   });
   if (!people.length) return null;
   savePeople_(trip.key, people, 'copied from the expense sheet');
@@ -157,43 +193,53 @@ function peopleFor_(trip) {
   return people;
 }
 
+/** The traveller rows of a layout, columns B to lastCol: Setup!B6:D12 (classic) or People!B3:D (open, to the end). */
+function peopleRange_(L, lastCol) {
+  return L.tab + '!B' + L.first + ':' + (lastCol || 'D') + (L.open ? '' : (L.first + L.max - 1));
+}
+
 function appPeopleAccess_(key, cred) {
   var trip = organiserAccess_(key, cred);
   var people = peopleFor_(trip);
   if (!people) throw new Error('notallowed');
-  return { trip: trip, people: people };
+  return { trip: trip, people: people, layout: sheetLayout_(trip.sheet) };
 }
 
 /**
- * Writes a changed people list into the expense sheet's Setup tab, cell by cell: only cells whose value changes are
- * written. A traveller's default share (column D) is never touched, except 1 for a new row and blank for a cleared
- * one. Group names (B15:B17) keep their rows; a group nobody is in any more is cleared and a new one takes the first
- * empty row. Expenses are never touched here.
+ * Writes a changed people list into the expense sheet, cell by cell: only cells whose value changes are written.
+ * Classic sheets: the Setup tab's traveller rows and group rows. Open sheets: the People tab's rows (groups are worked
+ * out by the sheet itself). A traveller's default share (column D) is never touched, except 1 for a new row and blank
+ * for a cleared one. Classic group names (B15:B17) keep their rows; a group nobody is in any more is cleared and a new
+ * one takes the first empty row. Expenses are never touched here.
  */
 function writePeople_(trip, people) {
-  checkPeople_(people);
-  var cur = Sheets.Spreadsheets.Values.get(trip.sheet, 'Setup!B6:D12').values || [];
-  var gcur = (Sheets.Spreadsheets.Values.get(trip.sheet, 'Setup!B15:B17').values || []).map(function (r) { return String((r || [])[0] || ''); });
+  var L = sheetLayout_(trip.sheet);
+  checkPeople_(people, L);
+  var cur = Sheets.Spreadsheets.Values.get(trip.sheet, peopleRange_(L)).values || [];
   var data = [], want = [];
-  for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) want.push(null);
+  var n = L.open ? Math.max(cur.length, people.reduce(function (m, p) { return Math.max(m, p.slot + 1); }, 0)) : L.max;
+  for (var i = 0; i < n; i++) want.push(null);
   people.forEach(function (p) { want[p.slot] = p; });
   want.forEach(function (p, i) {
-    var row = PEOPLE_SETUP_FIRST + i, c = cur[i] || [], had = String(c[0] || '');
+    var row = L.first + i, c = cur[i] || [], had = String(c[0] || '');
     var b = p ? p.label : '', g = p ? groupOf_(p, people) : '';
-    if (had !== b) data.push({ range: 'Setup!B' + row, values: [[b]] });
-    if (String(c[1] || '') !== g) data.push({ range: 'Setup!C' + row, values: [[g]] });
-    if (p && !had) data.push({ range: 'Setup!D' + row, values: [[1]] });
-    if (!p && had) data.push({ range: 'Setup!D' + row, values: [['']] });
+    if (had !== b) data.push({ range: L.tab + '!B' + row, values: [[b]] });
+    if (String(c[1] || '') !== g) data.push({ range: L.tab + '!C' + row, values: [[g]] });
+    if (p && !had) data.push({ range: L.tab + '!D' + row, values: [[1]] });
+    if (!p && had) data.push({ range: L.tab + '!D' + row, values: [['']] });
   });
-  var groups = groupNames_(people);
-  var slots = [0, 1, 2].map(function (i) { return groups.indexOf(gcur[i] || '') > -1 ? gcur[i] : ''; });
-  groups.forEach(function (g) {
-    if (slots.indexOf(g) > -1) return;
-    var free = slots.indexOf('');
-    if (free < 0) { if (allOnOwn_(people)) return; throw new Error('toomanygroups'); }
-    slots[free] = g;
-  });
-  slots.forEach(function (g, i) { if ((gcur[i] || '') !== g) data.push({ range: 'Setup!B' + (15 + i), values: [[g]] }); });
+  if (!L.open) {
+    var gcur = (Sheets.Spreadsheets.Values.get(trip.sheet, 'Setup!B15:B17').values || []).map(function (r) { return String((r || [])[0] || ''); });
+    var groups = groupNames_(people);
+    var slots = [0, 1, 2].map(function (i) { return groups.indexOf(gcur[i] || '') > -1 ? gcur[i] : ''; });
+    groups.forEach(function (g) {
+      if (slots.indexOf(g) > -1) return;
+      var free = slots.indexOf('');
+      if (free < 0) { if (allOnOwn_(people)) return; throw new Error('toomanygroups'); }
+      slots[free] = g;
+    });
+    slots.forEach(function (g, i) { if ((gcur[i] || '') !== g) data.push({ range: 'Setup!B' + (15 + i), values: [[g]] }); });
+  }
   if (data.length) Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: data }, trip.sheet);
   savePeople_(trip.key, people, ACCESS && ACCESS.email);
   tripDataStale_(trip);
@@ -219,14 +265,26 @@ function tagTraveller_(trip, email, label, role) {
 
 function cleanRole_(role) { return role === 'View only' ? 'View only' : 'Can edit'; }
 
-/** Cells in the Expenses tab's Paid by / split columns (G:I) that name a label, as {row, col, value} (row and col 1-based). */
+/**
+ * Cells on the Expenses tab that name a label, as {row, col, value} (row and col 1-based): Paid by (G) on every sheet,
+ * and Split between (K) on open sheets, where a name can carry a weight ("JY:2").
+ */
 function expenseCellsNaming_(trip, label) {
-  var vals = (Sheets.Spreadsheets.Values.get(trip.sheet, 'Expenses!G1:I500').values) || [];
-  var out = [], re = new RegExp('(^|[,;/&]\\s*)' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(?=[,;/&]|$))', 'i');
+  var open = sheetLayout_(trip.sheet).open;
+  var vals = (Sheets.Spreadsheets.Values.get(trip.sheet, open ? 'Expenses!G1:K' : 'Expenses!G1:I500').values) || [];
+  var out = [], re = labelRe_(label, '');
   vals.forEach(function (r, i) {
-    (r || []).forEach(function (c, j) { if (re.test(String(c || ''))) out.push({ row: i + 1, col: 7 + j, value: String(c) }); });
+    (r || []).forEach(function (c, j) {
+      if (open && j !== 0 && j !== 4) return;
+      if (re.test(String(c || ''))) out.push({ row: i + 1, col: 7 + j, value: String(c) });
+    });
   });
   return out;
+}
+
+/** A label as a whole name in a list cell ("JY", "JY, MN", "JY:2, MN:1"), any case. */
+function labelRe_(label, flags) {
+  return new RegExp('(^|[,;/&]\\s*)' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(?=[,;/&:]|$))', 'i' + (flags || ''));
 }
 
 function colA1_(n) { var s = ''; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
@@ -240,14 +298,15 @@ function addTraveller(key, cred, personJson) {
   var raw = parseJson_(personJson), p = cleanPerson_(raw), role = cleanRole_(raw.role);
   if (p.email && tripRows_(a.trip.key).some(function (m) { return normEmail_(m.Email) === p.email && m.Name && String(m.Status) !== 'Removed'; })) throw new Error('onalready');
   var used = a.people.map(function (x) { return x.slot; }), slot = -1;
-  for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) if (used.indexOf(i) < 0) { slot = i; break; }
+  for (var i = 0; i < a.layout.max; i++) if (used.indexOf(i) < 0) { slot = i; break; }
   if (slot < 0) throw new Error('toomany');
   p.slot = slot;
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   var invite = false;
   try {
-    var row = (Sheets.Spreadsheets.Values.get(a.trip.sheet, 'Setup!B' + (PEOPLE_SETUP_FIRST + slot) + ':B' + (PEOPLE_SETUP_FIRST + slot)).values || [[]])[0] || [];
+    var cell = a.layout.tab + '!B' + (a.layout.first + slot);
+    var row = (Sheets.Spreadsheets.Values.get(a.trip.sheet, cell + ':B' + (a.layout.first + slot)).values || [[]])[0] || [];
     if (String(row[0] || '').trim()) throw new Error('sheetrow');  // the sheet has someone the list doesn't: never write over them
     writePeople_(a.trip, a.people.concat([p]));
     if (p.email) invite = tagTraveller_(a.trip, p.email, p.label, role);
@@ -300,7 +359,7 @@ function renameTraveller(key, cred, label, toJson) {
     if (nl !== old) {
       var cells = expenseCellsNaming_(a.trip, old);
       if (cells.length) {
-        var re = new RegExp('(^|[,;/&]\\s*)' + old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(?=[,;/&]|$))', 'gi');
+        var re = labelRe_(old, 'g');
         Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'RAW', data: cells.map(function (c) {
           return { range: 'Expenses!' + colA1_(c.col) + c.row, values: [[c.value.replace(re, '$1' + nl + '$2')]] };
         }) }, a.trip.sheet);

@@ -191,14 +191,16 @@ function verifyCode(email, code, device) {
   var token = newSession_(email, device);
   joinInvites_(email);
   try { touchPerson_(email); } catch (err) { console.error('touchPerson: ' + err.message); }
-  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: canCreateTrips_(email) });
+  var cc = canCreateTrips_(email);
+  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: cc, limits: cc ? setupLimits_() : null });
 }
 
 /** API: the signed-in person's trips. */
 function myTrips(token) {
   var s = checkSession_(token);
   if (!s) throw new Error('signin');
-  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: canCreateTrips_(s.email) });
+  var cc = canCreateTrips_(s.email);
+  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: cc, limits: cc ? setupLimits_() : null });
 }
 
 /** API: signs this phone out. */

@@ -87,6 +87,7 @@ function getPeople(key, cred) {
     access: pinOpen_(trip) ? 'pin' : 'signin', hasPin: !!String(trip.pin || '').trim(), people: people, icon: tripIcons_()[trip.key] || '',
     // app-made trips (25a): the people list the organiser edits; the expense sheet follows it
     travellers: org ? peopleFor_(trip) : null,
+    limits: org ? layoutLimits_(sheetLayout_(trip.sheet)) : null,  // 7 and 3 on a classic sheet, none on an open one
     // organisers see the PIN so they can share it; nobody else gets it from here
     pin: org && pinOpen_(trip) ? String(trip.pin).trim() : '' });
 }

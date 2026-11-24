@@ -20,7 +20,7 @@
  * are real tables, which is exactly what Parser.js reads. Nothing here opens, copies or writes any existing trip file.
  */
 var SETUP_MAX_DAYS = 31;
-var SETUP_MAX_TRAVELLERS = 7;  // the expense template has 7 traveller slots (Setup!B6:B12)
+var SETUP_MAX_TRAVELLERS = 7;  // a classic expense template has 7 traveller slots (Setup!B6:B12); an open one has no set limit (People.js)
 var MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function setupFolder_() {
@@ -91,16 +91,25 @@ function createDocFromHtml_(name, html, folderId) {
   return JSON.parse(res.getContentText()).id;
 }
 
-/** The expense sheet's Setup tab values for a trip (travellers, groups, shares, currency, dates). */
-function setupSheetValues_(spec) {
+/** The expense sheet's values for a trip (travellers, groups, shares, currency, dates). L: the template's layout. */
+function setupSheetValues_(spec, L) {
+  L = L || LAYOUT_CLASSIC;
   if (spec.people) {  // Start a trip (25a): labels and groups from the app's people list
-    return peopleSetupValues_(spec.people).concat([
+    return peopleSetupValues_(spec.people, L).concat([
       { range: 'Setup!C20', values: [[spec.currency || 'SGD']] },
       { range: 'Setup!B22:C22', values: [['Local currency', spec.local || spec.currency || 'SGD']] },
       { range: 'Setup!C35:C36', values: [[spec.start], [spec.end]] }
     ]);
   }
-  var names = spec.travellers.slice(0, SETUP_MAX_TRAVELLERS);
+  var names = spec.travellers.slice(0, L.max);
+  if (L.open) {
+    return [
+      { range: 'People!B' + L.first + ':D' + (L.first + names.length - 1), values: names.map(function (n) { return [n, 'Everyone', 1]; }) },
+      { range: 'Setup!C20', values: [[spec.currency || 'SGD']] },
+      { range: 'Setup!B22:C22', values: [['Local currency', spec.local || spec.currency || 'SGD']] },
+      { range: 'Setup!C35:C36', values: [[spec.start], [spec.end]] }
+    ];
+  }
   var rows = [];
   for (var i = 0; i < SETUP_MAX_TRAVELLERS; i++) rows.push(names[i] ? [names[i], 'Everyone', 1] : ['', '', '']);
   return [
@@ -112,8 +121,8 @@ function setupSheetValues_(spec) {
   ];
 }
 
-/** Checks and tidies a setup request. Throws 'badtrip' when it can't be a trip. */
-function cleanSpec_(spec) {
+/** Checks and tidies a setup request. Throws 'badtrip' when it can't be a trip. L: the template's layout. */
+function cleanSpec_(spec, L) {
   spec = spec || {};
   var s = {
     name: String(spec.name || '').replace(/\s+/g, ' ').trim().slice(0, 40),
@@ -136,7 +145,7 @@ function cleanSpec_(spec) {
   if (!ok) throw new Error('badtrip');
   if (s.access === 'pin' && s.pin && (!/^\d{4}$/.test(s.pin) || weakPin_(s.pin))) throw new Error('badpin');
   if (Array.isArray(spec.people) && spec.people.length) {
-    s.people = cleanPeople_(spec.people, s.organiser);
+    s.people = cleanPeople_(spec.people, s.organiser, L);
     s.travellers = s.people.map(function (p) { return p.label; });
   }
   if (!s.travellers.length) s.travellers = [s.organiser.split('@')[0].slice(0, 20)];
@@ -172,9 +181,11 @@ function newTripKey_(spec) {
 
 /** Makes a trip (folder, doc, sheet, registration, organiser). Returns {key, folder, doc, sheet}. */
 function createTrip_(spec) {
-  spec = cleanSpec_(spec);
   var tpl = PropertiesService.getScriptProperties().getProperty('TEMPLATE_SHEET');
   if (!tpl) throw new Error('notemplate');
+  // the template's layout sets the limits: a classic template takes 7 travellers and 3 groups, an open one any number
+  var L = sheetLayout_(tpl);
+  spec = cleanSpec_(spec, L);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -189,7 +200,7 @@ function createTrip_(spec) {
     var folder = setupFolder_().createFolder(spec.start.slice(2, 4) + '-' + spec.start.slice(5, 7) + ' ' + spec.name);
     var docId = createDocFromHtml_(spec.name + ' Itinerary', tripDocHtml_(spec), folder.getId());
     var sheetId = DriveApp.getFileById(tpl).makeCopy(spec.name + ' Expenses', folder).getId();
-    Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: setupSheetValues_(spec) }, sheetId);
+    Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: setupSheetValues_(spec, L) }, sheetId);
     membersAppend_('Trips', { 'Key': key, 'Name': spec.name, 'Start': spec.start, 'End': spec.end, 'Doc': docId, 'Sheet': sheetId,
       'PIN': pin, 'Time zone': spec.tz, 'Place': spec.place, 'Organiser email': spec.organiser, 'Folder': folder.getId(),
       'Created': nowText_(), 'Status': 'Active' });
@@ -211,6 +222,12 @@ function createTrip_(spec) {
     CacheService.getScriptCache().remove('trips-list');
     return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId, invited: invited, pin: pin };
   } finally { lock.releaseLock(); }
+}
+
+/** The limits a new trip gets from the current template, for the page's Start a trip ({max, groups, open}; groups 0 = none). */
+function setupLimits_() {
+  var tpl = PropertiesService.getScriptProperties().getProperty('TEMPLATE_SHEET');
+  return layoutLimits_(tpl ? sheetLayout_(tpl) : LAYOUT_CLASSIC);
 }
 
 /** API: a signed-in person who may create trips (canCreateTrips_) sets up a new trip; they become its organiser. spec is JSON text. */
