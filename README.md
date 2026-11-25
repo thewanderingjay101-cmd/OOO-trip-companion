@@ -77,6 +77,51 @@ Automated (chosen by JY, 21 Nov 2026), with GitHub Actions and clasp (`.github/w
 - Ship backend first, then the page, when a change touches both.
 - If `appsscript.json` changed its `oauthScopes`, re-authorise right after the deploy: in that project's editor Run any function (e.g. `setupInboxes`) and allow the new access, or the web app fails for everyone until you do.
 
+## Script properties (full list, checked against the code 25 Nov 2026)
+
+Set by hand in each Apps Script project (Project Settings > Script properties). Values are private and never go in this repo. Anything not listed here is not read by the code and can be deleted. Keep this table up to date in any PR that adds or drops a property.
+
+**Made by the backend itself. Never delete these:** deleting one cuts the app off from the file it points to, and the backend quietly makes a new, empty one.
+
+| Property | What it is |
+|---|---|
+| `MEMBERS_SHEET` | The Just Follow Members sheet (members, sign-ins, credits, Trips tab for app-made trips, logs). |
+| `INBOX_<key>` | Each trip's inbox sheet, one per trip. Delete only for a trip that has been removed for good. |
+| `NEW_TRIPS_FOLDER` | Where app-made trips go ("00 Just Follow / 02 User Trips"). Set it by hand; if missing, a stray "Just Follow Trips" folder is made in My Drive. |
+| `DEMO_TRIP` | The demo trip's key (set by `setupDemo`). Without it `?demo=1` opens nothing. |
+| `SNAP_<key>` | Each trip's "changes since this morning" snapshot. Safe to delete (it is remade, but that day's change list resets). |
+| `EMAIL_COUNT` | Today's email count for the daily cap. Safe to delete (the count restarts). |
+
+**Set by hand.** Live = the "Trip Companion" project; test = "Just Follow test".
+
+| Property | Live | Test | What it does |
+|---|---|---|---|
+| `TRIPS_SHEET` | Required | Required (TEST Trips sheet) | Id of the private Trips sheet. Without it the app shows "not set up". |
+| `APP_ENV` | Must not be set | Required, `test` | Marks the test backend (TEST file names, outbox email, credits on). |
+| `TEMPLATE_SHEET` | Required | Required | Expense template copied for new trips (`notemplate` without it). |
+| `ADMIN_EMAIL` | Recommended | Optional | Where help requests are emailed (without it they are only logged on the Support tab). |
+| `EMAIL_PROVIDER` | Optional | Optional | `resend`, `mailapp` or `outbox`. Unset: `mailapp` on live, `outbox` on test. |
+| `RESEND_API_KEY` | With `resend` | With `resend` | Resend API key. |
+| `EMAIL_FROM` | Optional | Optional | Sender for `resend`. Default `Just Follow <hello@justfollow.app>`. |
+| `EMAIL_REPLY_TO` | Leave unset | Leave unset | Reply-To on emails (JY, 22 Nov 2026: unset). |
+| `EMAIL_DAILY_CAP` | Optional | Optional | Emails a day. Default 100 (resend), 90 (mailapp), 500 (outbox). |
+| `APP_URL` | Optional | Optional | Link used in emails. Default the app link (`/beta/` on test). |
+| `TRIP_CREATE` | Optional | Not needed | `open` lets anyone signed in start a trip. Otherwise only `TRIP_CREATORS`. Always open on test. |
+| `TRIP_CREATORS` | Optional | Not needed | Emails allowed to start trips while `TRIP_CREATE` isn't `open`. |
+| `CREDITS` | Optional | Not needed | `on` turns credits on for live. Always on on test. |
+| `PAY_SIM` | Leave unset | Not needed | `on` lets Buy add simulated credits. Always on on test. |
+| `UNLIMITED_EMAILS` | Optional | Optional | Emails whose credits never run out. |
+| `GRANT_SPEC` | Optional | Optional | Free-credit gift for friends (`grantCredits`). While set, people it covers get the gift on first wallet read. Delete to stop. |
+| `RUN_FIRE_URL`, `RUN_FIRE_TOKEN` | Optional | Optional | Apply now starts the inbox run task. Unset: runs are only recorded as Queued. |
+| `ASK_FIRE_URL`, `ASK_FIRE_TOKEN` | Optional | Optional | Turns on Ask Claude. Unset: no Ask Claude chip. |
+| `TRIP_<key>` | Fallback only | Must not be set | Old way to list a trip. The Trips sheet wins on the same key, so delete one once that trip has a Trips sheet row. |
+| `LAUNCHER` | Optional | Optional | Overrides the launcher link on the old Apps Script page (empty hides it). |
+| `APP_ICON` | Optional | Optional | Overrides that page's favicon. |
+
+**Editor runners only.** Needed only while running that function by hand; delete afterwards if you like: `SETUP_SPEC` (`setupTrip`), `DEMO_DOC` and `DEMO_SHEET` (`setupDemo`), `EMAIL_TEST_TO` (`testEmail`).
+
+**No longer read by the code. Delete:** `TRIP_PIN` (replaced by per-trip PINs).
+
 ## The app's own data sheet, sessions and error log (Members.js)
 
 - **"Just Follow Members"**: a private spreadsheet the backend creates itself the first time it is needed (like the inboxes), id in script property `MEMBERS_SHEET`. Since 22 Nov 2026 the backend moves it straight into the folder that holds the Trips sheet ("00 Just Follow/01 Build Project"), so it stays private with no hand step (see "Where the app's sheets go"). Run `setupMembers` once from the editor to create it now and log its link; it also moves an existing Members sheet there if it is somewhere else. The test backend makes its own "TEST Just Follow Members".
@@ -219,7 +264,7 @@ Parser.js reads them into a `book` object on that flight, hotel or car (`{code, 
 
 **Policies (task 36).** `policies/index.html`: privacy (what is kept, who sees it, where it lives, what never happens), credits and refunds (nothing charged in the beta; unused packs refundable within 14 days; never cashed out) and plain terms.
 
-**Script properties added** (Project Settings > Script properties, set by hand; never in the repo): `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `EMAIL_DAILY_CAP`, `EMAIL_TEST_TO`, `ADMIN_EMAIL`, `APP_URL` (optional; the link in emails), `TRIP_CREATORS`, `TRIP_CREATE` (`open` lets anyone signed in start a trip on live), `TEMPLATE_SHEET`, `NEW_TRIPS_FOLDER` (optional), `SETUP_SPEC` (for `setupTrip`), `DEMO_DOC`, `DEMO_SHEET`, `DEMO_TRIP`.
+**Script properties added** (full list in "Script properties" above): `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `EMAIL_DAILY_CAP`, `EMAIL_TEST_TO`, `ADMIN_EMAIL`, `APP_URL` (optional; the link in emails), `TRIP_CREATORS`, `TRIP_CREATE` (`open` lets anyone signed in start a trip on live), `TEMPLATE_SHEET`, `NEW_TRIPS_FOLDER` (optional), `SETUP_SPEC` (for `setupTrip`), `DEMO_DOC`, `DEMO_SHEET`, `DEMO_TRIP`.
 
 **New scopes** in appsscript.json: `script.external_request` (Resend, and the doc upload in trip setup) and `script.send_mail` (MailApp). After the deploy that brings them, re-authorise each project once (run `testEmail` or `setupInboxes` from the editor and allow), as for any scope change.
 
