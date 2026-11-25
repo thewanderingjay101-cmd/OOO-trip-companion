@@ -2510,6 +2510,8 @@ function startApp(DATA) {
       function (json) { peopleLoading = false; state.people = JSON.parse(json); if (state.tab === 'manage') render(); },
       function (err) { peopleLoading = false; state.people = { people: [], failed: true }; state.mgMsg = mgErr(err); if (state.tab === 'manage') render(); });
   }
+  // this trip's sheet limits from getPeople: 7 travellers and 3 groups on a classic sheet, none on an open one (groups 0)
+  function mgLim() { var l = state.people && state.people.limits; return { max: l && l.max || 7, groups: l ? (l.groups || 0) : 3 }; }
   function mgErr(err) {
     var c = String(err && err.message || err);
     return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
@@ -2624,8 +2626,8 @@ function startApp(DATA) {
     h += '<section class="section"><div class="pcount"><div><b>' + joined.length + '</b>Joined</div><div><b>' + wait.length + '</b>Waiting</div><div><b>' + phones + '</b>Phones signed in</div></div></section>';
     if (P.travellers) {
       h += '<section class="section"><h3>Add someone</h3><p class="hint">Who are you adding?</p>' +
-        (P.travellers.length < 7 ? '<button type="button" class="mg-add" data-tv-add><i aria-hidden="true">' + DUCKS('one', 22) + '</i><span><b>A traveller</b><small>Coming on the trip. Gets initials for expenses, requests and votes.</small></span></button>' :
-          '<p class="hint">That\'s 7 travellers, the most one expense sheet holds.</p>') +
+        (P.travellers.length < mgLim().max ? '<button type="button" class="mg-add" data-tv-add><i aria-hidden="true">' + DUCKS('one', 22) + '</i><span><b>A traveller</b><small>Coming on the trip. Gets initials for expenses, requests and votes.</small></span></button>' :
+          '<p class="hint">That\'s ' + mgLim().max + ' travellers, the most this trip\'s expense sheet holds.</p>') +
         '<button type="button" class="mg-add vw" data-vw-add><i aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></i><span><b>A viewer, not travelling</b><small>Family or friends following along. They see the plan only.</small></span></button>' +
         (state.mgInviteMsg && !state.mgBusy ? '<p class="hint" role="status" style="margin:0">' + esc(state.mgInviteMsg) + '</p>' : '') + '</section>';
     } else {
@@ -2690,12 +2692,12 @@ function startApp(DATA) {
       // only real groups count (a group someone is in that isn't just their own name); everyone on their own means no groups
       var tl = (state.people && state.people.travellers) || [], gs = [], solo = 0;
       tl.forEach(function (t) { var g = t.group || ''; if (g && g !== t.label) { if (gs.indexOf(g) < 0) gs.push(g); } else solo++; });
-      var full = gs.length && gs.length + solo >= 3;
+      var gmax = mgLim().groups, full = gmax && gs.length && gs.length + solo >= gmax;
       sheetOpen('<h3>Add a traveller</h3><form id="tv-f" class="mg-in tv-f">' +
         '<label for="tv-n" class="hint" style="margin:0">Name</label><input id="tv-n" name="n" maxlength="30" required autocomplete="off">' +
         '<label for="tv-l" class="hint" style="margin:0">Initials or alias for expenses</label><input id="tv-l" name="l" maxlength="12" required autocomplete="off" autocapitalize="characters" style="max-width:8em">' +
         '<p class="hint" style="margin:0">How they show in expenses, requests and votes. Each traveller\'s is different.</p>' +
-        (gs.length ? '<label for="tv-g" class="hint" style="margin:0">Pays together with</label><select id="tv-g" name="g">' + (full ? '' : '<option value="">On their own</option>') + gs.map(function (g) { return '<option>' + esc(g) + '</option>'; }).join('') + '</select>' + (full ? '<p class="hint" style="margin:0">The expense sheet splits between 3 groups at most, so pick who they pay with.</p>' : '') : '') +
+        (gs.length ? '<label for="tv-g" class="hint" style="margin:0">Pays together with</label><select id="tv-g" name="g">' + (full ? '' : '<option value="">On their own</option>') + gs.map(function (g) { return '<option>' + esc(g) + '</option>'; }).join('') + '</select>' + (full ? '<p class="hint" style="margin:0">This trip\'s expense sheet splits between ' + gmax + ' groups at most, so pick who they pay with.</p>' : '') : '') +
         '<label for="tv-e" class="hint" style="margin:0">Email (optional)</label><input id="tv-e" name="e" type="email" autocapitalize="off" spellcheck="false" placeholder="To send them an invite">' +
         mgRights('Can edit') +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Add traveller</button>' +
@@ -3405,6 +3407,8 @@ function startApp(DATA) {
     return w.length === 1 ? w[0].slice(0, 2).toUpperCase() : w.map(function (x) { return x[0]; }).join('').slice(0, 3).toUpperCase();
   }
   var st = null;
+  // limits from the current expense template: 7 travellers and 3 groups (classic) or none (open, 25 Nov 2026); groups 0 = no limit
+  function stLim() { var l = st && st.r && st.r.limits; return { max: l && l.max || 7, groups: l ? (l.groups || 0) : 3 }; }
   function newTrip(r) {
     st = { r: r, step: 0, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
       people: [{ name: '', label: '', email: r.email, g: -1, auto: true }] };
@@ -3476,7 +3480,7 @@ function startApp(DATA) {
       });
       if (gbad) return gbad;
       var solo = stPeople().filter(function (p) { return p.g < 0; }).length;
-      if (st.groups.length + solo > 3) return 'The expense sheet splits between up to 3 groups, and anyone not in a group counts as their own. Put more people into groups.';
+      if (stLim().groups && st.groups.length + solo > stLim().groups) return 'The expense sheet splits between up to ' + stLim().groups + ' groups, and anyone not in a group counts as their own. Put more people into groups.';
     }
     return '';
   }
@@ -3512,11 +3516,11 @@ function startApp(DATA) {
               (i ? '<input name="pe" type="email" placeholder="Email (to invite them, optional)" autocapitalize="off" value="' + esc(p.email) + '" aria-label="Email">' :
                 '<p class="hint" style="margin:0">' + esc(r.email) + ' · organiser</p>') + '</div>';
           }).join('') +
-          (st.people.length < 7 ? '<button type="button" class="btn" data-st-add style="align-self:flex-start">＋ Add someone</button>' : '<p class="hint">That\'s 7, the most one expense sheet holds.</p>');
+          (st.people.length < stLim().max ? '<button type="button" class="btn" data-st-add style="align-self:flex-start">＋ Add someone</button>' : '<p class="hint">That\'s ' + stLim().max + ', the most one expense sheet holds.</p>');
       } else if (st.step === 3) {
         var pp = stPeople();
         h += '<h3>Who pays together? <span class="st-opt">Optional</span></h3>' +
-          '<ul class="st-pts"><li>For couples or families who share costs</li><li>Up to 3 groups</li><li>Anyone not in a group pays for themselves</li></ul>' +
+          '<ul class="st-pts"><li>For couples or families who share costs</li>' + (stLim().groups ? '<li>Up to ' + stLim().groups + ' groups</li>' : '') + '<li>Anyone not in a group pays for themselves</li></ul>' +
           st.groups.map(function (g, gi) {
             return '<div class="st-p"><div class="st-ph"><b>Group ' + (gi + 1) + '</b><button type="button" class="linkbtn" data-st-gdel="' + gi + '">Remove</button></div>' +
               '<input data-gname="' + gi + '" placeholder="Group name, e.g. The Lees" maxlength="20" value="' + esc(g.name) + '" aria-label="Group ' + (gi + 1) + ' name">' +
@@ -3525,7 +3529,7 @@ function startApp(DATA) {
                 return '<button type="button" class="st-chip' + (on ? ' on' : '') + '" data-st-gp="' + gi + ':' + i + '" aria-pressed="' + on + '"' + (other ? ' disabled title="In ' + esc(stGroupOf(p) || 'another group') + '"' : '') + '>' + esc(p.label) + '</button>';
               }).join('') + '</div></div>';
           }).join('') +
-          (st.groups.length < 3 ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
+          (!stLim().groups || st.groups.length < stLim().groups ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
       } else {
         var ppl = stPeople(), inv = ppl.slice(1).filter(function (p) { return p.email; });
         var pin = st.access === 'pin', yes = '<td class="st-y" aria-label="Yes">✓</td>', no = '<td class="st-n" aria-label="No">✕</td>';

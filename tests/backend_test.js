@@ -782,5 +782,55 @@ function tripsSheet(world, withOrganiser) {
   check(api('openTrip', ['t-one', '1111', {}, false]).error && api('openTrip', ['t-one', '4817', {}, false]).ok, 'the old PIN stops working, the new one opens the trip');
 }
 
+// 13. Any number of travellers (JY 25 Nov 2026): an "open" expense template (People tab, one Split between cell per
+// expense) has no set limit on travellers or groups; classic sheets keep 7 and 3
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const tabs = () => ({ Setup: [], People: [[], ['', 'Traveller', 'Group', 'Default share']], Expenses: [[], ['', 'Date', 'Item', 'Cat', 'Amt', 'Cur', 'Paid by', 'H', 'I', 'SGD', 'Split between', 'Total shares', 'Check']], Summary: [], Settlement: [] });
+  w.files.tplopen = { title: 'Just Follow expense template (any number of travellers)', tabs: tabs() };
+  w.files.so = { title: 'x', tabs: tabs() };
+  w.props.TEMPLATE_SHEET = 'tplopen';
+  w.ctx.setupFolder_ = () => ({ createFolder: () => ({ getId: () => 'fold1' }) });
+  w.ctx.createDocFromHtml_ = () => 'docnew000000000000000000';
+  w.ctx.DriveApp.getFileById = () => ({ makeCopy: () => ({ getId: () => 'so' }) });
+  check(w.ctx.sheetLayout_('tplopen').open && !w.ctx.sheetLayout_('sheetid00000000000000000').open, 'a sheet with a People tab is open; others are classic');
+  const lim = w.ctx.setupLimits_();
+  check(lim.open && lim.max >= 100 && lim.groups === 0, 'Start a trip gets no group limit and room for far more than 7 from an open template');
+  const tok = w.ctx.newSession_('organiser@example.com', 'x'), S = 's:' + tok;
+  const mt = JSON.parse(w.ctx.myTrips(tok));
+  check(mt.canCreate && mt.limits && mt.limits.open && mt.limits.groups === 0, 'Your trips sends the template\'s limits to people who can start trips');
+  const people = 'JY,MN,LL,KA,EV,IA,MW,EM,BA'.split(',').map((l, i) => ({ name: 'P ' + l, label: l, group: ['G1', 'G1', 'G2', 'G2', 'G3', 'G3', 'G4', '', ''][i] }));
+  const made = res(api('createTrip', [tok, JSON.stringify({ name: 'Big', start: '2027-06-01', end: '2027-06-03', tz: 'Asia/Tokyo', local: 'JPY', people })]));
+  const pt = w.files.so.tabs.People;
+  check(made.key && pt[2][1] === 'JY' && pt[10][1] === 'BA' && pt[10][2] === 'BA' && pt[2][2] === 'G1' && pt[3][3] === 1, '9 travellers and 6 groups go onto the People tab');
+  check(w.files.so.tabs.Setup.slice(5, 17).every(r => !r || !r[1]), 'nothing is written into the classic Setup traveller or group rows');
+  const P = res(api('getPeople', [made.key, S]));
+  check(P.travellers.length === 9 && P.limits.groups === 0 && P.limits.max >= 100, 'Manage gets the open limits');
+  res(api('addTraveller', [made.key, S, JSON.stringify({ name: 'Zed Ng', label: 'ZN', group: 'G5' })]));
+  res(api('addTraveller', [made.key, S, JSON.stringify({ name: 'Yu', label: 'YU' })]));
+  check(pt[11][1] === 'ZN' && pt[11][2] === 'G5' && pt[12][1] === 'YU' && pt[12][3] === 1, 'add: the 10th and 11th take the next People rows, with a new group');
+  check(api('addTraveller', [made.key, S, JSON.stringify({ name: 'Zee', label: 'z n' })]).error === 'badpeople', 'labels that differ only by case or spaces are refused (splits match them that way)');
+  // an expense split by text: rename follows it, remove refuses someone named in it
+  w.files.so.tabs.Expenses.push(['', '2 Jun 2027', 'Taxi', 'Transport', '90', 'SGD', 'MW', '', '', '90', 'JY:2, MW, mwx']);
+  check(api('removeTraveller', [made.key, S, 'JY']).error === 'inuse', 'someone named only in a Split between cell can\'t be removed');
+  res(api('renameTraveller', [made.key, S, 'MW', JSON.stringify({ name: 'Mo', label: 'MO' })]));
+  const ex = w.files.so.tabs.Expenses[2];
+  check(ex[6] === 'MO' && ex[10] === 'JY:2, MO, mwx' && pt[8][1] === 'MO', 'rename: Paid by and the split follow, weights and other names kept');
+  res(api('removeTraveller', [made.key, S, 'ZN']));
+  check(!pt[11][1] && pt[12][1] === 'YU', 'remove: their People row clears and the rows below stay put');
+  res(api('addTraveller', [made.key, S, JSON.stringify({ name: 'Ann', label: 'AN' })]));
+  check(pt[11][1] === 'AN', 'the next traveller reuses the empty row');
+  // classic sheets keep their limits
+  let thr = null; try { w.ctx.checkPeople_('ABCDEFGH'.split('').map(l => ({ label: l }))); } catch (e) { thr = e; }
+  check(thr && thr.message === 'toomany', 'a classic sheet still holds 7 travellers');
+  thr = null; try { w.ctx.checkPeople_([{ label: 'A', group: 'G' }, { label: 'B', group: 'G' }, { label: 'C' }, { label: 'D' }, { label: 'E' }], w.ctx.LAYOUT_OPEN); } catch (e) { thr = e; }
+  check(!thr, 'an open sheet takes any number of groups');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
