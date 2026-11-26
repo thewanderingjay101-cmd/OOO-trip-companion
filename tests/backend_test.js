@@ -531,6 +531,40 @@ function tripsSheet(world, withOrganiser) {
   check(/signin=friend%40example\.com/.test(M['Email log'][M['Email log'].length - 1][8]), 'their email has a sign-in link');
   for (let i = 0; i < 9; i++) api('giftCredits', ['t-one', S, 'friend@example.com', 1]);
   check(api('giftCredits', ['t-one', S, 'friend@example.com', 1]).error === 'toomany', 'the 11th gift outside the trip in a day is refused');
+  // Choose… (26 Nov 2026): only the picked rows are applied, and the run is told to leave the rest
+  w.files[ib].tabs.Inbox.push(['2026-11-22 11:00', 'KA', 'Urgent: Dinner moved to 8pm', 'Waiting', '', '', ''], ['2026-11-22 11:05', 'KA', 'Add a cafe', 'Waiting', '', '', '']);
+  M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+  const fired2 = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired2.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  const s0 = res(api('getWallet', ['t-one', S])).balance;
+  check(api('applyNow', ['t-one', S, [3]]).error === 'nothing', 'Choose… with no Waiting row picked is refused, no charge');
+  wl = res(api('applyNow', ['t-one', S, [4, 99]]));
+  const runC = M.Runs[M.Runs.length - 1], txtC = JSON.parse(fired2[0].o.payload).text;
+  check(wl.applied.rows === 1 && wl.balance === s0 - 1 && runC[rh.indexOf('Rows')] === '4', 'Choose… applies only the picked Waiting rows, for 1 credit');
+  check(/Waiting rows: 4\./.test(txtC) && /Apply only these rows/.test(txtC), 'the run is told to apply only those rows');
+  M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+  res(api('applyNow', ['t-one', S, [2, 4, 5]]));
+  check(!/Apply only/.test(JSON.parse(fired2[1].o.payload).text), 'picking every waiting row is a normal Apply all');
+  // auto-apply at 15: the 15th waiting request starts a run paid by whoever switched it on
+  M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+  check(api('setAutoApply', ['t-one', '1111', true]).error === 'signin', 'auto-apply needs email sign-in');
+  M.Members.push(['t-one', 'organiser@example.com', 'Organiser', '', '', '', 'Active']);
+  wl = res(api('setAutoApply', ['t-one', S, true]));
+  check(wl.auto === true && res(api('getWallet', ['t-one', E])).auto === false, 'auto-apply is switched on for that person only');
+  const a0 = res(api('getWallet', ['t-one', S])).balance, f0 = fired2.length;
+  w.files[ib].tabs.Inbox.forEach(r => { if (r[3] === 'Waiting') r[3] = 'Done'; });
+  for (let i = 0; i < 13; i++) w.files[ib].tabs.Inbox.push(['2026-11-22 12:00', 'KA', 'Item ' + i, 'Waiting', '', '', '']);
+  check(fired2.length === f0, 'nothing starts below 15 waiting');
+  api('postInbox', ['t-one', E, 'KA', 'One more']);
+  check(fired2.length === f0 && w.ctx.waitingRows_(ib).length === 14, '14 waiting: still nothing');
+  api('postInbox', ['t-one', E, 'KA', 'The fifteenth']);
+  const runA = M.Runs[M.Runs.length - 1];
+  check(fired2.length === f0 + 1 && runA[rh.indexOf('Email')] === 'organiser@example.com' && /Auto-applied/.test(runA[rh.indexOf('Note')]), 'the 15th waiting request starts a run paid by the person who switched auto-apply on');
+  check(res(api('getWallet', ['t-one', S])).balance === a0 - 1 && /auto-apply/.test(JSON.parse(fired2[f0].o.payload).text), '1 credit from them, and the run knows it was auto-applied');
+  api('postInbox', ['t-one', E, 'KA', 'Sixteenth']);
+  check(fired2.length === f0 + 1, 'no second auto run while that one is going');
+  wl = res(api('setAutoApply', ['t-one', S, false]));
+  check(wl.auto === false, 'and it can be switched off');
   // live with CREDITS unset: nothing here runs and openTrip doesn't offer it
   delete w.props.APP_ENV;
   check(api('getWallet', ['t-one', S]).error === 'creditsoff', 'live backend without CREDITS = on: no wallet');

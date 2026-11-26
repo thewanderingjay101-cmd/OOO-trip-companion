@@ -260,7 +260,8 @@ var API_FNS = {
   getWallet: function (a) { return getWallet(a[0], a[1]); },
   buyCredits: function (a) { return buyCredits(a[0], a[1], a[2]); },
   giftCredits: function (a) { return giftCredits(a[0], a[1], a[2], a[3]); },
-  applyNow: function (a) { return applyNow(a[0], a[1]); },
+  applyNow: function (a) { return applyNow(a[0], a[1], a[2]); },
+  setAutoApply: function (a) { return setAutoApply(a[0], a[1], a[2]); },
   // questions answered by Claude (Ask.js, task 12)
   askQuestion: function (a) { return askQuestion(a[0], a[1], a[2], a[3]); }
 };
@@ -286,6 +287,8 @@ function doPost(e) {
         if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).slice(0, 20).forEach(function (k) { t[String(k).slice(0, 200)] = String(v[k] == null ? '' : v[k]).slice(0, 40); });
         return t;
       }
+      // Apply now's Choose… rows (3rd arg): up to 200 row numbers
+      if (req.fn === 'applyNow' && i === 2) return Array.isArray(v) ? v.slice(0, 200).map(function (r) { return Math.floor(Number(r) || 0); }) : null;
       // the trip picture (setTripIcon, 3rd arg) is a small image data URL; one character over its cap and it is refused
       return String(v == null ? '' : v).slice(0, req.fn === 'setTripIcon' && i === 2 ? TRIP_ICON_MAX + 1 : 2000);
     });
@@ -617,6 +620,7 @@ function postInbox(key, cred, from, text, re) {
   // a leading = + - @ would be read as a formula; RAW input keeps it as text anyway
   Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Waiting', '', '', re]] }, id, 'Inbox!A:G',
     { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+  autoApply_(trip, id);  // the 15th waiting request starts a run for whoever switched auto-apply on (Credits.js)
   return JSON.stringify(inboxRows_(id).slice(-150));
 }
 
