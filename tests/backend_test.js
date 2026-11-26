@@ -1137,5 +1137,74 @@ function tripsSheet(world, withOrganiser) {
   check(Object.keys(st.runs).length === 5 && Object.keys(st.days).length === 1, 'SPEND_ALERTS remembers what was sent');
 }
 
+// 17. Photos and files in the chat bar (Upload.js, task 30): read first, shown back, sent only when the sender says
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  M.Members.push(['t-one', 'vo@example.com', 'View only', 'MW', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x'), V = 's:' + w.ctx.newSession_('vo@example.com', 'x');
+  // Drive: the trip doc sits in a trip folder; uploads go into its "Inbox uploads" folder
+  const made = [], folders = {};
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const folder = name => folders[name] || (folders[name] = { name, getId: () => 'f-' + name,
+    getFoldersByName: n => iter(folders[n] ? [folders[n]] : []), createFolder: n => folder(n),
+    createFile: b => { made.push(Object.assign({ folder: name }, b)); return { getId: () => 'file' + made.length }; } });
+  w.ctx.DriveApp.getFileById = () => ({ getParents: () => iter([folder('Trip One')]) });
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ bytes: bytes.length, mime, name });
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_r"}' }; } };
+  const jpg = Buffer.from('fake jpeg bytes').toString('base64');
+  check(api('uploadFile', ['t-one', E, 'KA', 'hotel.jpg', 'image/jpeg', jpg, '']).error === 'readoff', 'no reading task set up: refused ("readoff")');
+  w.props.ASK_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ASK/fire'; w.props.ASK_FIRE_TOKEN = 'sk-ant-oat01-q';
+  check(api('uploadFile', ['t-one', V, 'MW', 'x.jpg', 'image/jpeg', jpg, '']).error === 'viewonly', 'View only people can\'t send files');
+  check(api('uploadFile', ['t-one', E, 'KA', 'x.exe', 'application/x-msdownload', jpg, '']).error === 'badfile', 'only photos and PDFs ("badfile")');
+  check(api('uploadFile', ['t-one', E, 'KA', 'x.jpg', 'image/jpeg', 'not base64!', '']).error === 'badfile', 'data that isn\'t base64 is refused');
+  check(api('uploadFile', ['t-one', E, 'KA', 'big.pdf', 'application/pdf', 'A'.repeat(w.ctx.UPLOAD_DATA_MAX + 8), '']).error === 'toobig', 'a file over 5 MB is refused ("toobig")');
+  let r = res(api('uploadFile', ['t-one', E, 'someone', 'hotel/../conf.jpg', 'image/jpeg', jpg, 'Our hotel in Hoi An']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), ib = w.ctx.inboxId_(trip, false), IB = w.files[ib].tabs.Inbox;
+  const last = () => IB[IB.length - 1];
+  check(r.status === 'Started' && fired.length === 1 && made.length === 1 && made[0].folder === 'Inbox uploads' && /KA hotel/.test(made[0].name) && !/\//.test(made[0].name), 'the file is saved in the trip folder\'s Inbox uploads, under the sender\'s name');
+  check(IB[0][7] === 'Attachment' && last()[1] === 'KA' && last()[2] === 'Our hotel in Hoi An' && last()[3] === 'Reading' && /drive\.google\.com\/file\/d\/file1/.test(last()[7]), 'an inbox row is added as Reading, with the note and the file link in the new Attachment column');
+  check(/Reading rows \(.*\): 2\b/.test(fired[0]) && /Asking rows: none/.test(fired[0]) && /set Status to Read/.test(fired[0]), 'the question task is started for the Reading row, with how to read it');
+  const q = M.Questions[M.Questions.length - 1], qh = M.Questions[0];
+  check(q[qh.indexOf('Status')] === 'Started' && q[qh.indexOf('Row')] === '' && q[qh.indexOf('Credits')] === 0 && q[qh.indexOf('Session')] === 'https://claude.ai/code/session_r', 'the start is logged on Questions (free, no Row), so its cost shows on the spend page');
+  r = res(api('uploadFile', ['t-one', E, 'KA', 'ticket.pdf', 'application/pdf', jpg, '']));
+  check(r.status === 'Joined' && fired.length === 1 && last()[2] === 'File: ticket.pdf', 'a second file within a minute rides on the same run; no note gives "File: name"');
+  check(api('applyNow', ['t-one', E]).error === 'nothing', 'a file being read isn\'t Waiting, so Apply now has nothing to do');
+  // private to the sender until sent
+  let others = res(api('getInbox', ['t-one', '1111', 'JY']));
+  check(!others.some(m => m.file) && res(api('getInbox', ['t-one', E])).filter(m => m.file && m.q).length === 2, 'files being read are only shown to their sender');
+  check(api('confirmUpload', ['t-one', E, 'KA', 2, 'Add the hotel']).error === 'nothing', 'it can\'t be sent before it has been read ("nothing")');
+  // the task reads it
+  IB[1][3] = 'Read'; IB[1][4] = 'Here\'s what I read: Hotel Royal Hoi An, 16 to 19 Jan 2027, 3 nights, ref HR-88213.';
+  check(api('confirmUpload', ['t-one', '1111', 'JY', 2, 'x']).error === 'nothing', 'only its sender can send it');
+  r = res(api('confirmUpload', ['t-one', E, 'KA', 2, 'Add Hotel Royal Hoi An, 16 to 19 Jan, ref HR-88213, to Bookings']));
+  check(IB[1][2] === 'Add Hotel Royal Hoi An, 16 to 19 Jan, ref HR-88213, to Bookings' && IB[1][3] === 'Waiting' && IB[1][4] === '' && /file1/.test(IB[1][7]), 'Send makes it a Waiting request in the sender\'s words, keeping the file link');
+  others = res(api('getInbox', ['t-one', '1111', 'JY']));
+  check(others.some(m => m.row === 2 && m.file && !m.q), 'once sent it is a normal request everyone sees');
+  check(api('confirmUpload', ['t-one', E, 'KA', 2, 'again']).error === 'nothing', 'it can\'t be sent twice');
+  r = res(api('dropUpload', ['t-one', E, 'KA', 3]));
+  check(IB[2][3] === 'Cancelled' && r.find(m => m.row === 3).q, 'Cancel drops a file still being read, and it stays private');
+  // the task couldn't start: the row stays Reading and a later inbox read starts it again
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 9 * 60e3);
+  M.Questions.forEach(row => { if (row[2] === 't-one') row[0] = new Date(Date.now() - 9 * 60e3).toISOString(); });
+  res(api('uploadFile', ['t-one', E, 'KA', 'menu.png', 'image/png', jpg, 'Dinner here on day 2?']));
+  check(fired.length === 2 && /Reading rows \(.*\): 4\b/.test(fired[1]), 'a file after the batch window starts its own read');
+  last()[0] = '2026-01-01 00:00';
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 9 * 60e3);
+  M.Questions.forEach(row => { if (row[2] === 't-one') row[0] = new Date(Date.now() - 9 * 60e3).toISOString(); });
+  res(api('getInbox', ['t-one', E]));
+  check(fired.length === 3 && /Reading rows \(.*\): 4\b/.test(fired[2]) && M.Questions[M.Questions.length - 1][7] === 'Retried', 'a file left Reading over 8 minutes gets the task started again');
+  // ten files a day each
+  for (let i = 0; i < 8; i++) res(api('uploadFile', ['t-one', E, 'KA', 'p' + i + '.jpg', 'image/jpeg', jpg, '']));
+  check(api('uploadFile', ['t-one', E, 'KA', 'p11.jpg', 'image/jpeg', jpg, '']).error === 'toomany', 'the 11th file in a day is refused ("toomany")');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

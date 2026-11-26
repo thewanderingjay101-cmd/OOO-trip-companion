@@ -34,10 +34,15 @@ function askRows_(rows) {
 }
 
 /** Starts the question task for the trip's Asking rows. Returns the session link or ''. Throws on failure. */
-function fireAsk_(trip, inbox, rows) {
+function fireAsk_(trip, inbox, rows, reading) {
+  reading = reading || [];
   var out = fireTask_('ASK_FIRE_URL', 'ASK_FIRE_TOKEN', 'Questions from the Just Follow app (' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
     'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
-    '. Expense sheet id: ' + (trip.sheet || '') + '. Asking rows: ' + rows.join(', ') + '. ' +
+    '. Expense sheet id: ' + (trip.sheet || '') + '. Asking rows: ' + (rows.length ? rows.join(', ') : 'none') + '. ' +
+    (reading.length ? 'Reading rows (a photo or file to read, Status Reading, its Drive link in column H): ' + reading.join(', ') + '. ' +
+      'For each Reading row: open the file, write what it says that matters for the trip into Reply as one short request of at most 400 characters ' +
+      '(for a booking: what, where, dates and times, booking ref; for a receipt: what, amount, currency, who paid; for a place: its name and what the ' +
+      'sender\'s note asks, or where it could fit in the plan), then set Status to Read. Only change rows still Reading. Never change the plan or the expense sheet. ' : '') +
     'Answer them now, whatever the time.');
   claimAskFire_(trip);
   return out;
@@ -75,7 +80,9 @@ function inboxFor_(trip, rows, me, qrows) {
   });
   var flagged = flaggedRows_(trip);  // "Not right?" flags (Feedback.js)
   return rows.filter(function (m) {
-    var q = !!qs[m.row] || String(m.status).trim().toLowerCase() === 'asking';
+    // a photo or file being read, read or dropped (Upload.js) stays private to its sender until they send it
+    var st = String(m.status).trim().toLowerCase();
+    var q = !!qs[m.row] || st === 'asking' || st === 'reading' || st === 'read' || st === 'cancelled';
     if (q) m.q = true;
     if (flagged[m.row]) m.flagged = true;
     return !q || (who && m.from === who);
@@ -139,7 +146,7 @@ function askQuestion(key, cred, from, text) {
     if (Date.now() - lastAskStart_(trip, asked) < ASK_BATCH_MS) { status = 'Joined'; note = 'Picked up by the run started just before'; }
     else {
       claimAskFire_(trip);
-      try { session = fireAsk_(trip, id, askRows_(rows)); }
+      try { session = fireAsk_(trip, id, askRows_(rows), readRows_(rows)); }
       catch (err) {
         status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
         CacheService.getScriptCache().remove('askfire-' + trip.key);  // nothing is running, so don't make others wait for it
@@ -166,7 +173,7 @@ function retryAsks_(trip, id, rows) {
   var lock = null;
   try {
     if (!askOn_()) return;
-    var waiting = rows.filter(function (m) { return String(m.status).trim().toLowerCase() === 'asking'; });
+    var waiting = rows.filter(function (m) { var st = String(m.status).trim().toLowerCase(); return st === 'asking' || st === 'reading'; });
     if (!waiting.length || Date.now() - lastAskFire_(trip) < ASK_RETRY_MS) return;
     var cutoff = Utilities.formatDate(new Date(Date.now() - ASK_RETRY_MS), trip.tz, 'yyyy-MM-dd HH:mm');
     if (!waiting.some(function (m) { return String(m.time) <= cutoff; })) return;
@@ -177,9 +184,10 @@ function retryAsks_(trip, id, rows) {
     if (Date.now() - lastAskStart_(trip, qrows) < ASK_RETRY_MS) return;  // the sheet, not just the cache (see lastAskStart_)
     if (askStartsHour_(trip, qrows) >= ASK_STARTS_PER_HOUR) return;  // hourly limit: tried again on a later read
     claimAskFire_(trip);
-    var session = fireAsk_(trip, id, askRows_(rows));
+    var session = fireAsk_(trip, id, askRows_(rows), readRows_(rows));
     membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': newRef_('ASK'), 'Trip': trip.key, 'Row': askRows_(rows).join(','),
-      'Credits': 0, 'Status': 'Retried', 'Session': session === 'started' ? '' : session, 'Note': 'Started again for questions still waiting' });
+      'Credits': 0, 'Status': 'Retried', 'Session': session === 'started' ? '' : session,
+      'Note': 'Started again for questions or files still waiting' + (readRows_(rows).length ? ' (reading inbox rows ' + readRows_(rows).join(',') + ')' : '') });
   } catch (err) { logError_(err, { fn: 'retryAsks', trip: trip.key }); }
   finally { if (lock) lock.releaseLock(); }
 }

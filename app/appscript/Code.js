@@ -267,13 +267,17 @@ var API_FNS = {
   applyNow: function (a) { return applyNow(a[0], a[1], a[2]); },
   setAutoApply: function (a) { return setAutoApply(a[0], a[1], a[2]); },
   // questions answered by Claude (Ask.js, task 12)
-  askQuestion: function (a) { return askQuestion(a[0], a[1], a[2], a[3]); }
+  askQuestion: function (a) { return askQuestion(a[0], a[1], a[2], a[3]); },
+  // photos and files in the chat bar (Upload.js, task 30)
+  uploadFile: function (a) { return uploadFile(a[0], a[1], a[2], a[3], a[4], a[5], a[6]); },
+  confirmUpload: function (a) { return confirmUpload(a[0], a[1], a[2], a[3], a[4]); },
+  dropUpload: function (a) { return dropUpload(a[0], a[1], a[2], a[3]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
   'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
-  'giftfree', 'toolong', 'signupbusy', 'askbusy'];  // credit abuse review, 26 Nov 2026
+  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig'];  // credit abuse review, 26 Nov 2026
 
 function doPost(e) {
   var out, req = null;
@@ -281,7 +285,7 @@ function doPost(e) {
     req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var fn = API_FNS.hasOwnProperty(req.fn) ? API_FNS[req.fn] : null;
     if (!fn) throw new Error('badcall');
-    var args = Array.isArray(req.args) ? req.args.slice(0, 6) : [];
+    var args = Array.isArray(req.args) ? req.args.slice(0, 7) : [];
     args = args.map(function (v, i) {
       // saved keys object for openTrip (3rd arg); everything else is a short string or number
       if (req.fn === 'openTrip' && i === 2) return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -295,6 +299,8 @@ function doPost(e) {
       // Apply now's Choose… rows (3rd arg): up to 200 row numbers
       if (req.fn === 'applyNow' && i === 2) return Array.isArray(v) ? v.slice(0, 200).map(function (r) { return Math.floor(Number(r) || 0); }) : null;
       // the trip picture (setTripIcon, 3rd arg) is a small image data URL; one character over its cap and it is refused
+      // a photo or file sent to be read (uploadFile, 6th arg) is base64; one character over its cap and it is refused
+      if (req.fn === 'uploadFile' && i === 5) return String(v == null ? '' : v).slice(0, UPLOAD_DATA_MAX + 1);
       return String(v == null ? '' : v).slice(0, req.fn === 'setTripIcon' && i === 2 ? TRIP_ICON_MAX + 1 : 2000);
     });
     out = { ok: true, result: fn(args) };
@@ -554,7 +560,7 @@ function getTripData_(trip, fresh, fast) {
  * Votes.js; the scheduled run leaves it alone), Asking (a question for Claude, Ask.js; only the question task takes it). Reply is left empty
  * unless a question is needed. Re holds the row number of the Pending message an answer replies to.
  */
-var INBOX_RANGE = 'Inbox!A1:G';
+var INBOX_RANGE = 'Inbox!A1:H';  // H: Attachment (a photo or file's Drive link, Upload.js)
 
 /** True on the test backend (script property APP_ENV = test). The live backend leaves APP_ENV unset. */
 function isTest_() {
@@ -593,7 +599,7 @@ function inboxRows_(id) {
   var res = Sheets.Spreadsheets.Values.get(id, INBOX_RANGE, { valueRenderOption: 'FORMATTED_VALUE' });
   var rows = (res.values || []).slice(1);
   return rows.map(function (r, i) {
-    return { row: i + 2, time: r[0] || '', from: r[1] || '', text: r[2] || '', status: r[3] || 'Waiting', reply: r[4] || '', done: r[5] || '', re: Number(r[6]) || 0 };
+    return { row: i + 2, time: r[0] || '', from: r[1] || '', text: r[2] || '', status: r[3] || 'Waiting', reply: r[4] || '', done: r[5] || '', re: Number(r[6]) || 0, file: r[7] || '' };
   }).filter(function (m) { return m.text; });
 }
 

@@ -401,6 +401,14 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .chat-box textarea::placeholder { color: var(--ink-3); }
 .chat-go { flex: none; width: 36px; height: 36px; border-radius: 18px; border: 0; background: var(--duck); color: var(--on-duck); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .chat-go:disabled { opacity: .5; }
+.chat-add { flex: none; width: 36px; height: 36px; margin-left: -10px; border-radius: 18px; border: 0; background: transparent; color: var(--ink-2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.chat-add[hidden] { display: none; }
+.up-pick { display: flex; flex-direction: column; gap: 8px; }
+.up-pick .btn { justify-content: flex-start; min-height: 48px; }
+.up-prev { display: flex; align-items: center; gap: 10px; background: var(--surface-2); border-radius: 12px; padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.up-prev img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; flex: none; }
+.up-ta { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.req .clip { font-size: 12px; color: var(--ink-3); }
 .chat-re { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 6px 10px; }
 .chat-re span { overflow-wrap: anywhere; }
 .chat-toast { margin: 0; font-size: 13px; color: var(--ink-2); }
@@ -719,12 +727,16 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
     <div class="chat-row">
       <button type="button" class="chat-hist" id="chat-hist" aria-label="Messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="badge" id="chat-badge" hidden></span></button>
       <label for="chat-text" class="sr">Message to the trip</label>
-      <div class="chat-box"><textarea id="chat-text" rows="1" maxlength="4000" placeholder="Suggest a change to the trip…" enterkeyhint="send"></textarea>
+      <div class="chat-box"><button type="button" class="chat-add" id="chat-add" aria-label="Send a photo or file" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><textarea id="chat-text" rows="1" maxlength="4000" placeholder="Suggest a change to the trip…" enterkeyhint="send"></textarea>
       <button type="submit" class="chat-go" id="chat-go" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
     </div>
   </div>
 </form>
 <div class="sheet" id="sheet" hidden></div>
+<!-- photos and files (task 30): the + sheet's three choices open one of these -->
+<input type="file" id="up-cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="up-lib" accept="image/*" hidden>
+<input type="file" id="up-file" accept="application/pdf,image/*" hidden>
 
 <nav class="tabbar" aria-label="Sections">
   <div class="in">
@@ -2271,7 +2283,9 @@ function startApp(DATA) {
      Inbox Status -> shown as: Waiting, Voting, Pending ("Question for you", with Reply), Done, Skipped ("Not done"). */
   var REQ = {
     waiting: ['Waiting', 'wait'], voting: ['Voting', 'vote'], asking: ['Answering', 'asking'], pending: ['Question for you', 'ask'], 'needs jy': ['Question for you', 'ask'],
-    done: ['Done', 'done'], skipped: ['Not done', 'no'], 'not done': ['Not done', 'no']
+    done: ['Done', 'done'], skipped: ['Not done', 'no'], 'not done': ['Not done', 'no'],
+    // a photo or file sent to be read (task 30): Reading, then Read (check it and Send), or Cancelled
+    reading: ['Reading', 'asking'], read: ['Check and send', 'ask'], cancelled: ['Cancelled', 'no']
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
   // Urgent (task 20): the sender ticks Urgent and the message is saved starting "Urgent: ", so the run and Choose… see it
@@ -2288,7 +2302,8 @@ function startApp(DATA) {
     var orig = m.re ? inboxRow(m.re) : null, res = '';
     if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
-    else if (st[1] === 'asking') res = 'Claude is on it. Usually 2 to 5 minutes.';
+    else if (st[1] === 'asking') res = isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
+    else if (isRead(m)) res = m.reply || 'Read.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
     else if (st[1] === 'vote' && tv && tv.status === 'Tie') res = 'The vote tied ' + tv.counts[0] + '–' + tv.counts[1] + '. The organiser decides.';
@@ -2298,10 +2313,12 @@ function startApp(DATA) {
     }
     return '<div class="req"><div class="req-h"><span>' + (others ? '<b>' + esc(m.from) + '</b> · ' : '') + esc(m.time) + (isUrgent(m.text) && st[1] === 'wait' ? ' · <b style="color:var(--persimmon)">Urgent</b>' : '') + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
       (orig ? '<div class="mq">↪ Re: ' + esc(snip(plainText(orig.text), 80)) + '</div>' : '') +
-      '<p>' + esc(plainText(m.text)) + '</p>' + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
-      (st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') +
+      '<p>' + esc(plainText(m.text)) + '</p>' + (m.file ? '<span class="clip">📎 Photo or file attached</span>' : '') + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
+      (isRead(m) && !others ? '<div class="mact"><button type="button" class="btn duck" data-up-ok="' + m.row + '">Check and send</button><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
+        isReading(m) && !others ? '<div class="mact"><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
+        st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') +
       // "Not right?" (JY, 26 Nov 2026): flag my own finished request or answer; the team sees it on the spend page
-      ((st[1] === 'done' || st[1] === 'no') && !others && m.from === state.me ? '<div class="mact">' + (m.flagged ? '<span class="hint" style="margin:0">Flagged. Thanks, we\'ll look at it.</span>' :
+      ((st[1] === 'done' || st[1] === 'no') && !isCancelled(m) && !others && m.from === state.me ? '<div class="mact">' + (m.flagged ? '<span class="hint" style="margin:0">Flagged. Thanks, we\'ll look at it.</span>' :
         '<button type="button" class="linkbtn" data-flag="' + m.row + '">Not right?</button>') + '</div>' : '') + '</div>';
   }
   function flagSheet(row) {
@@ -2411,6 +2428,147 @@ function startApp(DATA) {
         drawChat();
       });
   }
+  /* ---------- Photos and files in the chat bar (task 30) ----------
+     + opens a sheet: take a photo, photo library, or a PDF / file. The file goes to the server (uploadFile), which
+     keeps it in the trip folder and has Claude read it. What was read comes back on My requests ("Check and send"),
+     and only becomes a request when the sender taps Send, in words they can edit. Nothing changes the plan before. */
+  function rowStatus(m) { return String(m.status || '').trim().toLowerCase(); }
+  function isReading(m) { return !!m.file && rowStatus(m) === 'reading'; }
+  function isRead(m) { return !!m.file && rowStatus(m) === 'read'; }
+  function isCancelled(m) { return rowStatus(m) === 'cancelled'; }
+  var UP_MAX = 5 * 1024 * 1024, UP_SIDE = 1600, upFile = null;
+  function canUpload() { return !!(DATA.ask && CAN_RUN && state.tab !== 'expenses'); }
+  function upPickSheet() {
+    if (DATA.demo) { state.toast = DEMO_MSG; drawChat(); return; }
+    if (!meOk()) { askWho(); return; }
+    sheetOpen('<h3>Send a photo or file</h3><p class="hint">A booking, ticket, screenshot or a photo of a place. We read it and show you what we found before anything changes.</p>' +
+      '<div class="up-pick"><button type="button" class="btn" data-up-src="up-cam">📷 Take a photo</button>' +
+      '<button type="button" class="btn" data-up-src="up-lib">🖼️ Photo library</button>' +
+      '<button type="button" class="btn" data-up-src="up-file">📄 PDF or file</button></div>' +
+      '<p class="hint">For a voice note, use the microphone on your keyboard to dictate into the message box.</p>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+  }
+  function b64(buf) {
+    var bytes = new Uint8Array(buf), out = '', i;
+    for (i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(out);
+  }
+  // photos are shrunk to at most 1600 px on the long side as JPEG; PDFs (and photos the browser can't draw) go as they are
+  function upPrepare(file, done) {
+    var name = String(file.name || 'photo').slice(0, 80), type = String(file.type || '').toLowerCase();
+    function asIs() {
+      if (['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'].indexOf(type) < 0) { done(null, 'badfile'); return; }
+      if (file.size > UP_MAX) { done(null, 'toobig'); return; }
+      var fr = new FileReader();
+      fr.onload = function () { done({ name: name, mime: type, data: b64(fr.result), url: type === 'application/pdf' ? '' : URL.createObjectURL(file) }); };
+      fr.onerror = function () { done(null, 'badfile'); };
+      fr.readAsArrayBuffer(file);
+    }
+    if (!/^image\//.test(type)) { asIs(); return; }
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var k = Math.min(1, UP_SIDE / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      var data = c.toDataURL('image/jpeg', 0.82).split(',')[1] || '';
+      if (!data || data.length * 0.75 > UP_MAX) { asIs(); return; }
+      done({ name: name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', mime: 'image/jpeg', data: data, url: url });
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); asIs(); };
+    img.src = url;
+  }
+  function upErr(code) {
+    if (/toobig/.test(code)) return 'That file is too big. Send something under 5 MB, or a screenshot of it.';
+    if (/badfile/.test(code)) return 'Only photos and PDFs can be read.';
+    if (/toomany/.test(code)) return 'That\'s 10 files today. Try again tomorrow, or type it in.';
+    if (/readoff/.test(code)) return 'Photos aren\'t switched on for this trip yet. Type it in instead.';
+    if (/viewonly/.test(code)) return 'View only people can\'t send requests.';
+    if (/toolong/.test(code)) return TOOLONG;
+    if (/busy/.test(code)) return 'Too many messages just now. Try again in a few minutes.';
+    return 'Couldn\'t send that. Check your connection and try again.';
+  }
+  function upChosen(input) {
+    var file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    sheetOpen('<h3>Send a photo or file</h3><p class="hint">Getting it ready…</p>');
+    upPrepare(file, function (f, err) {
+      if (!f) { sheetClose(); state.toast = upErr(err); drawChat(); return; }
+      upFile = f;
+      sheetOpen('<form class="wal-f" id="up-f"><h3>Send a photo or file</h3>' +
+        '<div class="up-prev">' + (f.url ? '<img src="' + esc(f.url) + '" alt="">' : '<span style="font-size:28px" aria-hidden="true">📄</span>') + '<span>' + esc(f.name) + '</span></div>' +
+        '<label class="hint" for="up-note">What should we do with it? (optional)</label>' +
+        '<textarea id="up-note" class="up-ta" rows="2" maxlength="' + MSG_MAX + '" placeholder="For example: add this hotel to Bookings, or dinner here on day 2"></textarea>' +
+        '<p class="hint">We read it and show you what we found in My requests, usually in 2 to 5 minutes. Nothing changes until you check it and tap Send.</p>' +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Read it</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+    });
+  }
+  ['up-cam', 'up-lib', 'up-file'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('change', function () { upChosen(el); });
+  });
+  document.addEventListener('submit', function (e) {
+    if (e.target.id === 'up-f') {
+      e.preventDefault();
+      if (!upFile) { sheetClose(); return; }
+      var note = ((document.getElementById('up-note') || {}).value || '').trim(), f = upFile;
+      var b = e.target.querySelector('[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Sending…'; }
+      callServer('uploadFile', [window.__tripKey || META.key, window.__tripCred, state.me, f.name, f.mime, f.data, note],
+        function (json) {
+          var r = JSON.parse(json);
+          upFile = null; if (f.url) URL.revokeObjectURL(f.url);
+          sheetClose(); state.inbox = r.inbox;
+          state.toast = r.status === 'Later' ? 'Saved. Lots going on, so reading it may take a little longer.' : 'Reading it. Check what we found in My requests in 2 to 5 minutes.';
+          render(); pollAsks();
+        },
+        function (err) { sheetClose(); state.toast = upErr(String(err && err.message || err)) + refT(err); drawChat(); });
+      return;
+    }
+    if (e.target.id === 'up-ok-f') {
+      e.preventDefault();
+      var row = Number(e.target.getAttribute('data-row')), text = ((document.getElementById('up-text') || {}).value || '').trim();
+      if (!text) return;
+      if (text.length > MSG_MAX) { state.toast = TOOLONG; sheetClose(); drawChat(); return; }
+      var sb = e.target.querySelector('[type=submit]'); if (sb) { sb.disabled = true; sb.textContent = 'Sending…'; }
+      callServer('confirmUpload', [window.__tripKey || META.key, window.__tripCred, state.me, row, text],
+        function (json) {
+          sheetClose(); state.inbox = JSON.parse(json);
+          state.toast = DATA.credits ? 'Sent. Quack. It\'s waiting for Apply.' : 'Sent. It\'ll be applied when your organiser runs the updates.';
+          if (DATA.credits) { state.offerApply = Date.now(); state.wallet = undefined; }
+          render();
+        },
+        function (err) { sheetClose(); state.toast = upErr(String(err && err.message || err)) + refT(err); render(); });
+    }
+  });
+  // Check and send: what was read (plus the sender's note) in a box they can edit, then Send
+  function upOkSheet(row) {
+    var m = inboxRow(row);
+    if (!m) return;
+    var note = /^(Photo|File): /.test(m.text) ? '' : plainText(m.text);
+    var read = String(m.reply || '').replace(/^here'?s what i read:\s*/i, '');
+    var text = (note ? note + '\n' : '') + read;
+    sheetOpen('<form class="wal-f" id="up-ok-f" data-row="' + row + '"><h3>Check and send</h3>' +
+      '<p class="hint">This is what we read. Fix anything that\'s wrong, then send it as your request.</p>' +
+      '<textarea id="up-text" class="up-ta" rows="5" maxlength="' + MSG_MAX + '">' + esc(text.slice(0, MSG_MAX)) + '</textarea>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Not now</button></form>');
+  }
+  function upDrop(row) {
+    callServer('dropUpload', [window.__tripKey || META.key, window.__tripCred, state.me, row],
+      function (json) { state.inbox = JSON.parse(json); state.toast = 'Cancelled. Nothing was sent.'; render(); },
+      function (err) { state.toast = upErr(String(err && err.message || err)) + refT(err); render(); });
+  }
+  function upClick(e) {
+    if (e.target.closest('#chat-add')) { upPickSheet(); return true; }
+    var src = e.target.closest('[data-up-src]');
+    if (src) { sheetClose(); var inp = document.getElementById(src.getAttribute('data-up-src')); if (inp) inp.click(); return true; }
+    var ok = e.target.closest('[data-up-ok]');
+    if (ok) { upOkSheet(Number(ok.getAttribute('data-up-ok'))); return true; }
+    var dr = e.target.closest('[data-up-drop]');
+    if (dr) { upDrop(Number(dr.getAttribute('data-up-drop'))); return true; }
+    return false;
+  }
   // "Who are you?" sheet: shown when someone sends before picking their name on this phone
   function sheetOpen(html) { var sh = document.getElementById('sheet'); sh.innerHTML = '<div class="sheet-in" role="dialog" aria-modal="true">' + html + '</div>'; sh.hidden = false; }
   function sheetClose() { var sh = document.getElementById('sheet'); sh.hidden = true; sh.innerHTML = ''; }
@@ -2474,6 +2632,7 @@ function startApp(DATA) {
     ta.placeholder = state.tab === 'expenses' ? 'Log an expense…' : 'Suggest a change to the trip…';
     if (ta.value !== (state.draft || '') && document.activeElement !== ta) ta.value = state.draft || '';
     var go = document.getElementById('chat-go'); go.disabled = !!state.sending;
+    document.getElementById('chat-add').hidden = !canUpload();
     drawAsk();
     drawApply();
     var re = state.replyTo && inboxRow(state.replyTo), rb = document.getElementById('chat-re');
@@ -3070,7 +3229,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || mgClick(e) || walletClick(e)) return;
+    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
