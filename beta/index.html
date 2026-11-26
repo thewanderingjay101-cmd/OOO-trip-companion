@@ -3301,7 +3301,7 @@ function startApp(DATA) {
       if (mo.hasAttribute('data-me-send')) sendDraft();
       return;
     }
-    if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { sheetClose(); return; }
+    if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
     if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e)) return;
     var fl = e.target.closest('[data-flag]');
