@@ -365,6 +365,17 @@ JY (23 Nov 2026): answers come from JY's Claude plan, not an API key. A question
 
 **Unlimited credits (`UNLIMITED_EMAILS`).** JY (25 Nov 2026): script property `UNLIMITED_EMAILS`, a comma separated list of emails, gives those people credits that never run out (the wallet shows Unlimited). Their own credits are spent first; Apply now, paid questions and gifts are still logged as usual, and credits they gift lapse like free ones (18 months). Remove an email to end it. Credits belong to the email, so someone who hasn't signed in yet finds them when they do. Buy stays off on live (no `PAY_SIM`). People who open a trip with its PIN have no wallet, so move the trip to sign-in and invite people by email for them to use credits.
 
+## Claude usage and cost per run (26 Nov 2026, JY)
+
+Every Apply now and question run uses JY's Claude plan, so the backend never sees tokens or cost. Each run's Claude session records them, and the session link is already on its Runs or Questions row.
+
+- **Usage columns** (Members sheet, to the right of the existing ones on Runs and Questions): Model, Steps, Input tokens, Cache write, Cache read, Output tokens, Cost (US$), Duration (s), Collected at. The app never writes them; `membersAppend_` fills columns by header name, so it leaves them empty.
+- **Usage collector:** a daily Claude scheduled task reads rows that have a session link and no Collected at, reads that session's final usage record, and writes only those 9 cells of that row. It skips rows newer than 30 minutes. Its prompt is in project files (just-follow/usage-collector-prompt.md), not here, because it names the private Members sheets.
+- **Cost (US$)** is the list-price equivalent Claude records for the session. On the plan nothing is billed per token: it shows how fast runs use up the plan's limits, and what the same run would cost on the API.
+- A question start can cover several Asking rows; its cost sits on the row that holds the session link (Joined rows have none).
+- Existing sheets get the new headers once from the collector (it writes them to row 1 if they are missing). New sheets get them from `MEMBERS_TABS`.
+- Plan and next steps (Claude spend page under admin/, scenario harness in the Evaluator Shared Service's format): the doc "Claude spend tracking and token efficiency" (https://claude.ai/artifact/59TgRJNpY4uHeYmvQsE1zC).
+
 ## What the screens show (UI polish, 13 Nov 2026)
 
 The app is written for travellers, not for us: no mention of Google Drive, sheets or "reads live" anywhere in the interface.

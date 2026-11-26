@@ -31,9 +31,10 @@ var MEMBERS_TABS = {
   // added 22 Nov 2026: credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
   'Credit log': ['Time', 'Email', 'Change', 'Source', 'Reference', 'Trip', 'Lapses on', 'Note', 'By'],
   'Prices': ['Id', 'Name', 'Credits', 'Price', 'Currency', 'Kind', 'On sale'],
-  'Runs': ['Time', 'Run', 'Trip', 'Email', 'Rows', 'Credits', 'Status', 'Session', 'Note'],
+  // usage columns (26 Nov 2026) are filled by the daily usage collector task, never by the app
+  'Runs': ['Time', 'Run', 'Trip', 'Email', 'Rows', 'Credits', 'Status', 'Session', 'Note', 'Model', 'Steps', 'Input tokens', 'Cache write', 'Cache read', 'Output tokens', 'Cost (US$)', 'Duration (s)', 'Collected at'],
   // added 23 Nov 2026: questions answered by Claude (Ask.js, task 12)
-  'Questions': ['Time', 'Ask', 'Trip', 'Email', 'Name', 'Row', 'Credits', 'Status', 'Session', 'Note']
+  'Questions': ['Time', 'Ask', 'Trip', 'Email', 'Name', 'Row', 'Credits', 'Status', 'Session', 'Note', 'Model', 'Steps', 'Input tokens', 'Cache write', 'Cache read', 'Output tokens', 'Cost (US$)', 'Duration (s)', 'Collected at']
 };
 var MEMBERS_TABS_VERSION = 'v4';  // bump when a tab is added above, so existing sheets get it on first use
 var SESSION_DAYS = 60;            // how long a sign-in lasts (60 days, plan 22 Nov 2026)
