@@ -122,6 +122,8 @@ function myTripsFor_(email) {
   var out = [], icons = rows.length ? tripIcons_() : {};
   trips.forEach(function (t) {
     var r = rows.filter(function (m) { return m.Trip === t.key; })[0];
+    // a private first draft (Draft.js) isn't listed for anyone but its organiser until it is shared
+    if (r && t.draft === 'private' && String(r.Role) !== 'Organiser') return;
     if (r) out.push({ key: t.key, name: t.name, start: t.start, end: t.end, tz: t.tz, place: t.place || '', icon: icons[t.key] || '',
       role: String(r.Role || 'Can edit') });
   });
@@ -198,7 +200,7 @@ function verifyCode(email, code, device) {
   joinInvites_(email);
   try { touchPerson_(email); } catch (err) { console.error('touchPerson: ' + err.message); }
   var cc = canCreateTrips_(email);
-  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: cc, limits: cc ? setupLimits_() : null });
+  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_() });
 }
 
 /** API: the signed-in person's trips. */
@@ -206,7 +208,7 @@ function myTrips(token) {
   var s = checkSession_(token);
   if (!s) throw new Error('signin');
   var cc = canCreateTrips_(s.email);
-  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: cc, limits: cc ? setupLimits_() : null });
+  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_() });
 }
 
 /** API: signs this phone out. */

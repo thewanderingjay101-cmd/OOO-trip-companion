@@ -231,24 +231,41 @@ function setupLimits_() {
 }
 
 /** API: a signed-in person who may create trips (canCreateTrips_) sets up a new trip; they become its organiser. spec is JSON text. */
-function createTrip(token, specJson) {
+function createTrip(token, specJson, upload) {
   var s = checkSession_(token);
   if (!s) throw new Error('signin');
   if (!canCreateTrips_(s.email)) throw new Error('notallowed');
-  rateLimit_('create-' + emailHash_(canonEmail_(s.email) || s.email), 5, 86400, 'toomany');  // +tags share the limit
   var spec = {};
   try { spec = JSON.parse(String(specJson || '{}')); } catch (err) { throw new Error('badtrip'); }
+  // a first draft (Draft.js, tasks 25b and 29): checked before anything is made
+  var draft = cleanDraft_(spec.draft);
+  if (draft && !draftOn_()) throw new Error('draftoff');
+  if (draft && draft.mode === 'upload') {
+    upload = upload && typeof upload === 'object' && upload.data ? upload : null;
+    if (upload) {
+      upload.mime = String(upload.mime || '').toLowerCase();
+      if (!DRAFT_TYPES[upload.mime] || /[^A-Za-z0-9+/=_-]/.test(String(upload.data))) throw new Error('badfile');
+      if (String(upload.data).length > UPLOAD_DATA_MAX) throw new Error('toobig');
+    }
+    if (!upload && !draft.text) throw new Error('empty');
+  }
+  rateLimit_('create-' + emailHash_(canonEmail_(s.email) || s.email), 5, 86400, 'toomany');  // +tags share the limit
   spec.organiser = s.email;
   var t = createTrip_(spec);
-  var sent = 0;
-  if (spec.invite !== false && t.invited && t.invited.length) {
+  var sent = 0, drafting = '';
+  if (draft) {
+    try { drafting = startDraft_(t, spec, draft, upload, s.email); }
+    catch (err) { drafting = 'Failed'; logError_(err, { fn: 'startDraft', trip: t.key }); }
+  }
+  // a draft stays private until the organiser shares it, so its invites wait for Share with the group
+  if (!draft && spec.invite !== false && t.invited && t.invited.length) {
     var trip = { key: t.key, name: String(spec.name || '').trim().slice(0, 40), start: cellDate_(spec.start), end: cellDate_(spec.end) };
     var from = (spec.people && spec.people[0] && String(spec.people[0].name || '').trim()) || s.email.split('@')[0];
     t.invited.forEach(function (e) {
       try { sendInvite_(trip, e, from); sent++; } catch (err) { if (err.message !== 'mailcap') logError_(err, { fn: 'createTrip', trip: t.key }); }
     });
   }
-  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email), invited: (t.invited || []).length, sent: sent });
+  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email), invited: (t.invited || []).length, sent: sent, draft: drafting });
 }
 
 /**

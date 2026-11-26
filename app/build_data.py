@@ -348,14 +348,17 @@ def parse_doc(doc):
                 if not meal and kind == 'Meal':
                     meal = item['name'].split(' ')[0].split('&')[0].strip()
                 name = item['name'] or (item['type_word'] or '')
-                name_clean = re.sub(r'\s*-\s*(BOOKED|FIRST CHOICE|TO BOOK)\s*$', '', name, flags=re.I)
+                # "[Yours]" / "[Added]" at the end of a name: a drafted plan's source tags (task 29), shown as pills
+                status_end, src_end = r'\s*-\s*(BOOKED|FIRST CHOICE|TO BOOK)\s*$', r'\s*\[(yours|added)\]\s*$'
+                name_clean = re.sub(status_end, '', re.sub(src_end, '', re.sub(status_end, '', name, flags=re.I), flags=re.I), flags=re.I)
+                src_m = re.search(src_end, re.sub(status_end, '', name, flags=re.I), flags=re.I)
                 current_day['items'].append({
                     'time': hhmm,
                     'kind': kind,
                     'meal': meal,
                     'confirmed': bool(item['type_word'] and 'confirmed' in item['type_word'].lower()),
                     'name': name_clean,
-                    'tags': [t for t in ('FIRST CHOICE',) if t in name.upper()],
+                    'tags': [t for t in ('FIRST CHOICE',) if t in name.upper()] + ([src_m.group(1).upper()] if src_m else []),
                     'status': 'booked' if (item['type_word'] and 'confirmed' in item['type_word'].lower()) else booking_status(main_texts),
                     'info': item['info'],
                     'details': item['details'],

@@ -289,7 +289,10 @@ function parseDoc(doc) {
         var meal = MEAL_LABEL[(item.type_word || '').toLowerCase()] || null;
         if (!meal && kind === 'Meal') meal = item.name.split(' ')[0].split('&')[0].trim();
         var name = item.name || item.type_word || '';
-        var nameClean = name.replace(/\s*-\s*(BOOKED|FIRST CHOICE|TO BOOK)\s*$/i, '');
+        // "[Yours]" / "[Added]" at the end of a name: a drafted plan's source tags (task 29), shown as pills, not in the name
+        var STATUS_END = /\s*-\s*(BOOKED|FIRST CHOICE|TO BOOK)\s*$/i, SRC_END = /\s*\[(yours|added)\]\s*$/i;
+        var nameClean = name.replace(STATUS_END, '').replace(SRC_END, '').replace(STATUS_END, '');
+        var src = (SRC_END.exec(name.replace(STATUS_END, '')) || [])[1];
         var confirmed = !!(item.type_word && item.type_word.toLowerCase().indexOf('confirmed') > -1);
         currentDay.items.push({
           time: hhmm,
@@ -297,7 +300,7 @@ function parseDoc(doc) {
           meal: meal,
           confirmed: confirmed,
           name: nameClean,
-          tags: name.toUpperCase().indexOf('FIRST CHOICE') > -1 ? ['FIRST CHOICE'] : [],
+          tags: (name.toUpperCase().indexOf('FIRST CHOICE') > -1 ? ['FIRST CHOICE'] : []).concat(src ? [src.toUpperCase()] : []),
           status: confirmed ? 'booked' : kv_bookingStatus(mainTexts),
           info: item.info,
           details: item.details,

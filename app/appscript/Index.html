@@ -456,6 +456,8 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bk.tonight { background: #232B4E; border-color: #5F6B9B; } }
 .bk-todo { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: baseline; width: 100%; }
 .bk-todo:first-child { border-top: 0; padding-top: 2px; }
+.bk.draft { border: 2px dashed var(--accent); margin-bottom: 12px; }
+.bk.draft .notes { margin: 4px 0; padding-left: 18px; font-size: 14px; }
 .bk-todo-w { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
 .bk-todo-w:first-child { border-top: 0; }
 .bk-todo-w .bk-todo { border-top: 0; flex: 1; min-width: 0; }
@@ -628,7 +630,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .person .pd { display: block; font-size: 13px; font-weight: 500; color: var(--ink-3); overflow-wrap: anywhere; }
 .person .pa { margin-left: auto; flex: none; }
 .person .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); }
-.mg-in textarea, .help-in textarea, .mg-in select, .newtrip input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
+.mg-in textarea, .help-in textarea, .mg-in select, .newtrip input, .newtrip textarea { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
 .mg-in textarea, .help-in textarea { min-height: 84px; resize: vertical; }
 .mg-tags { display: flex; flex-direction: column; gap: 8px; }
 .mg-tag { display: flex; align-items: center; gap: 10px; }
@@ -716,6 +718,8 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .tv-f input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; min-width: 0; }
 .newtrip .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .gate.newtrip input { letter-spacing: 0; font-size: 16px; min-width: 0; }
+.newtrip textarea { resize: vertical; line-height: 1.4; }
+.newtrip input[type=file] { padding: 8px; font-size: 14px; }
 .errref { font-size: 13px; color: var(--ink-3); }
 </style>
 
@@ -1388,7 +1392,7 @@ function startApp(DATA) {
     else if (d.items.length) meta.push('<span class="meta ducks">' + DUCKS('kids', 13) + 'All set</span>');
     var h = '<section class="dayhead"><h2>' + esc(d.weekday) + ', ' + esc(d.label) + '</h2>' +
       '<div class="daymeta"><span class="meta">Day ' + (idx + 1) + ' of ' + days.length + '</span>' + meta.join('') + '</div></section>';
-    h += changesCard(d);
+    h = draftCard() + h + changesCard(d);
     var vms = d.items.map(prepItem);
     // a drive row straight before a stop with first-choice parking routes to that parking
     vms.forEach(function (vm, k) {
@@ -1791,6 +1795,57 @@ function startApp(DATA) {
     }
 
     return bookingCards(T, ins, outs, hotelDates) + bkSaved() + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
+  }
+
+  /* ---------- First draft (tasks 25b to 29) ----------
+     A trip started with Plan it for me or Upload my plan is a private draft until its organiser shares it. Plan shows
+     a Draft card: writing (with Try again if it stalls), then what we found, what's left to fill in, and Share. */
+  function draftRow() {
+    return (state.inbox || []).filter(function (m) { return /^write the first draft/i.test(m.text) && (rowStatus(m) === 'drafting' || rowStatus(m) === 'done'); }).pop() || null;
+  }
+  // the draft row just finished: read the plan again so the new days show
+  function draftCheck() {
+    var r = draftRow(), was = state.draftWas;
+    state.draftWas = r ? rowStatus(r) : '';
+    if (was === 'drafting' && state.draftWas === 'done' && CAN_RUN && window.__tripCred) {
+      callServer('refreshTrip', [window.__tripKey || META.key, window.__tripCred], function (json) { window.__tripApp.update(JSON.parse(json)); }, function () {});
+    }
+  }
+  function draftCard() {
+    if (DATA.draft !== 'private') return '';
+    var r = draftRow(), h = '<section class="bk draft"><div class="bk-k"><span>Draft · only you can see it</span></div>';
+    if (!r) return h + '<div class="bk-ln">Loading…</div></section>';
+    if (rowStatus(r) === 'drafting') {
+      var stuck = /^couldn't start/i.test(r.reply || '') || (Date.now() - new Date(String(r.time).replace(' ', 'T') + ':00').getTime() > 45 * 60e3);
+      return h + '<div class="bk-nm">Writing your plan…</div><div class="bk-ln">' + esc(r.reply || 'Usually 10 to 20 minutes. It shows here when it\'s ready, and you can close the app meanwhile.') + '</div>' +
+        (stuck ? '<div class="bk-acts"><button type="button" class="bk-btn" data-draft-retry>Try again</button></div>' : '') + '</section>';
+    }
+    var lines = String(r.reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim(); }).filter(Boolean);
+    var tb = (DATA.trip && DATA.trip.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1; }).length;
+    return h + '<div class="bk-nm">Your first draft is ready</div>' +
+      (lines.length ? '<ul class="notes">' + lines.slice(0, 14).map(function (l) { return /:$/.test(l) ? '<li><b>' + esc(l) + '</b></li>' : '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' : '') +
+      (tb ? '<div class="bk-ln">' + tb + ' still to book. Bookings has Find it for each.</div>' : '') +
+      '<div class="bk-ln">Items tagged Yours came from your plan; Added ones are our suggestions. Change anything with a request first, or share it now.</div>' +
+      '<div class="bk-acts"><button type="button" class="btn duck" data-draft-share>Share with the group</button></div></section>';
+  }
+  function draftClick(e) {
+    var el = e.target.closest('[data-draft-share]');
+    if (el) {
+      el.disabled = true;
+      callServer('shareDraft', [window.__tripKey || META.key, window.__tripCred], function (json) {
+        var r = JSON.parse(json); DATA.draft = '';
+        state.toast = r.sent ? 'Shared. Invites sent to ' + r.sent + (r.sent === 1 ? ' person.' : ' people.') : 'Shared with the group.'; render();
+      }, function (err) { el.disabled = false; state.toast = 'Couldn\'t share it. Try again.' + refT(err); render(); });
+      return true;
+    }
+    if ((el = e.target.closest('[data-draft-retry]'))) {
+      el.disabled = true;
+      callServer('retryDraft', [window.__tripKey || META.key, window.__tripCred], function (json) {
+        var r = JSON.parse(json); state.inbox = r.inbox; state.toast = r.status === 'Failed' ? 'Still couldn\'t start it. Try again later.' : 'Started again.'; render(); pollAsks();
+      }, function (err) { el.disabled = false; state.toast = (/busy/.test(String(err && err.message || err)) ? 'It\'s still writing. Give it a little longer.' : 'Couldn\'t start it again.') + refT(err); render(); });
+      return true;
+    }
+    return false;
   }
 
   /* ---------- Find it (task 42) ----------
@@ -2504,7 +2559,9 @@ function startApp(DATA) {
     waiting: ['Waiting', 'wait'], voting: ['Voting', 'vote'], asking: ['Answering', 'asking'], pending: ['Question for you', 'ask'], 'needs jy': ['Question for you', 'ask'],
     done: ['Done', 'done'], skipped: ['Not done', 'no'], 'not done': ['Not done', 'no'],
     // a photo or file sent to be read (task 30): Reading, then Read (check it and Send), or Cancelled
-    reading: ['Reading', 'asking'], read: ['Check and send', 'ask'], cancelled: ['Cancelled', 'no']
+    reading: ['Reading', 'asking'], read: ['Check and send', 'ask'], cancelled: ['Cancelled', 'no'],
+    // a trip started with a first draft (tasks 25b to 29): the organiser's row while the draft is written
+    drafting: ['Writing the draft', 'asking']
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
   // Urgent (task 20): the sender ticks Urgent and the message is saved starting "Urgent: ", so the run and Choose… see it
@@ -2521,6 +2578,7 @@ function startApp(DATA) {
     var orig = m.re ? inboxRow(m.re) : null, res = '';
     if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
+    else if (st[1] === 'asking' && rowStatus(m) === 'drafting') res = m.reply || 'Writing the first draft of your plan. Usually 10 to 20 minutes.';
     else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
     else if (isRead(m)) res = m.reply || 'Read.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
@@ -2597,7 +2655,7 @@ function startApp(DATA) {
     if (inboxLoading || !CAN_RUN || !window.__tripCred) return;
     inboxLoading = true;
     callServer('getInbox', [window.__tripKey || META.key, window.__tripCred, state.me || ''],
-      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); render(); pollAsks(); },
+      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); draftCheck(); render(); pollAsks(); },
       function () { inboxLoading = false; state.inbox = state.inbox || []; if (state.tab === 'requests') { state.toast = "Couldn't load messages. Pull down to try again."; } render(); });
   }
   // Ask Claude (task 12): while one of my questions is being answered, check every 20 seconds (only while the page is open)
@@ -3469,7 +3527,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e)) return;
+    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
@@ -3913,7 +3971,7 @@ function startApp(DATA) {
   // limits from the current expense template: 7 travellers and 3 groups (classic) or none (open, 25 Nov 2026); groups 0 = no limit
   function stLim() { var l = st && st.r && st.r.limits; return { max: l && l.max || 7, groups: l ? (l.groups || 0) : 3 }; }
   function newTrip(r) {
-    st = { r: r, step: 0, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
+    st = { r: r, step: 0, door: 'blank', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' }, plan: '', file: null, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
       people: [{ name: '', label: '', email: r.email, g: -1, auto: true }] };
     stDraw();
   }
@@ -3923,6 +3981,8 @@ function startApp(DATA) {
     if (!f) return;
     ['name', 'country', 'local', 'tz', 'start', 'end'].forEach(function (k) { if (f.elements[k]) st[k] = f.elements[k].value.trim(); });
     if (f.elements.invite) st.invite = f.elements.invite.checked;
+    ['musts', 'food', 'notes'].forEach(function (k) { if (f.elements[k]) st.brief[k] = f.elements[k].value.trim(); });
+    if (f.elements.plan) st.plan = f.elements.plan.value;
     var acc = f.querySelector('[name="access"]:checked'); if (acc) st.access = acc.value;
     if (f.elements.pin) st.pin = f.elements.pin.value.replace(/\D/g, '').slice(0, 4);
     if (st.access === 'pin' && !st.pin && !f.elements.pin) st.pin = stNewPin();
@@ -3938,6 +3998,8 @@ function startApp(DATA) {
       if (p.auto || !p.label) { p.label = stLabel(p.name); p.auto = true; }
     });
   }
+  var ST_LIKES = ['Food', 'Temples and shrines', 'Museums', 'Nature', 'Shopping', 'Nightlife', 'Theme parks', 'Hot springs', 'Kids', 'Photo spots'];
+  function stLast() { return st && st.door !== 'blank' ? 5 : 4; }
   function stWeakPin(p) { return /^(\d)\1{3}$/.test(p) || '0123456789'.indexOf(p) >= 0 || '9876543210'.indexOf(p) >= 0; }
   function stNewPin() { var p; do { p = String(1000 + Math.floor(Math.random() * 9000)); } while (stWeakPin(p)); return p; }
   function stPeople() { return st.people.filter(function (p) { return p.name; }); }
@@ -3967,6 +4029,7 @@ function startApp(DATA) {
       });
       if (bad) return bad;
     }
+    if (st.step === 5 && st.door === 'upload' && !st.file && !String(st.plan || '').trim()) return 'Add a file or paste your plan.';
     if (st.step === 4 && st.access === 'pin') {
       if (!/^\d{4}$/.test(st.pin)) return 'The trip PIN needs 4 digits.';
       if (stWeakPin(st.pin)) return 'That PIN is easy to guess. Try another.';
@@ -3994,11 +4057,14 @@ function startApp(DATA) {
     if (st.step === 0) {
       h += '<section class="gate st-hero"><div class="st-duck" aria-hidden="true">🦆</div><h2>Where are we flying?</h2>' +
         '<p class="hint">Set up the trip, its plan and the shared expenses in about a minute. Then invite the flock.</p>' +
-        '<button type="button" class="btn duck" data-st-next style="justify-content:center;min-height:48px">Start a trip</button>' +
+        (r.draft ? '<button type="button" class="btn duck" data-st-door="plan" style="justify-content:center;min-height:48px">Plan it for me</button>' +
+          '<button type="button" class="btn" data-st-door="upload" style="justify-content:center;min-height:48px">I already have a plan</button>' +
+          '<button type="button" class="linkbtn" data-st-door="blank" style="align-self:center">Start with a blank plan</button>' :
+          '<button type="button" class="btn duck" data-st-next style="justify-content:center;min-height:48px">Start a trip</button>') +
         '<p class="alt">Got a link or PIN from your organiser? <a href="' + esc(location.pathname + '?add=1') + '">Join a trip</a></p></section>';
       if (!(r.trips && r.trips.length)) h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
     } else {
-      h += '<form class="section gate newtrip" id="st" novalidate><p class="st-step">Step ' + st.step + ' of 4</p>';
+      h += '<form class="section gate newtrip" id="st" novalidate><p class="st-step">Step ' + st.step + ' of ' + stLast() + '</p>';
       if (st.step === 1) {
         h += '<h3>The trip</h3>' +
           '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="40" value="' + esc(st.name) + '">' +
@@ -4033,6 +4099,23 @@ function startApp(DATA) {
               }).join('') + '</div></div>';
           }).join('') +
           (!stLim().groups || st.groups.length < stLim().groups ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
+      } else if (st.step === 5 && st.door === 'plan') {
+        var B = st.brief;
+        h += '<h3>What should we plan?</h3><p class="hint">A few words is enough. We write the days, vetted food picks and placeholders for flights and hotels.</p>' +
+          '<p class="st-l">Pace</p><div class="st-chips" role="group" aria-label="Pace">' + [['relaxed', 'Relaxed'], ['balanced', 'Balanced'], ['packed', 'Packed']].map(function (o) {
+            return '<button type="button" class="st-chip' + (B.pace === o[0] ? ' on' : '') + '" data-st-pace="' + o[0] + '" aria-pressed="' + (B.pace === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+          '<p class="st-l">You like</p><div class="st-chips" role="group" aria-label="You like">' + ST_LIKES.map(function (o) {
+            var on = B.likes.indexOf(o) > -1; return '<button type="button" class="st-chip' + (on ? ' on' : '') + '" data-st-like="' + esc(o) + '" aria-pressed="' + on + '">' + esc(o) + '</button>'; }).join('') + '</div>' +
+          '<label class="st-l" for="st-mu">Must-dos (optional)</label><textarea id="st-mu" name="musts" rows="2" maxlength="600" placeholder="e.g. teamLab, a day in Nara, one fancy dinner">' + esc(B.musts) + '</textarea>' +
+          '<p class="st-l">Food budget per person</p><div class="st-chips" role="group" aria-label="Food budget">' + ['$', '$$', '$$$', '$$$$'].map(function (o) {
+            return '<button type="button" class="st-chip' + (B.budget === o ? ' on' : '') + '" data-st-budget="' + o + '" aria-pressed="' + (B.budget === o) + '">' + o + '</button>'; }).join('') + '</div>' +
+          '<label class="st-l" for="st-fo">Food notes (optional)</label><input id="st-fo" name="food" maxlength="300" placeholder="e.g. no raw fish, one vegetarian" value="' + esc(B.food) + '">' +
+          '<label class="st-l" for="st-no">Anything else (optional)</label><textarea id="st-no" name="notes" rows="2" maxlength="600" placeholder="e.g. travelling with a toddler, no early starts">' + esc(B.notes) + '</textarea>';
+      } else if (st.step === 5) {
+        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps.</p>' +
+          '<label class="st-l" for="st-up">File (optional)</label><input id="st-up" name="file" type="file" accept=".pdf,.docx,.txt,image/*,application/pdf,text/plain">' +
+          (st.file ? '<p class="hint" style="margin:0">' + esc(st.file.name) + ' is ready.</p>' : '') +
+          '<label class="st-l" for="st-pl">Or paste it (optional)</label><textarea id="st-pl" name="plan" rows="7" maxlength="20000" placeholder="Day 1: land 3pm, check in near Shinjuku…">' + esc(st.plan) + '</textarea>';
       } else {
         var ppl = stPeople(), inv = ppl.slice(1).filter(function (p) { return p.email; });
         var pin = st.access === 'pin', yes = '<td class="st-y" aria-label="Yes">✓</td>', no = '<td class="st-n" aria-label="No">✕</td>';
@@ -4058,7 +4141,7 @@ function startApp(DATA) {
       }
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
-        (st.step === 4 ? (st.busy ? 'Getting our ducks in a row…' : 'Set up the trip') : st.step === 3 && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
+        (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : st.step === 3 && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
     }
     yourtrips.innerHTML = h;
     screen('trips');
@@ -4070,6 +4153,21 @@ function startApp(DATA) {
       form.addEventListener('submit', function (e) { e.preventDefault(); stNext(); });
       var cs = form.elements.country;
       if (cs) cs.addEventListener('change', function () { stRead(); stDraw(); });
+      var up = document.getElementById('st-up');
+      if (up) up.addEventListener('change', function () {
+        var f = up.files && up.files[0];
+        stRead();
+        if (!f) { st.file = null; stDraw(); return; }
+        if (f.size > 5 * 1024 * 1024) { st.file = null; st.msg = 'That file is too big. Send something under 5 MB, or paste the text.'; stDraw(); return; }
+        var ext = (f.name.match(/\.([a-z0-9]+)$/i) || ['', ''])[1].toLowerCase();
+        var mime = f.type || ({ pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain',
+          jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic' })[ext] || '';
+        if (mime === 'image/jpg') mime = 'image/jpeg';
+        var fr = new FileReader();
+        fr.onload = function () { st.file = { name: f.name.slice(0, 80), mime: mime, data: String(fr.result).replace(/^data:[^,]*,/, '') }; st.msg = ''; stDraw(); };
+        fr.onerror = function () { st.file = null; st.msg = 'That file can\'t be read. Send a PDF, Word file, photo or text.'; stDraw(); };
+        fr.readAsDataURL(f);
+      });
       Array.prototype.forEach.call(form.querySelectorAll('[name="access"]'), function (rb) { rb.addEventListener('change', function () { stRead(); stDraw(); }); });
       Array.prototype.forEach.call(form.querySelectorAll('[name="pn"]'), function (inp) {
         inp.addEventListener('input', function () {
@@ -4085,28 +4183,39 @@ function startApp(DATA) {
     var bad = stCheck();
     if (bad) { st.msg = bad; stDraw(); return; }
     st.msg = '';
-    if (st.step < 4) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
+    if (st.step < stLast()) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if (st.busy) return;
     var c = stCountry(), ppl = st.people.filter(function (p) { return p.name; });
     var spec = { name: st.name, place: st.country === 'Other' ? '' : st.country.replace(/ \(.*\)$/, ''), start: st.start, end: st.end,
       local: (c ? c[0] : st.local).toUpperCase(), currency: 'SGD', tz: c ? c[1] : (st.tz || 'Asia/Singapore'), invite: st.invite, access: st.access, pin: st.access === 'pin' ? st.pin : '',
       people: ppl.map(function (p) { return { name: p.name, label: p.label, email: p.email, group: stGroupOf(p) }; }) };
+    if (st.door !== 'blank') spec.draft = { mode: st.door, brief: st.brief, text: st.door === 'upload' ? st.plan : '' };
     st.busy = true; st.msg = 'Setting it up. This takes about half a minute.'; stDraw();
-    callServer('createTrip', [SESSION, JSON.stringify(spec)], function (json) { location.href = tripLink(JSON.parse(json).key); },
+    callServer('createTrip', [SESSION, JSON.stringify(spec), st.door === 'upload' ? st.file : null], function (json) { location.href = tripLink(JSON.parse(json).key); },
       function (err) {
         var code = String(err && err.message || err);
         st.busy = false;
         st.msg = ({ badtrip: 'Check the dates, currency and time zone.', badpeople: 'Check the names and labels: each label can only be used once.',
           toomanygroups: 'The expense sheet splits between up to 3 groups.', pintaken: 'Another trip already uses that PIN. Try another.', badpin: 'Pick a 4-digit PIN that isn\'t easy to guess.', notemplate: 'Trip setup isn\'t switched on yet.',
-          notallowed: 'Starting trips isn\'t open to this email yet.', toomany: 'That\'s a lot of new trips today. Try again tomorrow.' })[code] ||
+          notallowed: 'Starting trips isn\'t open to this email yet.', toomany: 'That\'s a lot of new trips today. Try again tomorrow.',
+          draftoff: 'Writing drafts isn\'t switched on yet. Go back and start with a blank plan.', badfile: 'That file can\'t be read. Send a PDF, Word file, photo or text.',
+          toobig: 'That file is too big. Send something under 5 MB, or paste the text.', empty: 'Add a file or paste your plan.' })[code] ||
           'Couldn\'t set up the trip.' + refText(err);
         stDraw();
       });
   }
   yourtrips.addEventListener('click', function (e) {
-    if (!st || !document.getElementById('st') && !e.target.closest('[data-st-next]')) return;
+    if (!st || !document.getElementById('st') && !e.target.closest('[data-st-next],[data-st-door]')) return;
     var el;
+    if ((el = e.target.closest('[data-st-door]'))) { st.door = el.getAttribute('data-st-door'); st.step = 1; st.msg = ''; stDraw(); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-st-next]')) { stNext(); return; }
+    if ((el = e.target.closest('[data-st-pace]'))) { stRead(); st.brief.pace = el.getAttribute('data-st-pace'); stDraw(); return; }
+    if ((el = e.target.closest('[data-st-budget]'))) { stRead(); st.brief.budget = el.getAttribute('data-st-budget'); stDraw(); return; }
+    if ((el = e.target.closest('[data-st-like]'))) {
+      stRead(); var lk = el.getAttribute('data-st-like'), li = st.brief.likes.indexOf(lk);
+      if (li > -1) st.brief.likes.splice(li, 1); else st.brief.likes.push(lk);
+      stDraw(); var lb = document.querySelector('[data-st-like="' + lk + '"]'); if (lb) lb.focus(); return;
+    }
     if (e.target.closest('[data-st-back]')) { stRead(); st.step--; st.msg = ''; stDraw(); return; }
     if (e.target.closest('[data-st-add]')) { stRead(); st.people.push({ name: '', label: '', email: '', g: -1, auto: true }); stDraw(); return; }
     if ((el = e.target.closest('[data-st-del]'))) { stRead(); st.people.splice(Number(el.getAttribute('data-st-del')), 1); stDraw(); return; }

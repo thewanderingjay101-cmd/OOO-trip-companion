@@ -155,6 +155,8 @@ function getTrips_(fresh) {
         if (t && String(r[1] || '').trim().toLowerCase() === 'access') t.access = String(r[2] || '').trim().toLowerCase();
         // a PIN the organiser changed in Manage people (setTripPin) wins over the one the trip was set up with
         if (t && String(r[1] || '').trim().toLowerCase() === 'pin' && /^\d{4}$/.test(String(r[2] || '').trim())) t.pin = String(r[2]).trim();
+        // a trip started with a first draft (Draft.js): 'private' until its organiser shares it
+        if (t && String(r[1] || '').trim().toLowerCase() === 'draft') t.draft = String(r[2] || '').trim().toLowerCase();
       });
     } catch (err) { console.error('Trip settings unreadable: ' + err.message); }
   }
@@ -259,7 +261,7 @@ var API_FNS = {
   setTripIcon: function (a) { return setTripIcon(a[0], a[1], a[2]); },
   // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
   sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
-  createTrip: function (a) { return createTrip(a[0], a[1]); },
+  createTrip: function (a) { return createTrip(a[0], a[1], a[2]); },
   // credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
   getWallet: function (a) { return getWallet(a[0], a[1]); },
   buyCredits: function (a) { return buyCredits(a[0], a[1], a[2]); },
@@ -277,13 +279,16 @@ var API_FNS = {
   listBookings: function (a) { return listBookings(a[0], a[1], a[2]); },
   getBooking: function (a) { return getBooking(a[0], a[1], a[2], a[3]); },
   setBookingVisibility: function (a) { return setBookingVisibility(a[0], a[1], a[2], a[3]); },
-  setBookingSettings: function (a) { return setBookingSettings(a[0], a[1], a[2], a[3], a[4]); }
+  setBookingSettings: function (a) { return setBookingSettings(a[0], a[1], a[2], a[3], a[4]); },
+  // a first draft (Draft.js, tasks 25b to 29)
+  shareDraft: function (a) { return shareDraft(a[0], a[1]); },
+  retryDraft: function (a) { return retryDraft(a[0], a[1]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
   'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
-  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig'];  // credit abuse review, 26 Nov 2026
+  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff'];  // credit abuse review, 26 Nov 2026
 
 function doPost(e) {
   var out, req = null;
@@ -313,6 +318,10 @@ function doPost(e) {
         f = f && typeof f === 'object' ? f : {};
         return { name: String(f.name || '').slice(0, 200), mime: String(f.mime || '').slice(0, 100), data: String(f.data || '').slice(0, UPLOAD_DATA_MAX + 1) };
       }) : [];
+      // Start a trip with a first draft: the spec (2nd arg) may carry a pasted plan, and the 3rd arg is the uploaded plan
+      if (req.fn === 'createTrip' && i === 1) return String(v == null ? '' : v).slice(0, DRAFT_TEXT_MAX + 6000);
+      if (req.fn === 'createTrip' && i === 2) return v && typeof v === 'object' && !Array.isArray(v) ?
+        { name: String(v.name || '').slice(0, 200), mime: String(v.mime || '').slice(0, 120), data: String(v.data || '').slice(0, UPLOAD_DATA_MAX + 1) } : null;
       // the plan's booking codes for Show booking (listBookings, 3rd arg)
       if (req.fn === 'listBookings' && i === 2) return Array.isArray(v) ? v.slice(0, 40).map(function (c) { return String(c == null ? '' : c).slice(0, 40); }) : [];
       return String(v == null ? '' : v).slice(0, req.fn === 'setTripIcon' && i === 2 ? TRIP_ICON_MAX + 1 : 2000);
@@ -494,6 +503,11 @@ function unlock(key, pin) {
  */
 function accessInfo_(data, trip) {
   var a = ACCESS || {};
+  // a private first draft (Draft.js) is only for its organiser until they share it
+  if (tripDraft_(trip) === 'private') {
+    if (!(a.kind === 'session' && a.role === 'Organiser')) throw new Error('draft');
+    data.draft = 'private';
+  }
   if (a.kind === 'pin' || a.kind === 'key') data.deviceKey = deviceKey_(trip);
   if (a.kind === 'session' && !a.name && a.role !== 'Viewer') {
     try { a.name = autoName_(trip, a.email, travellerNames_(trip, data)); }

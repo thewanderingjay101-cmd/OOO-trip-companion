@@ -60,6 +60,8 @@ def sample_doc(with_booking_lines):
         para('4 March 2027 Thursday', style='HEADING_3'),
         table(
             row('0800hr', [para('Return car', bold=True)]),
+            row('0900hr', [para('Sample Shrine [Yours]', bold=True)]),
+            row('0930hr', [para('Sample Market [Added] - TO BOOK', bold=True)]),
             row('1100hr', [para('Departure from Sample Airport', bold=True)] + extra('Booking code: ABC123')),
             row('1700hr', [para('Arrival at Changi Airport', bold=True)]),
         ),
@@ -102,6 +104,9 @@ with tempfile.TemporaryDirectory() as tmp:
             check(t['car'].get('book') == {'code': 'CAR-77', 'phone': '+81 3 1234 5678'}, 'car booking code and phone')
         else:
             check(all('book' not in x for x in t['flights'] + t['hotels']) and 'book' not in t['car'], 'no "book" key when the doc has no booking lines')
+        items = {it['name']: it for d in b['plan']['days'] for it in d['items']}
+        check('Sample Shrine' in items and items['Sample Shrine']['tags'] == ['YOURS'], 'a "[Yours]" tag becomes a pill and leaves the name (%s)' % label)
+        check('Sample Market' in items and items['Sample Market']['tags'] == ['ADDED'] and items['Sample Market']['status'] == 'to_book', '"[Added] - TO BOOK" keeps its status (%s)' % label)
         check(len(t['flights']) == 4 and len(t['hotels']) == 1 and t['car'] and t['car'].get('return') == '4 Mar 08:00', 'flights, hotel and car found (%s)' % label)
 
 print('\n%d failed' % len(fails) if fails else '\nall passed')

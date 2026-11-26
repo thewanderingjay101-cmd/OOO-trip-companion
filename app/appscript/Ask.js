@@ -85,7 +85,7 @@ function inboxFor_(trip, rows, me, qrows) {
   return rows.filter(function (m) {
     // a photo or file being read, read or dropped (Upload.js) stays private to its sender until they send it
     var st = String(m.status).trim().toLowerCase();
-    var q = !!qs[m.row] || st === 'asking' || st === 'reading' || st === 'read' || st === 'cancelled';
+    var q = !!qs[m.row] || st === 'asking' || st === 'reading' || st === 'read' || st === 'cancelled' || st === 'drafting';
     if (q) m.q = true;
     if (flagged[m.row]) m.flagged = true;
     return !q || (who && m.from === who);

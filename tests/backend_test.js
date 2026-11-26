@@ -1330,5 +1330,77 @@ function tripsSheet(world, withOrganiser) {
   check(res(api('listBookings', ['t-one', O, []])).files.length === 0, 'removed bookings no longer show');
 }
 
+// 20. Start a trip with a first draft (Draft.js, tasks 25b to 29): Plan it for me and Upload my plan
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  w.props.TEMPLATE_SHEET = 'tpl';
+  w.files.sx = { title: 'x', tabs: { Setup: [], Expenses: [[]] } };
+  const saved = [];
+  const fold = { getId: () => 'fold1', createFile: b => { saved.push(b); return { getId: () => 'plan' + saved.length }; } };
+  w.ctx.setupFolder_ = () => ({ createFolder: () => fold });
+  w.ctx.createDocFromHtml_ = () => 'docnew000000000000000000';
+  w.ctx.DriveApp.getFileById = () => ({ makeCopy: () => ({ getId: () => 'sx' }) });
+  w.ctx.DriveApp.getFolderById = () => fold;
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ mime, name, text: typeof bytes === 'string' ? bytes : '' });
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_d"}' }; } };
+  const tok = w.ctx.newSession_('organiser@example.com', 'x'), S = 's:' + tok;
+  const base = { name: 'Tokyo', place: 'Japan', start: '2027-03-01', end: '2027-03-04', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }, { name: 'Kat', email: 'kat@example.com' }] };
+  const plan = Object.assign({}, base, { draft: { mode: 'plan', brief: { pace: 'relaxed', likes: ['food', 'temples'], musts: 'teamLab', budget: '$$$' } } });
+  check(api('createTrip', [tok, JSON.stringify(plan)]).error === 'draftoff', 'no draft task set up: refused before anything is made ("draftoff")');
+  w.props.DRAFT_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01DRAFT/fire'; w.props.DRAFT_FIRE_TOKEN = 'sk-ant-oat01-d';
+  let made = res(api('createTrip', [tok, JSON.stringify(plan)]));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === made.key);
+  check(made.draft === 'Started' && made.sent === 0 && trip.draft === 'private', 'Plan it for me: the trip is a private draft and its invites wait');
+  const IB = w.files[w.ctx.inboxId_(trip, false)].tabs.Inbox, row = IB[IB.length - 1];
+  check(row[1] === 'JY' && row[3] === 'Drafting' && /^Write the first draft of the plan\. Pace: relaxed\. Likes: food, temples\. Must-dos: teamLab\. Food budget: \$\$\$/.test(row[2]), 'a Drafting row from the organiser carries the brief');
+  check(fired.length === 1 && /Door: Plan it for me/.test(fired[0]) && /Itinerary doc id: docnew/.test(fired[0]) && /Drafting row: 2/.test(fired[0]), 'the draft task is started with the trip, its files and the row');
+  const run = M.Runs[M.Runs.length - 1], rh = M.Runs[0];
+  check(/^DRAFT-/.test(run[rh.indexOf('Run')]) && run[rh.indexOf('Credits')] === 0 && run[rh.indexOf('Status')] === 'Started', 'it is logged on Runs (free), so its cost shows on the spend page');
+  // private until shared
+  const T = w.ctx.getTrips_(true).find(t => t.key === made.key);
+  w.ctx.ACCESS = { kind: 'session', role: 'Can edit', email: 'kat@example.com' };
+  let threw = null; try { w.ctx.accessInfo_({}, T); } catch (e) { threw = e.message; }
+  check(threw === 'draft', 'anyone but the organiser is refused while it is a private draft');
+  w.ctx.ACCESS = { kind: 'session', role: 'Organiser', email: 'organiser@example.com', name: 'JY' };
+  const d = {}; w.ctx.accessInfo_(d, T);
+  check(d.draft === 'private', 'the organiser opens it, marked as a draft');
+  M.Members.push([made.key, 'kat2@example.com', 'Can edit', 'KT', '', '', 'Active']);
+  check(!w.ctx.myTripsFor_('kat2@example.com').some(t => t.key === made.key) && w.ctx.myTripsFor_('organiser@example.com').some(t => t.key === made.key), 'a private draft isn\'t in anyone else\'s trip list');
+  const ib = res(api('getInbox', [made.key, S]));
+  check(ib.some(m => m.row === 2 && m.q), 'the Drafting row is private to the organiser');
+  // retry
+  check(api('retryDraft', [made.key, S]).error === 'busy', 'Try again waits 45 minutes while the task may still be writing');
+  // the task finishes, then Share with the group
+  row[3] = 'Done'; row[4] = 'What we found: nothing, it was a brief.\nTo fill in:\n- Flights\n- Hotel for 2 to 4 Mar';
+  check(api('shareDraft', [made.key, 's:' + w.ctx.newSession_('kat@example.com', 'x')]).error !== undefined, 'only the organiser shares it');
+  const sh = res(api('shareDraft', [made.key, S]));
+  check(sh.shared && sh.sent === 1 && M['Email log'].some(x => x[2] === 'invite' && x[1] === 'kat@example.com'), 'Share with the group sends the held invites');
+  check(w.ctx.getTrips_(true).find(t => t.key === made.key).draft === 'shared' && api('shareDraft', [made.key, S]).error === 'nothing', 'it is shared once');
+  // Upload my plan
+  check(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Osaka', draft: { mode: 'upload' } }))]).error === 'empty', 'Upload my plan needs a file or pasted text');
+  check(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Osaka', draft: { mode: 'upload' } })), { name: 'x.exe', mime: 'application/x-msdownload', data: 'QUJD' }]).error === 'badfile', 'only plan-like files');
+  made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Osaka', draft: { mode: 'upload', text: 'Day 1 Dotonbori, Day 2 Nara' } })),
+    { name: 'my plan.pdf', mime: 'application/pdf', data: Buffer.from('%PDF plan').toString('base64') }]));
+  const T2 = w.ctx.getTrips_(true).find(t => t.key === made.key), IB2 = w.files[w.ctx.inboxId_(T2, false)].tabs.Inbox, r2 = IB2[IB2.length - 1];
+  check(saved.some(b => b.name === 'Your plan - my plan.pdf' && b.mime === 'application/pdf') && saved.some(b => b.name === 'Your plan (pasted).txt' && /Dotonbori/.test(b.text)), 'the plan is saved in the new trip\'s folder (file and pasted text)');
+  check(/from my plan/.test(r2[2]) && r2[7].split('\n').length === 2 && /Door: I already have a plan/.test(fired[fired.length - 1]) && /\[Yours\]/.test(fired[fired.length - 1]), 'the row links both, and the task is told to tag [Yours] and [Added]');
+  // the task couldn't start: the row says so and Try again works at once
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 500, getContentText: () => 'down' }; } };
+  made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Nara', draft: { mode: 'plan', brief: {} } }))]));
+  const T3 = w.ctx.getTrips_(true).find(t => t.key === made.key), IB3 = w.files[w.ctx.inboxId_(T3, false)].tabs.Inbox;
+  check(made.draft === 'Failed' && /^Couldn't start writing/.test(IB3[IB3.length - 1][4]), 'a task that can\'t start says so on the row');
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  const rt = res(api('retryDraft', [made.key, S]));
+  check(rt.status === 'Retried' && IB3[IB3.length - 1][4] === '' && /Door: Plan it for me/.test(fired[fired.length - 1]), 'Try again starts it again');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
