@@ -402,6 +402,14 @@ JY chose option C (26 Nov 2026): a private forwarding address per trip, bookings
 - **JY steps (once):** (1) make a long random secret and put it in the Worker (Workers & Pages > justfollow > Settings > Variables and Secrets > Add > Secret, name `BOOKING_SECRET`) and in **both** Apps Script projects' script properties (`BOOKING_SECRET`, the same value). (2) Cloudflare > justfollow.app > Email > Email Routing > Routing rules > Catch-all address: action "Send to a Worker", worker "justfollow", enabled. Keep the hello@ rule as it is. (3) Add a daily `cleanBookings` trigger in each Apps Script project (Triggers > Add Trigger > cleanBookings > Time-driven > Day timer). (4) Paste the booking line for the Apply now tasks from project files just-follow/photo-reading-prompt-lines.md. No new Google permissions are needed.
 - **Privacy:** booking files can hold names and ticket numbers. They live only in the trip's Drive folder, never in this repo; the Members sheet keeps the subject and up to 5,000 characters of the email text for matching codes. The privacy page (task 36) should gain a short section on what is kept, who sees it and when it goes.
 
+## Find it (task 42, 26 Nov 2026)
+
+Page only, no Claude and nothing sent to the backend. Each Still to book item on Bookings gets **Find it**, which opens a sheet of booking sites with the search filled in, as plain links (they open the company's app when it's installed). No fares in the app (JY).
+- **Kind** comes from the item's name and its plan row: flights, hotels, cars, activities and tickets, or restaurants.
+- **Filled in:** the item's date, the number of travellers, and the trip's place. Hotels run to the next hotel in the plan, else the trip's last day (at least one night). Flights fill from and to only when the name has two airport codes ("Flight SIN to KIX"); otherwise Google Flights gets the name as its search. Restaurants open the row's own Maps link when it has one.
+- **Sites:** Google Flights, Skyscanner, Trip.com, KAYAK; Booking.com, Agoda, Airbnb, Google Hotels; Klook, Trip.com, Rentalcars.com; Klook, KKday, GetYourGuide; Google Maps, Tabelog, Google. Booking.com, Airbnb, Google and Skyscanner links are their documented search formats; Agoda's, Trip.com's and KKday's are best guesses that fall back to a plain search if the site ignores a field.
+- **"I usually book with…"** on Me: tap sites per kind; Find it shows those first and the rest under More. Kept on this phone only (`jf-fav`).
+
 ## Questions answered by Claude (Ask.js, task 12, 23 Nov 2026)
 
 JY (23 Nov 2026): answers come from JY's Claude plan, not an API key. A question starts a Claude scheduled task through its API trigger and is answered in about 2 to 5 minutes.

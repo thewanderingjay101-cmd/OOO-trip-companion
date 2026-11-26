@@ -529,6 +529,15 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bk.tonight { background: #232B4E; border-color: #5F6B9B; } }
 .bk-todo { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: baseline; width: 100%; }
 .bk-todo:first-child { border-top: 0; padding-top: 2px; }
+.bk-todo-w { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
+.bk-todo-w:first-child { border-top: 0; }
+.bk-todo-w .bk-todo { border-top: 0; flex: 1; min-width: 0; }
+.bk-btn.find { min-height: 34px; padding: 0 10px; font-size: 13px; flex: none; }
+.find-list { display: flex; flex-direction: column; gap: 8px; }
+.find-list a { justify-content: space-between; }
+.fav-k { font-size: 13px; color: var(--ink-2); margin: 6px 0 2px; }
+.fav-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.fav-row button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
 .bk-todo .t { font-weight: 600; color: var(--persimmon); overflow-wrap: anywhere; }
 .bk-todo .r { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .bk .meta.ducks { align-self: flex-start; }
@@ -1857,6 +1866,101 @@ function startApp(DATA) {
     return bookingCards(T, ins, outs, hotelDates) + bkSaved() + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
   }
 
+  /* ---------- Find it (task 42) ----------
+     Still to book items get Find it: the person's usual booking sites with the search filled in (what, where, dates,
+     how many). Plain links: they open the company's app when it's installed, the website when not. No fares here
+     (JY, 26 Nov 2026) and nothing is sent to us. Favourites ("I usually book with…") are kept on this phone (Me). */
+  function enc(t) { return encodeURIComponent(String(t || '')); }
+  function isoPlus(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  var FIND = {
+    flights: { label: 'Flights', sites: [
+      ['google', 'Google Flights', function (q) { return 'https://www.google.com/travel/flights?q=' + enc('Flights ' + q.what + ' on ' + q.date + ' for ' + q.n + ' adults'); }],
+      ['skyscanner', 'Skyscanner', function (q) { return q.from && q.to ? 'https://www.skyscanner.net/transport/flights/' + q.from.toLowerCase() + '/' + q.to.toLowerCase() + '/' + q.date.slice(2).replace(/-/g, '') + '/?adultsv2=' + q.n : 'https://www.skyscanner.net/'; }],
+      ['trip', 'Trip.com', function (q) { return q.from && q.to ? 'https://www.trip.com/flights/showfarefirst?dcity=' + q.from.toLowerCase() + '&acity=' + q.to.toLowerCase() + '&ddate=' + q.date + '&triptype=ow&quantity=' + q.n : 'https://www.trip.com/flights/'; }],
+      ['kayak', 'KAYAK', function (q) { return q.from && q.to ? 'https://www.kayak.com/flights/' + q.from + '-' + q.to + '/' + q.date + '/' + q.n + 'adults' : 'https://www.kayak.com/flights'; }]
+    ] },
+    hotels: { label: 'Hotels', sites: [
+      ['booking', 'Booking.com', function (q) { return 'https://www.booking.com/searchresults.html?ss=' + enc(q.where) + '&checkin=' + q.date + '&checkout=' + q.out + '&group_adults=' + q.n + '&no_rooms=1'; }],
+      ['agoda', 'Agoda', function (q) { return 'https://www.agoda.com/search?textToSearch=' + enc(q.where) + '&checkIn=' + q.date + '&checkOut=' + q.out + '&adults=' + q.n + '&rooms=1'; }],
+      ['airbnb', 'Airbnb', function (q) { return 'https://www.airbnb.com/s/' + enc(q.where) + '/homes?checkin=' + q.date + '&checkout=' + q.out + '&adults=' + q.n; }],
+      ['google', 'Google Hotels', function (q) { return 'https://www.google.com/travel/hotels?q=' + enc(q.where + ' ' + q.date + ' to ' + q.out + ' ' + q.n + ' guests'); }]
+    ] },
+    cars: { label: 'Cars', sites: [
+      ['klook', 'Klook', function (q) { return 'https://www.klook.com/search/result/?query=' + enc('car rental ' + q.place); }],
+      ['trip', 'Trip.com', function () { return 'https://www.trip.com/carhire/'; }],
+      ['rentalcars', 'Rentalcars.com', function () { return 'https://www.rentalcars.com/'; }],
+      ['google', 'Google', function (q) { return 'https://www.google.com/search?q=' + enc('car rental ' + q.place + ' ' + q.date); }]
+    ] },
+    activities: { label: 'Activities and tickets', sites: [
+      ['klook', 'Klook', function (q) { return 'https://www.klook.com/search/result/?query=' + enc(q.what); }],
+      ['kkday', 'KKday', function (q) { return 'https://www.kkday.com/en/product/productlist?keyword=' + enc(q.what); }],
+      ['gyg', 'GetYourGuide', function (q) { return 'https://www.getyourguide.com/s/?q=' + enc(q.what) + '&date_from=' + q.date; }],
+      ['google', 'Google', function (q) { return 'https://www.google.com/search?q=' + enc(q.what + ' ' + q.place + ' tickets ' + q.date); }]
+    ] },
+    food: { label: 'Restaurants', sites: [
+      ['maps', 'Google Maps', function (q) { return q.maps || 'https://www.google.com/maps/search/?api=1&query=' + enc(q.what + ' ' + q.place); }],
+      ['tabelog', 'Tabelog', function (q) { return 'https://tabelog.com/en/rstLst/?sw=' + enc(q.what); }],
+      ['google', 'Google', function (q) { return 'https://www.google.com/search?q=' + enc(q.what + ' ' + q.place + ' reservation'); }]
+    ] }
+  };
+  var FIND_ORDER = ['flights', 'hotels', 'cars', 'activities', 'food'];
+  function favs() { var f = {}; try { f = JSON.parse(store('jf-fav') || '{}') || {}; } catch (e) { f = {}; } return f; }
+  function findKind(name, it) {
+    var n = String(name || '').toLowerCase(), k = it && it.kind;
+    if (/\b(flight|fly|airline|airport)\b/.test(n) || k === 'Flight') return 'flights';
+    if (/\b(hotel|hostel|ryokan|inn|resort|stay|airbnb|villa|guesthouse|check-in)\b/.test(n) || k === 'Hotel') return 'hotels';
+    if (/\b(car|rental|hire)\b/.test(n) || k === 'Drive') return 'cars';
+    if (/\b(dinner|lunch|breakfast|restaurant|cafe|café|omakase|sushi|ramen|bar|izakaya)\b/.test(n) || k === 'Meal' || k === 'Snack') return 'food';
+    return 'activities';
+  }
+  function findQuery(iso, name) {
+    var d = dayOf(iso), it = d ? d.items.filter(function (x) { return x.name === name; })[0] : null;
+    var kind = findKind(name, it), T = DATA.trip || {}, last = days.length ? days[days.length - 1].date : iso;
+    // a hotel stays until the next hotel in the plan, else the trip's last day (at least one night)
+    var out = last > iso ? last : isoPlus(iso, 1);
+    (T.hotels || []).forEach(function (h) { var hd = dateOf(h.date); if (hd && hd > iso && hd < out) out = hd; });
+    var codes = String(name).match(/\b[A-Z]{3}\b/g) || [];
+    var what = String(name).replace(/^(book|reserve)\s+/i, '');
+    return { kind: kind, what: what, date: iso, out: out, n: Math.max(1, travellers().length || 1), place: META.place || '',
+      where: kind === 'hotels' && !/^(hotel|stay|accommodation)s?$/i.test(what) ? what + (META.place ? ', ' + META.place : '') : META.place || what,
+      from: codes[0] || '', to: codes[1] || '', maps: it && safeUrl(it.maps) };
+  }
+  function findSheet(key) {
+    var i = key.indexOf('|'), iso = key.slice(0, i), name = key.slice(i + 1);
+    if (!iso) return;
+    var q = findQuery(iso, name), F = FIND[q.kind], mine = favs()[q.kind] || [];
+    var sites = F.sites.slice().sort(function (a, b) { return (mine.indexOf(a[0]) < 0) - (mine.indexOf(b[0]) < 0); });
+    var top = sites.filter(function (x, j) { return mine.length ? mine.indexOf(x[0]) > -1 : j < 2; }), more = sites.filter(function (x) { return top.indexOf(x) < 0; });
+    function link(x) { return '<a class="bk-btn" href="' + esc(x[2](q)) + '" target="_blank" rel="noopener">' + esc(x[1]) + '<span aria-hidden="true">↗</span></a>'; }
+    sheetOpen('<h3>Find ' + esc(snip(name, 50)) + '</h3><p class="hint">' + esc(F.label) + ' · ' + esc(fmtDay(iso)) + (q.kind === 'hotels' ? ' to ' + esc(fmtDay(q.out)) : '') +
+      ' · ' + q.n + (q.kind === 'hotels' ? ' guest' : ' traveller') + (q.n === 1 ? '' : 's') + '. Opens with the search filled in, in the app if you have it.</p>' +
+      '<div class="find-list">' + top.map(link).join('') + '</div>' +
+      (more.length ? '<details class="more"><summary>More</summary><div class="find-list" style="margin-top:8px">' + more.map(link).join('') + '</div></details>' : '') +
+      '<p class="hint">Once it\'s booked, forward the confirmation' + (state.bk && state.bk.address ? ' to ' + esc(state.bk.address) : ' to the trip') + ' or send a screenshot with +, and it goes into the plan.' +
+      (mine.length ? '' : ' Pick your usual sites on Me.') + '</p>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+  }
+  function favHtml() {
+    var f = favs();
+    return '<section class="section"><h3>I usually book with…</h3><p class="hint">Find it on Bookings opens these first. Saved on this phone only.</p>' +
+      FIND_ORDER.map(function (k) {
+        return '<div class="fav-k">' + esc(FIND[k].label) + '</div><div class="fav-row">' + FIND[k].sites.map(function (x) {
+          return '<button type="button" class="btn" data-fav="' + k + '|' + x[0] + '" aria-pressed="' + ((f[k] || []).indexOf(x[0]) > -1) + '">' + esc(x[1]) + '</button>';
+        }).join('') + '</div>';
+      }).join('') + '</section>';
+  }
+  function findClick(e) {
+    var el = e.target.closest('[data-find]');
+    if (el) { findSheet(el.getAttribute('data-find')); return true; }
+    if ((el = e.target.closest('[data-fav]'))) {
+      var p = el.getAttribute('data-fav').split('|'), f = favs(), l = f[p[0]] || [], i = l.indexOf(p[1]);
+      if (i > -1) l.splice(i, 1); else l.push(p[1]);
+      f[p[0]] = l; store('jf-fav', JSON.stringify(f)); render();
+      return true;
+    }
+    return false;
+  }
+
   /* ---------- Booking emails and Show booking (task 41) ----------
      Each trip has a private address; bookings emailed to it are saved in the trip folder and wait as a request for
      Apply now. Saved bookings open here through the backend (never a Drive link), for the people allowed to see them. */
@@ -2044,7 +2148,8 @@ function startApp(DATA) {
     // Still to book
     var tb = (T.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1 && (dateOf(x.date) || '') >= today; });
     h += '<section class="bk"><div class="bk-k"><span>Still to book' + (tb.length ? ' · ' + tb.length : '') + '</span></div>' + (tb.length ? '<div class="list">' + tb.map(function (x) {
-      return '<button type="button" class="bk-todo" data-goto="' + esc(dateOf(x.date) || '') + '"><span class="t">' + esc(x.name) + '</span><span class="r">' + esc(x.weekday + ' ' + x.date) + (x.time ? ' · ' + esc(x.time) : '') + '</span></button>';
+      return '<div class="bk-todo-w"><button type="button" class="bk-todo" data-goto="' + esc(dateOf(x.date) || '') + '"><span class="t">' + esc(x.name) + '</span><span class="r">' + esc(x.weekday + ' ' + x.date) + (x.time ? ' · ' + esc(x.time) : '') + '</span></button>' +
+        '<button type="button" class="bk-btn find" data-find="' + esc((dateOf(x.date) || '') + '|' + x.name) + '">Find it</button></div>';
     }).join('') + '</div>' : '<span class="meta ducks">' + DUCKS('kids', 14) + 'All set</span>') + '</section>';
     return h;
   }
@@ -2350,6 +2455,7 @@ function startApp(DATA) {
           '<a class="btn primary" href="' + esc(B.launcher + '?setup=1' + ksq) + '"' + (B.pages ? '' : ' target="_blank" rel="noopener"') + ' style="justify-content:center">Set up the icon</a></section>';
       }
     }
+    if (DATA.trip && !isViewer()) h += favHtml();
     var thm = window.__getTheme ? window.__getTheme() : 'auto';
     h += '<section class="section"><h3>Night mode</h3>' +
       '<div class="seg" role="group" aria-label="Night mode">' + [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) {
@@ -3436,7 +3542,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e)) return;
+    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
