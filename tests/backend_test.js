@@ -1058,12 +1058,14 @@ function tripsSheet(world, withOrganiser) {
   const sw = res(api('getWallet', ['t-one', S]));
   wl = res(api('giftCredits', ['t-one', S, 'ev@example.com', sw.giftable]));
   check(wl.giftable === 0 && wl.balance === sw.balance - sw.giftable && api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'giftfree', 'bought credits can be gifted; the welcome ones stay');
-  // the one exception (JY, 26 Nov 2026): admins can gift any credits, the unlimited pool included
+  // the one exception (JY, 26 Nov 2026): GIFT_ANY_EMAILS can gift any credits, the unlimited pool included
   w.props.ADMIN_EMAILS = 'organiser@example.com'; w.props.UNLIMITED_EMAILS = 'organiser@example.com';
+  check(api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'giftfree', 'being an admin isn\'t enough to gift free credits');
+  w.props.GIFT_ANY_EMAILS = 'Organiser@Example.com';
   const aw = res(api('getWallet', ['t-one', S]));
   wl = res(api('giftCredits', ['t-one', S, 'ev@example.com', 2]));
-  check(aw.giftable === aw.balance && wl.gave && wl.gave.n === 2, 'an admin can gift free and unlimited credits');
-  delete w.props.ADMIN_EMAILS; delete w.props.UNLIMITED_EMAILS;
+  check(aw.giftable === aw.balance && wl.gave && wl.gave.n === 2, 'a GIFT_ANY_EMAILS person can gift free and unlimited credits');
+  delete w.props.ADMIN_EMAILS; delete w.props.UNLIMITED_EMAILS; delete w.props.GIFT_ANY_EMAILS;
   res(api('buyCredits', ['t-one', S, 'w10']));  // the gift above spent S's own credits first
   const ew2 = res(api('getWallet', ['t-one', E]));
   check(ew2.giftable === sw.giftable + 2 && ew2.balance === 5 + sw.giftable + 2, 'credits a friend gave can be gifted on');

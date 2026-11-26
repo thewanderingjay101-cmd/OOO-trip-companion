@@ -111,9 +111,14 @@ function creditState_(email, today, allRows) {
  * GRANT_SPEC gift from Just Follow, and the unlimited pool. Otherwise one person could open many accounts and
  * funnel each one's welcome credits into a single wallet.
  */
-/** Admins (ADMIN_EMAILS, or ADMIN_EMAIL when that is unset; Spend.js) may gift free and unlimited credits too. */
+/**
+ * Script property GIFT_ANY_EMAILS (JY, 26 Nov 2026): the emails (JY's own) that may gift free and unlimited credits
+ * too. Unset: nobody. Kept in a script property, not here, because the repo is public.
+ */
 function giftsAny_(email) {
-  return adminEmails_().indexOf(normEmail_(email)) >= 0;
+  email = normEmail_(email);
+  var list = String(PropertiesService.getScriptProperties().getProperty('GIFT_ANY_EMAILS') || '').split(/[\s,;]+/).map(normEmail_);
+  return !!email && list.indexOf(email) >= 0;
 }
 
 function freeRow_(r) {
@@ -276,7 +281,7 @@ function giftCredits(key, cred, to, n) {
   lock.waitLock(20000);
   try {
     var today = isoDay_(new Date());
-    // admins (ADMIN_EMAILS) are the one exception: they can gift any credits, the unlimited pool included (JY, 26 Nov 2026)
+    // the one exception (JY, 26 Nov 2026): GIFT_ANY_EMAILS can gift any credits, the unlimited pool included
     var parts = creditTake_(creditState_(ACCESS.email, today), n, !giftsAny_(ACCESS.email));
     var ref = newRef_('GIFT'), now = isoNow_();
     creditRow_({ time: now, email: ACCESS.email, change: -n, source: 'Gift', ref: ref, trip: trip.key, by: ACCESS.email, note: 'To ' + (them.name || to) });
