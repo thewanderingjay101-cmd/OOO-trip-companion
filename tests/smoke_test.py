@@ -41,6 +41,13 @@ with tempfile.TemporaryDirectory() as tmp:
     for i, s in enumerate(scripts):
         node_check(s, 'index.html script %d parses' % (i + 1))
 
+    # moved to justfollow.app: the move script runs first on the Pages copies, and never on the Apps Script page
+    mv = live.find("NEW = 'https://justfollow.app'")
+    check(mv != -1 and mv < live.find('window.__setTheme'), 'index.html moves old-address visitors to justfollow.app before the app starts')
+    check('jfmove' not in read(root, 'app', 'appscript', 'Index.html'), 'the Apps Script page has no move script')
+    check("location.hostname === 'thewanderingjay101-cmd.github.io'" in read(root, 'policies', 'index.html'), 'policies page forwards from the old address')
+    check('"pattern": "justfollow.app", "custom_domain": true' in read(root, 'wrangler.jsonc'), 'wrangler.jsonc keeps the justfollow.app Custom Domain')
+
     for f in sorted(x for x in os.listdir(os.path.join(root, 'app', 'appscript')) if x.endswith('.js')):
         src = read(root, 'app', 'appscript', f)
         node_check(src, f + ' parses')
@@ -58,6 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check('"api": "https://example.invalid/exec"' in beta, 'beta page calls the test /exec link')
     check('localStorage' not in beta[shim_end:], 'beta page never touches the live page\'s storage directly')
     check("var P = 'jfbeta:'" in beta, 'beta page prefixes its storage keys')
+    check('S = __jfls' in beta and beta.index('S = __jfls') > shim_end, 'beta move script hands over only the beta storage')
     check('id="jf-beta">Beta version<' in beta and '../just-follow-180.png' in beta, 'beta page is labelled and finds the icons')
     for i, s in enumerate(re.findall(r'<script(?![^>]*type="application/json")[^>]*>(.*?)</script>', beta, re.S)):
         node_check(s, 'beta page script %d parses' % (i + 1))

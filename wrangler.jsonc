@@ -1,9 +1,17 @@
-// Cloudflare copy of the static site, used for per-PR preview links (see README "Preview links").
-// main is published by Cloudflare's own build; PR previews are uploaded by .github/workflows/preview.yml.
+// Cloudflare Worker "justfollow": serves the static site at https://justfollow.app (the app's home since 26 Nov 2026)
+// and at justfollow.jaywhyleeong.workers.dev. main is published by Cloudflare's own build (wrangler deploy), which
+// also keeps the justfollow.app Custom Domain attached; PR previews are uploaded by .github/workflows/preview.yml.
+// See README "Hosting and the justfollow.app address".
 {
   "name": "justfollow",
   "compatibility_date": "2026-11-19",
   "assets": {
     "directory": "."
-  }
+  },
+  "routes": [
+    { "pattern": "justfollow.app", "custom_domain": true }
+  ],
+  // keep the workers.dev address and the per-PR preview links (pr-<n>-justfollow...workers.dev) working
+  "workers_dev": true,
+  "preview_urls": true
 }

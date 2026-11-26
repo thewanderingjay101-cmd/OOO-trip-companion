@@ -48,6 +48,59 @@ files = [
 ]
 write('app/appscript/project-import.json', json.dumps({'files': files}, ensure_ascii=False))
 
+# The app's home is https://justfollow.app (JY, 26 Nov 2026). The old GitHub Pages address keeps serving the same
+# page, and this script (first on the page, before the app reads anything) moves people across:
+#  - Old address, in a browser tab: go to the same page on justfollow.app with the same ?query and #tab, and hand the
+#    device's saved trips, sign-in and settings over in the #jfmove= fragment (a fragment never reaches any server).
+#  - Old address, opened from a Home Screen icon: leaving would open the new address in an in-app browser, so the app
+#    keeps working here and a banner offers to move (it opens the new address with ?setup=1, the Home Screen steps).
+#  - New address with #jfmove=: copy the handed-over values into this device's storage (never over a value that is
+#    already there), then put the original #tab back before the app starts.
+# Only keys the app itself uses are carried (trip-*, jf-*, ooo-last), the same ones a link's ks= / st= can already set.
+# ?stay=1 on the old address skips the move (a way back if justfollow.app is ever unreachable).
+MOVE = '''<script>
+(function () {
+  var OLD = 'thewanderingjay101-cmd.github.io', NEW = 'https://justfollow.app', OK = /^(trip-.+|jf-[a-z-]+|ooo-last)$/;
+  var S = null; try { S = localStorage; } catch (e) {}
+  if (location.hostname !== OLD) {
+    var m = /^#jfmove=(.*)$/.exec(location.hash || '');
+    if (!m) return;
+    var d = null; try { d = JSON.parse(decodeURIComponent(m[1])); } catch (e) {}
+    if (d && d.v && typeof d.v === 'object' && S) Object.keys(d.v).forEach(function (k) {
+      try { if (OK.test(k) && typeof d.v[k] === 'string' && S.getItem(k) == null) S.setItem(k, d.v[k]); } catch (e) {}
+    });
+    var h = d && typeof d.h === 'string' && /^#[A-Za-z0-9_-]{0,40}$/.test(d.h) ? d.h : '';
+    try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { location.hash = h; }
+    return;
+  }
+  var q = new URLSearchParams(location.search);
+  if (q.get('stay') === '1') return;
+  function target(extra) {
+    var v = {}, n = 0;
+    try { for (var i = 0; i < S.length; i++) { var k = S.key(i) || ''; if (OK.test(k)) { v[k] = S.getItem(k); n += k.length + String(v[k]).length; } } } catch (e) {}
+    if (n > 60000) delete v['ooo-last'];  // a cached copy of the last trip, fetched again anyway: leave it if the link gets long
+    var p = location.pathname.replace(/^\\/OOO-trip-companion/i, '') || '/';
+    var sq = new URLSearchParams(location.search); if (extra) sq.set(extra, '1');
+    var s = sq.toString();
+    return NEW + p + (s ? '?' + s : '') + '#jfmove=' + encodeURIComponent(JSON.stringify({ v: v, h: location.hash || '' }));
+  }
+  var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (!standalone) { location.replace(target()); return; }
+  window.__jfMoved = true;
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.createElement('div');
+    b.id = 'jf-move';
+    b.setAttribute('role', 'status');
+    b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:9998;background:#1B2340;color:#fff;border-radius:14px;padding:12px 14px;font:14px/1.4 Inter,system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+    b.innerHTML = '<b>Just Follow has a new home: justfollow.app</b><br>Open it there and add it to your Home Screen again. Your trips come with you. ' +
+      '<a id="jf-move-go" href="#" style="color:#F6B92B;font-weight:700">Open justfollow.app</a>';
+    document.body.appendChild(b);
+    document.getElementById('jf-move-go').addEventListener('click', function (e) { e.preventDefault(); window.open(target('setup'), '_blank'); });
+  });
+})();
+</script>
+'''
+
 # GitHub Pages copy: a full HTML document (Apps Script adds <html>/<head> itself; Pages doesn't)
 HEAD = '''<!doctype html>
 <html lang="en">
@@ -66,7 +119,7 @@ HEAD = '''<!doctype html>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://script.googleusercontent.com">
-'''
+''' + MOVE
 
 
 def manifest(name, icons):
