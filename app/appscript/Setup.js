@@ -235,7 +235,7 @@ function createTrip(token, specJson) {
   var s = checkSession_(token);
   if (!s) throw new Error('signin');
   if (!canCreateTrips_(s.email)) throw new Error('notallowed');
-  rateLimit_('create-' + emailHash_(s.email), 5, 86400, 'toomany');
+  rateLimit_('create-' + emailHash_(canonEmail_(s.email) || s.email), 5, 86400, 'toomany');  // +tags share the limit
   var spec = {};
   try { spec = JSON.parse(String(specJson || '{}')); } catch (err) { throw new Error('badtrip'); }
   spec.organiser = s.email;

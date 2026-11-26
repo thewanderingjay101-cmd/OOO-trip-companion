@@ -19,6 +19,7 @@
  * Storage: the Members sheet's Questions tab (Time, Ask, Trip, Email, Name, Row, Credits, Status, Session, Note).
  */
 var ASK_FREE = 3, ASK_COST = 1, ASK_DAILY_MAX = 30;
+var ASK_STARTS_PER_HOUR = 6;   // question task starts per trip an hour (credit abuse review, JY 26 Nov 2026)
 var ASK_BATCH_MS = 60e3;       // a question within a minute of the last start rides on that run
 var ASK_RETRY_MS = 8 * 60e3;   // an Asking row older than this gets the task started again (no charge)
 
@@ -80,6 +81,14 @@ function inboxFor_(trip, rows, me, qrows) {
     return !q || (who && m.from === who);
   }).slice(-150);
 }
+/** How many times the question task was started (or started again) on this trip in the last hour. */
+function askStartsHour_(trip, qrows) {
+  var since = Date.now() - 3600e3;
+  return (qrows || membersRows_('Questions')).filter(function (r) {
+    return r.Trip === trip.key && (r.Status === 'Started' || r.Status === 'Retried') && new Date(r.Time).getTime() > since;
+  }).length;
+}
+
 /** Marks the task as started on this trip now (before the call, so a second caller doesn't start it too). */
 function claimAskFire_(trip) { CacheService.getScriptCache().put('askfire-' + trip.key, String(Date.now()), 900); }
 
@@ -91,8 +100,9 @@ function askQuestion(key, cred, from, text) {
   var trip = checkAccess_(key, cred);
   if (!askOn_()) throw new Error('askoff');
   from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-  text = String(text || '').trim().slice(0, 1500);
+  text = String(text || '').trim();
   if (!from || !text) throw new Error('empty');
+  if (text.length > MSG_MAX) throw new Error('toolong');
   var cache = CacheService.getScriptCache(), rk = 'inbox-rate-' + trip.key;
   var n = Number(cache.get(rk) || 0);
   if (n >= 60) throw new Error('busy');
@@ -105,9 +115,12 @@ function askQuestion(key, cred, from, text) {
     var asked = membersRows_('Questions');
     var mine = asked.filter(function (r) {
       if (String(r.Time || '').slice(0, 10) !== today) return false;
-      return signed ? normEmail_(r.Email) === email : (r.Trip === trip.key && !r.Email && r.Name === from);
+      // trip-PIN phones share one allowance per trip: the name is whatever the phone sends, so it can't count alone
+      return signed ? normEmail_(r.Email) === email : (r.Trip === trip.key && !r.Email);
     });
     if (mine.length >= ASK_DAILY_MAX) throw new Error('toomany');
+    // a question that would start the task again: refused once the trip has had ASK_STARTS_PER_HOUR starts this hour
+    if (Date.now() - lastAskStart_(trip, asked) >= ASK_BATCH_MS && askStartsHour_(trip, asked) >= ASK_STARTS_PER_HOUR) throw new Error('askbusy');
     var freeUsed = mine.filter(function (r) { return !Number(r.Credits) && r.Status !== 'Failed'; }).length;
     var credits = creditsOn_(), pay = credits && freeUsed >= ASK_FREE;
     if (pay && !signed) throw new Error('askfree');
@@ -135,7 +148,7 @@ function askQuestion(key, cred, from, text) {
     }
     if (status === 'Failed' && parts) {
       parts.forEach(function (pt) {
-        creditRow_({ email: email, change: pt.n, source: 'Refund', ref: ref, trip: trip.key, lapses: pt.lapses, note: 'Question couldn\'t start' });
+        creditRow_({ email: email, change: pt.n, source: 'Refund', ref: ref, trip: trip.key, lapses: pt.lapses, note: 'Question couldn\'t start', by: pt.free ? 'Just Follow' : '' });
       });
     }
     membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': ref, 'Trip': trip.key, 'Email': email, 'Name': from, 'Row': row,
@@ -160,7 +173,9 @@ function retryAsks_(trip, id, rows) {
     // only one caller starts it: skip if askQuestion or another read holds the lock, and claim the start first
     lock = LockService.getScriptLock();
     if (!lock.tryLock(100)) { lock = null; return; }
-    if (Date.now() - lastAskStart_(trip) < ASK_RETRY_MS) return;  // the sheet, not just the cache (see lastAskStart_)
+    var qrows = membersRows_('Questions');
+    if (Date.now() - lastAskStart_(trip, qrows) < ASK_RETRY_MS) return;  // the sheet, not just the cache (see lastAskStart_)
+    if (askStartsHour_(trip, qrows) >= ASK_STARTS_PER_HOUR) return;  // hourly limit: tried again on a later read
     claimAskFire_(trip);
     var session = fireAsk_(trip, id, askRows_(rows));
     membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': newRef_('ASK'), 'Trip': trip.key, 'Row': askRows_(rows).join(','),

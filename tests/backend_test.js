@@ -544,7 +544,7 @@ function tripsSheet(world, withOrganiser) {
   check(/Waiting rows: 4\./.test(txtC) && /Apply only these rows/.test(txtC), 'the run is told to apply only those rows');
   M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
   res(api('applyNow', ['t-one', S, [2, 4, 5]]));
-  check(!/Apply only/.test(JSON.parse(fired2[1].o.payload).text), 'picking every waiting row is a normal Apply all');
+  check(/Apply only these rows: leave every other/.test(JSON.parse(fired2[1].o.payload).text) && M.Runs[M.Runs.length - 1][rh.indexOf('Note')] === '', 'picking every waiting row is a normal Apply all, still told to apply only those rows (nothing rides on it mid-run)');
   // auto-apply at 15: the 15th waiting request starts a run paid by whoever switched it on
   M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
   check(api('setAutoApply', ['t-one', '1111', true]).error === 'signin', 'auto-apply needs email sign-in');
@@ -790,10 +790,8 @@ function tripsSheet(world, withOrganiser) {
   w.props.UNLIMITED_EMAILS = 'someone@example.com, EV@example.com';
   let uw = res(api('getWallet', ['t-one', E]));
   check(uw.unlimited === true && uw.balance > 100000, 'an UNLIMITED_EMAILS person never runs out');
-  const giftRows = M['Credit log'].length;
-  uw = res(api('giftCredits', ['t-one', E, 'late@example.com', 100]));
-  const got = M['Credit log'].slice(giftRows).filter(x => x[1] === 'late@example.com');
-  check(uw.unlimited && got.length && got.every(x => x[6] < '9999'), 'their gifts arrive with a normal 18-month lapse date');
+  // since 26 Nov 2026 (credit abuse review) the unlimited pool, welcome and Just Follow gifts can't be gifted on
+  check(uw.unlimited && uw.giftable === 0 && api('giftCredits', ['t-one', E, 'late@example.com', 1]).error === 'giftfree', 'unlimited and free credits can\'t be gifted ("giftfree")');
   delete w.props.UNLIMITED_EMAILS;
   check(!res(api('getWallet', ['t-one', E])).unlimited, 'off again once they are taken off the list');
 }
@@ -996,6 +994,102 @@ function tripsSheet(world, withOrganiser) {
   check(q && q.trips['t-one'].done === 1 && q.trips['t-one'].redone === 1 && q.redos.length === 1 && /Please move Friday/.test(q.redos[0].again), 'a request sent again in other words counts as a likely redo');
   check(q.flags.length === 1 && q.flags[0].note === 'It moved Saturday, not Friday' && q.flags[0].session === 'https://claude.ai/code/session_z', 'the spend page gets the flags');
   check(w.ctx.redoSimilar_('Add a beach day on Sunday', 'Move Friday dinner to 8pm') < 0.4, 'different requests aren\'t similar');
+}
+
+// 13. Credit abuse review (JY 26 Nov 2026): 15 requests a credit, auto-apply limits, free credits, sign-up codes, questions
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  M.Members.push(['t-one', 'organiser@example.com', 'Organiser', '', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const S = 's:' + w.ctx.newSession_('organiser@example.com', 'x'), E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
+  w.props.RUN_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire'; w.props.RUN_FIRE_TOKEN = 'sk-ant-oat01-x';
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  res(api('buyCredits', ['t-one', S, 'w25']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), ib = w.ctx.inboxId_(trip, true), IB = w.files[ib].tabs.Inbox;
+  const rh = () => M.Runs[0], idle = () => M.Runs.forEach((r, i) => { if (i) r[rh().indexOf('Time')] = '2026-01-01T00:00:00.000Z'; });
+  const clear = () => IB.forEach(r => { if (r[3] === 'Waiting') r[3] = 'Done'; });
+  // 1. one credit covers at most 15 requests: urgent first, then the oldest
+  for (let i = 0; i < 19; i++) IB.push(['2026-11-22 10:00', 'KA', 'Change ' + i, 'Waiting', '', '', '']);
+  IB.push(['2026-11-22 10:30', 'KA', 'Urgent: move dinner to 8pm', 'Waiting', '', '', '']);
+  const urgentRow = IB.length;
+  let wl = res(api('applyNow', ['t-one', S]));
+  const rows = M.Runs[M.Runs.length - 1][rh().indexOf('Rows')].split(',').map(Number);
+  check(wl.applied.rows === 15 && wl.applied.left === 5 && rows.length === 15 && rows.includes(urgentRow) && rows[0] === 2, 'Apply all with 20 waiting applies 15 (urgent first, then the oldest); 5 keep waiting');
+  check(/Apply only these rows/.test(fired[fired.length - 1]), 'the run is told to apply only those 15, so requests sent mid-run wait');
+  idle(); rows.forEach(n => { IB[n - 1][3] = 'Done'; });
+  for (let i = 0; i < 15; i++) IB.push(['2026-11-22 11:00', 'KA', 'More ' + i, 'Waiting', '', '', '']);
+  wl = res(api('applyNow', ['t-one', S, IB.map((r, i) => i + 1)]));
+  check(wl.applied.rows === 15 && wl.applied.left === 5, 'Choose… with 20 ticked is capped at 15 too');
+  // message length: one request is one change
+  idle(); clear();
+  check(api('postInbox', ['t-one', E, 'KA', 'x'.repeat(501)]).error === 'toolong', 'a request over 500 characters is refused ("toolong")');
+  check(res(api('postInbox', ['t-one', E, 'KA', 'x'.repeat(500)])).length > 0, '500 characters is fine');
+  check(res(api('postInbox', ['t-one', E, 'KA', 'Urgent: ' + 'x'.repeat(500)])).length > 0, 'the Urgent: flag doesn\'t count towards the 500');
+  // 4. auto-apply: a trip-PIN phone never sets it off, and one person pays for at most 2 a day
+  clear();
+  res(api('setAutoApply', ['t-one', S, true]));
+  const fill = () => { clear(); idle(); for (let i = 0; i < 14; i++) IB.push(['2026-11-22 12:00', 'KA', 'Item ' + i, 'Waiting', '', '', '']); };
+  fill();
+  let f0 = fired.length;
+  api('postInbox', ['t-one', '1111', 'MW', 'Junk from the PIN']);
+  check(fired.length === f0 && w.ctx.waitingRows_(ib).length === 15, '15 waiting, but a request from a trip-PIN phone doesn\'t set off auto-apply');
+  api('postInbox', ['t-one', E, 'KA', 'Signed in']);
+  check(fired.length === f0 + 1, 'the next request from a signed-in member does');
+  fill(); api('postInbox', ['t-one', E, 'KA', 'Second']);
+  check(fired.length === f0 + 2, 'a second auto-apply that day');
+  fill(); api('postInbox', ['t-one', E, 'KA', 'Third']);
+  check(fired.length === f0 + 2, 'no third: each person pays for at most 2 auto-applies a day');
+  // 3. welcome credits: one set per real inbox; free credits can't be gifted
+  check(w.ctx.canonEmail_('Jo.Tan+trip1@gmail.com') === 'jotan@gmail.com' && w.ctx.canonEmail_('jo.tan@googlemail.com') === 'jotan@gmail.com' &&
+    w.ctx.canonEmail_('jo.tan+x@work.com') === 'jo.tan@work.com', 'canonEmail_ drops +tags, and Gmail dots');
+  const today = new Date().toISOString().slice(0, 10);
+  w.ctx.ensureWelcome_('jotan@gmail.com', w.ctx.creditState_('jotan@gmail.com', today));
+  w.ctx.ensureWelcome_('jo.tan+2@gmail.com', w.ctx.creditState_('jo.tan+2@gmail.com', today));
+  w.ctx.ensureWelcome_('jo.tan+2@gmail.com', w.ctx.creditState_('jo.tan+2@gmail.com', today));
+  check(w.ctx.creditState_('jotan@gmail.com', today).balance === 5 && w.ctx.creditState_('jo.tan+2@gmail.com', today).balance === 0 &&
+    M['Credit log'].filter(x => x[1] === 'jo.tan+2@gmail.com').length === 1, 'a +tag or dotted Gmail address gets no second welcome (one 0 row, checked once)');
+  const ew = res(api('getWallet', ['t-one', E]));
+  check(ew.balance === 5 && ew.giftable === 0 && api('giftCredits', ['t-one', E, 'friend@example.com', 1]).error === 'giftfree', 'welcome credits can be spent but not gifted ("giftfree")');
+  const sw = res(api('getWallet', ['t-one', S]));
+  wl = res(api('giftCredits', ['t-one', S, 'ev@example.com', sw.giftable]));
+  check(wl.giftable === 0 && wl.balance === sw.balance - sw.giftable && api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'giftfree', 'bought credits can be gifted; the welcome ones stay');
+  // the one exception (JY, 26 Nov 2026): GIFT_ANY_EMAILS can gift any credits, the unlimited pool included
+  w.props.ADMIN_EMAILS = 'organiser@example.com'; w.props.UNLIMITED_EMAILS = 'organiser@example.com';
+  check(api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'giftfree', 'being an admin isn\'t enough to gift free credits');
+  w.props.GIFT_ANY_EMAILS = 'Organiser@Example.com';
+  const aw = res(api('getWallet', ['t-one', S]));
+  wl = res(api('giftCredits', ['t-one', S, 'ev@example.com', 2]));
+  check(aw.giftable === aw.balance && wl.gave && wl.gave.n === 2, 'a GIFT_ANY_EMAILS person can gift free and unlimited credits');
+  delete w.props.ADMIN_EMAILS; delete w.props.UNLIMITED_EMAILS; delete w.props.GIFT_ANY_EMAILS;
+  res(api('buyCredits', ['t-one', S, 'w10']));  // the gift above spent S's own credits first
+  const ew2 = res(api('getWallet', ['t-one', E]));
+  check(ew2.giftable === sw.giftable + 2 && ew2.balance === 5 + sw.giftable + 2, 'credits a friend gave can be gifted on');
+  // sign-up codes: new accounts share 40 a day, members still get theirs
+  let r = null, n = 0;
+  for (; n < 45; n++) { r = api('requestCode', ['newbie' + n + '@example.com', 'x']); if (!r.ok) break; }
+  check(r.error === 'signupbusy' && n === 40, 'codes for new sign-ups stop at 40 a day ("signupbusy")');
+  check(res(api('requestCode', ['ev@example.com', 'x'])).sent === true, 'a member still gets a code');
+  for (let i = 0; i < 5; i++) api('requestCode', ['ev+' + i + '@example.com', 'x']);
+  check(api('requestCode', ['ev@example.com', 'x']).error === 'codelimit', '+tag addresses share the 5 codes an hour of the inbox behind them');
+  // 4 and 6. questions: trip-PIN phones share 3 free a trip; the task starts at most 6 times a trip an hour
+  w.props.ASK_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ASK/fire'; w.props.ASK_FIRE_TOKEN = 'sk-ant-oat01-q';
+  const age = () => { w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3); (M.Questions || []).forEach(q => { if (q[7] === 'Started') q[0] = new Date(Date.now() - 120e3 - Math.random() * 1000).toISOString(); }); };
+  for (let i = 0; i < 3; i++) { age(); res(api('askQuestion', ['t-one', '1111', 'Name' + i, 'Q' + i + '?'])); }
+  age();
+  check(api('askQuestion', ['t-one', '1111', 'Another name', 'Q?']).error === 'askfree', 'a new name on a trip-PIN phone doesn\'t get fresh free questions');
+  for (let i = 0; i < 3; i++) { age(); res(api('askQuestion', ['t-one', S, 'JY', 'S' + i + '?'])); }
+  age();
+  check(api('askQuestion', ['t-one', S, 'JY', 'Seventh start?']).error === 'askbusy', 'the 7th start on a trip in an hour is refused ("askbusy"), before any charge');
+  w.cacheStore['askfire-t-one'] = String(Date.now());
+  M.Questions.forEach(q => { if (q[7] === 'Started') q[0] = new Date(Date.now() - 3601e3).toISOString(); });
+  M.Questions[M.Questions.length - 1][0] = new Date().toISOString();
+  check(res(api('askQuestion', ['t-one', S, 'JY', 'Joins?'])).status === 'Joined', 'a question that joins a run just started is still fine');
 }
 
 // 16. Cost alert email (SpendAlert.js, task 40): a run over US$1.50 or a day over the limit, each emailed once
