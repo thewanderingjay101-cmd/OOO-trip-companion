@@ -1030,6 +1030,7 @@ function tripsSheet(world, withOrganiser) {
   idle(); clear();
   check(api('postInbox', ['t-one', E, 'KA', 'x'.repeat(501)]).error === 'toolong', 'a request over 500 characters is refused ("toolong")');
   check(res(api('postInbox', ['t-one', E, 'KA', 'x'.repeat(500)])).length > 0, '500 characters is fine');
+  check(res(api('postInbox', ['t-one', E, 'KA', 'Urgent: ' + 'x'.repeat(500)])).length > 0, 'the Urgent: flag doesn\'t count towards the 500');
   // 4. auto-apply: a trip-PIN phone never sets it off, and one person pays for at most 2 a day
   clear();
   res(api('setAutoApply', ['t-one', S, true]));

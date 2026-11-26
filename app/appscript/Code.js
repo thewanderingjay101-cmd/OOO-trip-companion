@@ -617,7 +617,8 @@ function postInbox(key, cred, from, text, re) {
   from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   text = String(text || '').trim();
   if (!from || !text) throw new Error('empty');
-  if (text.length > MSG_MAX) throw new Error('toolong');  // one request is one change (credit abuse review, JY 26 Nov 2026)
+  // one request is one change (credit abuse review, JY 26 Nov 2026); the page's "Urgent: " flag doesn't count
+  if (text.replace(/^urgent:\s*/i, '').length > MSG_MAX) throw new Error('toolong');
   var cache = CacheService.getScriptCache(), rk = 'inbox-rate-' + trip.key;
   var n = Number(cache.get(rk) || 0);
   if (n >= 60) throw new Error('busy');
