@@ -998,5 +998,50 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.redoSimilar_('Add a beach day on Sunday', 'Move Friday dinner to 8pm') < 0.4, 'different requests aren\'t similar');
 }
 
+// 16. Cost alert email (SpendAlert.js, task 40): a run over US$1.50 or a day over the limit, each emailed once
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const head = M.Runs[0], qh = M.Questions[0];
+  const row = (h, o) => h.map(k => (k in o ? o[k] : ''));
+  const now = new Date(), iso = d => d.toISOString(), old = iso(new Date(now - 10 * 864e5));
+  const alerts = () => M['Email log'].filter(x => x[M['Email log'][0].indexOf('Kind')] === 'spend-alert');
+  const body = () => { const L = alerts(); return L.length ? L[L.length - 1][M['Email log'][0].indexOf('Body')] : ''; };
+  M.Runs.push(row(head, { Time: iso(now), Run: 'RUN-1', Trip: 't-one', Email: 'ev@example.com', Rows: '3,4', Session: 'https://claude.ai/code/session_a', Model: 'claude-sonnet', Steps: 30, 'Cost (US$)': 0.4 }));
+  M.Runs.push(row(head, { Time: iso(now), Run: 'RUN-2', Trip: 't-one', Rows: '5', Session: 'https://claude.ai/code/session_b' }));
+  M.Runs.push(row(head, { Time: old, Run: 'RUN-0', Trip: 't-one', Rows: '2', 'Cost (US$)': 9 }));
+  let r = w.ctx.checkSpendAlerts();
+  check(r.runs === 0 && r.days === 0 && !r.sent && !alerts().length, 'nothing over the limits (or only older than the window, or not collected yet): no email');
+  M.Runs.push(row(head, { Time: iso(now), Run: 'RUN-3', Trip: 't-one', Email: 'ev@example.com', Rows: '6,7,8', Session: 'https://claude.ai/code/session_c', Model: 'claude-sonnet', Steps: 80, 'Cost (US$)': 2.25 }));
+  r = w.ctx.checkSpendAlerts();
+  check(r.runs === 1 && !r.sent && !alerts().length && !w.props.SPEND_ALERTS, 'no admin address: nothing sent and nothing marked, so it tries again');
+  w.props.ADMIN_EMAILS = 'boss@example.com, ev@example.com';
+  r = w.ctx.checkSpendAlerts();
+  check(r.sent && alerts().length === 2 && alerts().every(x => /@example\.com/.test(x[1])), 'with only ADMIN_EMAILS set, each admin gets it');
+  w.props.ADMIN_EMAIL = 'admin@example.com';
+  check(/RUN-3/.test(body()) && /US\$2\.25/.test(body()) && /session_c/.test(body()) && /3 requests/.test(body()) && !/RUN-1/.test(body()), 'the email names the run, its cost, size and session link, and leaves out cheap runs');
+  check(/admin\//.test(body()) && /\(beta\)/.test(M['Email log'][M['Email log'].length - 1][M['Email log'][0].indexOf('Body')]), 'it links to the spend page and says beta on the test backend');
+  r = w.ctx.checkSpendAlerts();
+  check(r.runs === 0 && !r.sent && alerts().length === 2, 'a run already emailed is not emailed again');
+  // a busy day: many small runs and questions that together pass ALERT_DAY_USD
+  w.props.ALERT_DAY_USD = '5';
+  for (let i = 0; i < 4; i++) M.Questions.push(row(qh, { Time: iso(now), Ask: 'ASK-' + i, Trip: 't-one', Row: '9', Session: 'https://claude.ai/code/session_q' + i, 'Cost (US$)': 0.8 }));
+  r = w.ctx.checkSpendAlerts();
+  check(r.days === 1 && r.runs === 0 && r.sent && alerts().length === 3 && alerts()[2][1] === 'admin@example.com', 'a day over ALERT_DAY_USD is emailed once, to ADMIN_EMAIL when it is set');
+  check(/US\$5\.85/.test(body()) && /2 Apply now, 4 question starts/.test(body()), 'the day line gives the total and how many runs made it');
+  M.Questions.push(row(qh, { Time: iso(now), Ask: 'ASK-9', Trip: 't-one', Row: '9', 'Cost (US$)': 0.5 }));
+  r = w.ctx.checkSpendAlerts();
+  check(r.days === 0 && !r.sent && alerts().length === 3, 'the same day is not emailed again as it grows');
+  w.props.ALERT_RUN_USD = '0.75';
+  r = w.ctx.checkSpendAlerts();
+  check(r.runs === 4 && r.sent && /ASK-0/.test(body()) && /Question/.test(body()), 'ALERT_RUN_USD changes the run limit, and question starts count too');
+  w.props.ALERT_RUN_USD = 'lots';
+  check(w.ctx.alertLimits_().run === 1.5, 'a limit that isn\'t a positive number falls back to the default');
+  const st = JSON.parse(w.props.SPEND_ALERTS);
+  check(Object.keys(st.runs).length === 5 && Object.keys(st.days).length === 1, 'SPEND_ALERTS remembers what was sent');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
