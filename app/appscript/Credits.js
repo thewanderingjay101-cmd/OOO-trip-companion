@@ -31,6 +31,7 @@ var WELCOME_CREDITS = 5;
 var FREE_MONTHS = 18, BOUGHT_MONTHS = 36, TRIP_LAPSE_DAYS = 30;
 var RUN_COST = 1, RUN_BATCH = 15;     // 1 credit per run; My requests shows "N of 15"
 var RUN_AGAIN_MS = 10 * 60e3;         // a second Apply now on the same trip within 10 minutes isn't charged again
+var AUTO_DAILY_MAX = 2;               // auto-applies one person can pay for in a day (credit abuse review, JY 26 Nov 2026)
 var GIFT_MAX = 100;
 // approved 21 Nov 2026 (pricing review); Kind trip = tied to the trip it was bought on, lapses 30 days after it
 var DEFAULT_PRICES = [
@@ -88,10 +89,11 @@ function creditState_(email, today, allRows) {
   var buckets = [];
   rows.forEach(function (r) {
     var ch = Math.round(Number(r.Change) || 0), day = String(r.Time || '').slice(0, 10);
-    if (ch > 0) { buckets.push({ left: ch, lapses: String(r['Lapses on'] || '9999-12-31').slice(0, 10), source: String(r.Source || '') }); return; }
-    var need = -ch;
+    if (ch > 0) { buckets.push({ left: ch, lapses: String(r['Lapses on'] || '9999-12-31').slice(0, 10), source: String(r.Source || ''), free: freeRow_(r) }); return; }
+    var need = -ch, gift = String(r.Source) === 'Gift';
+    // a gift was paid from giftable credits (see creditTake_), so replay it the same way: those first, then by lapse date
     buckets.filter(function (b) { return b.left > 0 && b.lapses >= day; })
-      .sort(function (a, b) { return a.lapses < b.lapses ? -1 : a.lapses > b.lapses ? 1 : 0; })
+      .sort(function (a, b) { return gift && a.free !== b.free ? (a.free ? 1 : -1) : a.lapses < b.lapses ? -1 : a.lapses > b.lapses ? 1 : 0; })
       .forEach(function (b) { var take = Math.min(b.left, need); b.left -= take; need -= take; });
   });
   var good = buckets.filter(function (b) { return b.left > 0 && b.lapses >= today; });
@@ -100,7 +102,19 @@ function creditState_(email, today, allRows) {
   var real = good.reduce(function (a, b) { return a + b.left; }, 0), unl = unlimited_(email);
   // unlimited (JY, 25 Nov 2026): a pool that never runs out, spent after the person's own credits
   if (unl) good.push({ left: UNLIMITED_POOL, lapses: '9999-12-31', source: 'Unlimited' });
-  return { balance: real + (unl ? UNLIMITED_POOL : 0), real: real, unlimited: unl, buckets: good, lapsed: lapsed, rows: rows };
+  var giftable = good.filter(function (b) { return !b.free && b.source !== 'Unlimited'; }).reduce(function (a, b) { return a + b.left; }, 0);
+  return { balance: real + (unl ? UNLIMITED_POOL : 0), real: real, giftable: giftable, unlimited: unl, buckets: good, lapsed: lapsed, rows: rows };
+}
+
+/**
+ * Free credits can be spent but not gifted (credit abuse review, JY 26 Nov 2026): welcome credits, the
+ * GRANT_SPEC gift from Just Follow, and the unlimited pool. Otherwise one person could open many accounts and
+ * funnel each one's welcome credits into a single wallet.
+ */
+function freeRow_(r) {
+  // a refund of free credits is written By "Just Follow" too, so it stays free (see creditTake_)
+  var src = String(r.Source || '');
+  return src === 'Welcome' || ((src === 'Gift' || src === 'Refund') && String(r.By || '') === 'Just Follow');
 }
 
 /**
@@ -117,13 +131,15 @@ function unlimited_(email) {
 }
 
 /** Which buckets n credits would come out of now (soonest-lapsing first): [{n, lapses}]. Throws 'nocredits'. */
-function creditTake_(st, n) {
+function creditTake_(st, n, gift) {
   if (st.balance < n) throw new Error('nocredits');
+  // a gift only comes out of credits the person bought or was given by someone else (freeRow_)
+  if (gift && st.giftable < n) throw new Error('giftfree');
   var out = [], need = n;
   st.buckets.forEach(function (b) {
-    if (!need) return;
+    if (!need || (gift && (b.free || b.source === 'Unlimited'))) return;
     var take = Math.min(b.left, need);
-    if (take) { out.push({ n: take, lapses: b.source === 'Unlimited' ? isoDay_(addMonths_(new Date(), FREE_MONTHS)) : b.lapses }); need -= take; }
+    if (take) { out.push({ n: take, lapses: b.source === 'Unlimited' ? isoDay_(addMonths_(new Date(), FREE_MONTHS)) : b.lapses, free: !!b.free || b.source === 'Unlimited' }); need -= take; }
   });
   return out;
 }
@@ -143,9 +159,14 @@ function newRef_(prefix) { return prefix + '-' + Utilities.getUuid().replace(/-/
 function ensureWelcome_(email, st) {
   var added = false;
   if (!st.rows.some(function (r) { return String(r.Source) === 'Welcome'; })) {
-    creditRow_({ email: email, change: WELCOME_CREDITS, source: 'Welcome', ref: newRef_('WEL'), lapses: isoDay_(addMonths_(new Date(), FREE_MONTHS)),
-      note: 'Welcome credits' });
-    added = true;
+    // one set of welcome credits per real inbox (credit abuse review, JY 26 Nov 2026): name+1@gmail.com and
+    // n.a.m.e@gmail.com are the same inbox as name@gmail.com. A second address gets a 0 row so this is checked once.
+    var canon = canonEmail_(email), had = membersRows_('Credit log').some(function (r) {
+      return String(r.Source) === 'Welcome' && Number(r.Change) > 0 && normEmail_(r.Email) !== normEmail_(email) && canonEmail_(r.Email) === canon;
+    });
+    creditRow_({ email: email, change: had ? 0 : WELCOME_CREDITS, source: 'Welcome', ref: newRef_('WEL'), lapses: isoDay_(addMonths_(new Date(), FREE_MONTHS)),
+      note: had ? 'Welcome credits already given to another address of this email' : 'Welcome credits' });
+    added = !had;
   }
   try {
     var spec = grantSpec_();
@@ -163,7 +184,7 @@ function walletFor_(trip, email) {
   var today = isoDay_(new Date());
   var st = creditState_(email, today);
   if (ensureWelcome_(email, st)) st = creditState_(email, today);
-  var tx = st.rows.map(function (r) {
+  var tx = st.rows.filter(function (r) { return Math.round(Number(r.Change) || 0) !== 0; }).map(function (r) {
     return { time: String(r.Time || ''), change: Math.round(Number(r.Change) || 0), source: String(r.Source || ''),
       note: String(r.Note || ''), trip: String(r.Trip || '') };
   });
@@ -174,7 +195,7 @@ function walletFor_(trip, email) {
     var n = st.buckets.filter(function (b) { return b.lapses === first.lapses; }).reduce(function (a, b) { return a + b.left; }, 0);
     if (first.lapses < '9999') soon = { n: n, on: first.lapses };
   }
-  return { on: true, balance: st.balance, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
+  return { on: true, balance: st.balance, giftable: st.giftable, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
     cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key), auto: autoApplyList_(trip).emails.indexOf(email) >= 0 };
 }
 
@@ -250,7 +271,7 @@ function giftCredits(key, cred, to, n) {
   lock.waitLock(20000);
   try {
     var today = isoDay_(new Date());
-    var parts = creditTake_(creditState_(ACCESS.email, today), n);
+    var parts = creditTake_(creditState_(ACCESS.email, today), n, true);
     var ref = newRef_('GIFT'), now = isoNow_();
     creditRow_({ time: now, email: ACCESS.email, change: -n, source: 'Gift', ref: ref, trip: trip.key, by: ACCESS.email, note: 'To ' + (them.name || to) });
     parts.forEach(function (pt) {
@@ -302,7 +323,7 @@ function fireTask_(urlProp, tokenProp, text) {
 
 /**
  * Starts the trip inbox run now through its API trigger. Returns the session link, or '' when not set up. Throws on failure.
- * only: the rows are a choice (Choose…, or the first RUN_BATCH for auto-apply), so the run must leave the other Waiting rows alone.
+ * only: the run must leave every other Waiting row alone. Apply now and auto-apply always pass true (26 Nov 2026).
  */
 function fireRun_(trip, runId, rows, email, only, auto, expenses) {
   var inbox = inboxId_(trip, false);
@@ -313,6 +334,13 @@ function fireRun_(trip, runId, rows, email, only, auto, expenses) {
     (only ? 'Apply only these rows: leave every other Waiting row as it is, and do not pick up rows that turn Waiting during the run. ' : '') +
     (auto ? 'Started by auto-apply at ' + RUN_BATCH + ' waiting requests, paid with ' + RUN_COST + ' credit of a member who switched it on. '
       : 'Tapped by a signed-in member who paid ' + RUN_COST + ' credit. ') + 'Process this inbox now, whatever the time.');
+}
+
+/** Up to RUN_BATCH of these rows for one run: urgent ones first, then the oldest, returned in row order. */
+function batchRows_(rows, texts) {
+  var urgent = function (r) { return /^\s*urgent:/i.test(String(texts[r] || '')); };
+  return rows.filter(urgent).concat(rows.filter(function (r) { return !urgent(r); })).slice(0, RUN_BATCH)
+    .sort(function (a, b) { return a - b; });
 }
 
 /*
@@ -393,7 +421,9 @@ function startRun_(trip, email, rows, only, auto, texts) {
   rows = planRows;
   only = only || !!expRun;
   try {
-    session = fireRun_(trip, runId, rows, email, only, auto);
+    // always "Apply only these rows" (credit abuse review, JY 26 Nov 2026): requests sent while the run is going
+    // wait for the next Apply instead of riding on this credit
+    session = fireRun_(trip, runId, rows, email, true, auto);
     if (session) status = 'Started';
     else note = 'No run trigger set up (RUN_FIRE_URL)';
   } catch (err) {
@@ -401,7 +431,7 @@ function startRun_(trip, email, rows, only, auto, texts) {
     status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
     if (expRun) parts = [];  // the expense run did start, so the credit stays spent; these rows keep waiting
     parts.forEach(function (pt) {
-      creditRow_({ email: email, change: pt.n, source: 'Refund', ref: runId, trip: trip.key, lapses: pt.lapses, note: 'Run couldn\'t start' });
+      creditRow_({ email: email, change: pt.n, source: 'Refund', ref: runId, trip: trip.key, lapses: pt.lapses, note: 'Run couldn\'t start', by: pt.free ? 'Just Follow' : '' });
     });
     logError_(err, { fn: auto ? 'autoApply' : 'applyNow', trip: trip.key, detail: note });
   }
@@ -427,6 +457,9 @@ function applyNow(key, cred, pick) {
     rows = all.filter(function (r) { return want[r]; });
   }
   if (!rows.length) throw new Error('nothing');
+  // one credit covers at most RUN_BATCH requests (credit abuse review, JY 26 Nov 2026): urgent ones first, then the
+  // oldest; the rest keep waiting for the next Apply
+  rows = batchRows_(rows, texts);
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   var out;
@@ -438,7 +471,7 @@ function applyNow(key, cred, pick) {
     }
     var status = startRun_(trip, ACCESS.email, rows, rows.length < all.length, false, texts);
     out = walletFor_(trip, ACCESS.email);
-    out.applied = { rows: rows.length, status: status };
+    out.applied = { rows: rows.length, left: all.length - rows.length, status: status };
     return JSON.stringify(out);
   } finally { lock.releaseLock(); }
 }
@@ -469,11 +502,16 @@ function setAutoApply(key, cred, on) {
   } finally { lock.releaseLock(); }
 }
 
-/** After a request is added: start the run if the trip now has RUN_BATCH Waiting rows and someone switched auto-apply on. Never throws. */
+/**
+ * After a request is added: start the run if the trip now has RUN_BATCH Waiting rows and someone switched auto-apply on.
+ * Never throws. Only a request from a signed-in member can set it off, and each person pays for at most AUTO_DAILY_MAX
+ * auto-applies a day (credit abuse review, JY 26 Nov 2026), so 15 junk requests from a phone with the trip PIN
+ * can't spend someone else's credits.
+ */
 function autoApply_(trip, id) {
   var lock = null;
   try {
-    if (!creditsOn_()) return '';
+    if (!creditsOn_() || !ACCESS || ACCESS.kind !== 'session') return '';
     var waiting = waitingRows_(id);
     if (waiting.length < RUN_BATCH) return '';
     var a = autoApplyList_(trip);
@@ -484,9 +522,15 @@ function autoApply_(trip, id) {
     var active = {};
     membersRows_('Members').forEach(function (r) { if (r.Trip === trip.key && String(r.Status) === 'Active') active[normEmail_(r.Email)] = true; });
     var today = isoDay_(new Date()), rows = waiting.slice(0, RUN_BATCH).map(function (m) { return m.row; });
+    var log = membersRows_('Credit log'), autoToday = {};
+    log.forEach(function (r) {
+      if (String(r.Source) === 'Run' && String(r.Time || '').slice(0, 10) === today && /^Auto-apply/.test(String(r.Note || ''))) {
+        var k = normEmail_(r.Email); autoToday[k] = (autoToday[k] || 0) + 1;
+      }
+    });
     for (var i = 0; i < a.emails.length; i++) {
       var e = a.emails[i];
-      if (!active[e] || creditState_(e, today).balance < RUN_COST) continue;
+      if (!active[e] || (autoToday[e] || 0) >= AUTO_DAILY_MAX || creditState_(e, today, log).balance < RUN_COST) continue;
       var texts = {};
       waiting.forEach(function (m) { texts[m.row] = m.text; });
       return startRun_(trip, e, rows, waiting.length > rows.length, true, texts);

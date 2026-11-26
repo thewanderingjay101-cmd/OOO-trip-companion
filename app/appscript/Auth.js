@@ -17,6 +17,7 @@ var CODE_SECONDS = 600;       // a code works for 10 minutes
 var CODE_TRIES = 5;           // wrong codes allowed before the code is thrown away
 var CODES_PER_HOUR = 5;       // codes one email can ask for in an hour
 var CODES_ALL_PER_HOUR = 300; // codes everyone together can ask for in an hour
+var NEW_CODES_PER_DAY = 40;    // codes for emails on no trip yet (new sign-ups), all together, a day (credit abuse review, JY 26 Nov 2026)
 var MEMBER_CACHE_SECONDS = 600;
 var ACCESS = null;
 
@@ -162,8 +163,13 @@ function requestCode(email, device) {
   email = normEmail_(email);
   if (!email) throw new Error('bademail');
   rateLimit_('code-rate-' + emailHash_(email), CODES_PER_HOUR, 3600, 'codelimit');
+  // name+1@, name+2@ … share one limit: they all land in the same inbox
+  if (canonEmail_(email) !== email) rateLimit_('code-rate-' + emailHash_(canonEmail_(email)), CODES_PER_HOUR, 3600, 'codelimit');
   rateLimit_('code-rate-all', CODES_ALL_PER_HOUR, 3600, 'busy');
-  if (!memberRowsFor_(email).length && !canCreateTrips_(email)) return JSON.stringify({ sent: false, reason: 'notrips' });
+  var member = memberRowsFor_(email).length > 0;
+  if (!member && !canCreateTrips_(email)) return JSON.stringify({ sent: false, reason: 'notrips' });
+  // new sign-ups get their own daily share of codes, so a burst of them can't use up the day's emails for members
+  if (!member) rateLimit_('code-rate-new', NEW_CODES_PER_DAY, 86400, 'signupbusy');
   var code = sixDigits_();
   CacheService.getScriptCache().put(codeKey_(email), JSON.stringify({ h: codeHash_(email, code), tries: 0, exp: Date.now() + CODE_SECONDS * 1000 }), CODE_SECONDS);
   sendEmail_({ to: email, kind: 'code', subject: code + ' is your Just Follow code',

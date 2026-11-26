@@ -144,6 +144,22 @@ function normEmail_(e) {
 }
 
 /**
+ * The inbox an email really lands in, for limits only (credit abuse review, JY 26 Nov 2026): drops a +tag
+ * (name+trip@x.com is name@x.com), and for Gmail also the dots (n.a.m.e@gmail.com) and googlemail.com.
+ * Sign-in, members and the credit log keep the email as typed; this only decides who counts as the same person
+ * for welcome credits, sign-in code limits and trips a day.
+ */
+function canonEmail_(e) {
+  var s = normEmail_(e);
+  if (!s) return '';
+  var at = s.lastIndexOf('@'), local = s.slice(0, at), domain = s.slice(at + 1);
+  local = local.split('+')[0] || local;
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') local = local.replace(/\./g, '') || local;
+  return local + '@' + domain;
+}
+
+/**
  * Makes sure each trip's organiser (Trips sheet column "Organiser email") is a People row and an
  * organiser Members row for that trip. Only adds rows; never changes or removes one. Returns how many it added.
  */

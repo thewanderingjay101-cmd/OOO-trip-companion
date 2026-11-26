@@ -272,7 +272,8 @@ var API_FNS = {
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
-  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin'];
+  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
+  'giftfree', 'toolong', 'signupbusy', 'askbusy'];  // credit abuse review, 26 Nov 2026
 
 function doPost(e) {
   var out, req = null;
@@ -609,11 +610,14 @@ function getInbox(key, cred, me) {
 
 /** Adds one message. from must be a traveller name the app offered; text up to 1500 characters.
  * re (optional) is the row of a Pending message this one answers. */
+var MSG_MAX = 500;  // longest request or question, in characters (was 1500 until 26 Nov 2026)
+
 function postInbox(key, cred, from, text, re) {
   var trip = checkAccess_(key, cred);
   from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-  text = String(text || '').trim().slice(0, 1500);
+  text = String(text || '').trim();
   if (!from || !text) throw new Error('empty');
+  if (text.length > MSG_MAX) throw new Error('toolong');  // one request is one change (credit abuse review, JY 26 Nov 2026)
   var cache = CacheService.getScriptCache(), rk = 'inbox-rate-' + trip.key;
   var n = Number(cache.get(rk) || 0);
   if (n >= 60) throw new Error('busy');

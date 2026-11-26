@@ -792,7 +792,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
     <div class="chat-row">
       <button type="button" class="chat-hist" id="chat-hist" aria-label="Messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="badge" id="chat-badge" hidden></span></button>
       <label for="chat-text" class="sr">Message to the trip</label>
-      <div class="chat-box"><textarea id="chat-text" rows="1" maxlength="1500" placeholder="Suggest a change to the trip…" enterkeyhint="send"></textarea>
+      <div class="chat-box"><textarea id="chat-text" rows="1" maxlength="500" placeholder="Suggest a change to the trip…" enterkeyhint="send"></textarea>
       <button type="submit" class="chat-go" id="chat-go" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
     </div>
   </div>
@@ -1979,11 +1979,14 @@ function startApp(DATA) {
       (wal.length ? '<p class="hint"><b>Wallet packs</b></p>' + wal.map(row).join('') : '') +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
   }
+  // credits a person can gift: bought ones and ones friends gave them, not welcome or unlimited ones (abuse review, 26 Nov 2026)
+  function giftMax() { var W = state.wallet || {}; return W.giftable === undefined ? (W.balance || 0) : W.giftable; }
   function giftSheet(msg) {
-    var W = state.wallet || {}, n = Math.min(state.giftN || 1, W.balance || 1);
+    var W = state.wallet || {}, n = Math.min(state.giftN || 1, giftMax() || 1);
     state.giftN = n;
     var ppl = W.people || [], pick = state.giftPick || (ppl.length ? '' : 'other');
-    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You have ' + (W.unlimited ? 'unlimited credits' : credN(W.balance || 0)) + '.</p>' +
+    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You can gift ' + credN(giftMax()) +
+      (giftMax() < (W.balance || 0) ? ' (welcome and other free credits stay with you)' : '') + '.</p>' +
       (msg ? '<p class="hint" role="alert" style="color:var(--persimmon)">' + esc(msg) + '</p>' : '') +
       '<div class="gift-ppl" role="group" aria-label="Who gets them">' + ppl.map(function (p) {
         return '<button type="button" class="gp" data-gift-p="' + esc(p.id) + '" aria-pressed="' + (pick === p.id) + '"><span class="av">' + esc(p.initials) + '</span><span class="gn">' + esc(p.name) + '</span></button>';
@@ -1994,8 +1997,10 @@ function startApp(DATA) {
       '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : 'Gift ' + credN(n)) + '</button>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
   }
+  var TOOLONG = 'That\'s a lot for one message. Keep it to one change (500 characters) and send the rest separately.';
   function walErr(err, fallback) {
     var m = String(err && err.message || err);
+    if (/giftfree/.test(m)) return 'Free credits (welcome and gifts from Just Follow) can\'t be gifted. You can gift ' + credN(giftMax()) + '.';
     if (/nocredits/.test(m)) return 'You don\'t have enough credits for that.';
     if (/badgift/.test(m)) return 'Can\'t gift to that one. Check the email.';
     if (/toomany/.test(m)) return 'That\'s a lot of gifts today. Try again tomorrow.';
@@ -2015,7 +2020,7 @@ function startApp(DATA) {
         var r = JSON.parse(json), a = r.applied || {};
         state.applying = false; state.wallet = r;
         if (a.already) state.toast = 'Already on it. No extra credit used.';
-        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = (pick ? 'Applying ' + a.rows + ' of them. The rest keep waiting. ' : '') + 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; }
+        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = (pick || a.left ? 'Applying ' + a.rows + ' of them. The rest keep waiting. ' : '') + 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; }
         else if (a.status === 'Failed') state.toast = 'Hit a snag, so no credit used. Try again in a bit.';
         else state.toast = '1 credit used. Beta: updates aren\'t hooked up yet.';
         render();
@@ -2055,7 +2060,9 @@ function startApp(DATA) {
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
     if (runningNow()) h += '<p class="hint">Updating now. Pull down in a few minutes.</p>';
     else if (n) {
-      h += '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply all · 1 credit') + '</button>';
+      h += '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : (n > cap ? 'Apply ' + cap + ' · 1 credit' : 'Apply all · 1 credit')) + '</button>';
+      // one credit covers up to cap requests (credit abuse review, 26 Nov 2026)
+      if (n > cap && !state.applying) h += '<p class="hint">One credit applies ' + cap + ': urgent ones first, then the oldest. The other ' + (n - cap) + ' keep waiting.</p>';
       if (n > 1 && !state.applying) h += '<button type="button" class="linkbtn" data-apply-choose style="align-self:flex-start">Choose which to apply…</button>';
     }
     else h += '<p class="hint">All caught up. Nothing waiting.</p>';
@@ -2064,16 +2071,18 @@ function startApp(DATA) {
     return h + '</section>';
   }
   // Choose… (task 20): tick which waiting requests to apply; urgent ones start ticked, the rest keep waiting
+  function pickCap() { return (state.wallet && state.wallet.batch) || 15; }
+  function pickLabel(k) { return !k ? 'Tick at least one' : k > pickCap() ? 'Tick up to ' + pickCap() : 'Apply ' + k + ' · 1 credit'; }
   function chooseSheet() {
     var wait = waitingAll(), pick = state.applyPick;
     if (!pick) { pick = {}; wait.forEach(function (m) { if (isUrgent(m.text)) pick[m.row] = true; }); state.applyPick = pick; }
     var k = wait.filter(function (m) { return pick[m.row]; }).length;
-    sheetOpen('<form class="wal-f" id="choose-f"><h3>Choose what to apply</h3><p class="hint">One credit applies the ones you tick. The rest keep waiting.</p>' +
+    sheetOpen('<form class="wal-f" id="choose-f"><h3>Choose what to apply</h3><p class="hint">One credit applies up to ' + pickCap() + ' you tick. The rest keep waiting.</p>' +
       '<div class="pick-l">' + wait.map(function (m) {
         return '<label class="pick"><input type="checkbox" data-pick="' + m.row + '"' + (pick[m.row] ? ' checked' : '') + '><span><b>' + esc(m.from) + '</b>' +
           (isUrgent(m.text) ? ' <span class="st ask">Urgent</span>' : '') + '<br>' + esc(snip(plainText(m.text), 120)) + '</span></label>';
       }).join('') + '</div>' +
-      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (k ? '' : ' disabled') + '>' + (k ? 'Apply ' + k + ' · 1 credit' : 'Tick at least one') + '</button>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (k && k <= pickCap() ? '' : ' disabled') + '>' + pickLabel(k) + '</button>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
   }
   document.addEventListener('change', function (e) {
@@ -2082,7 +2091,7 @@ function startApp(DATA) {
       state.applyPick = state.applyPick || {};
       state.applyPick[el.getAttribute('data-pick')] = el.checked;
       var k = waitingAll().filter(function (m) { return state.applyPick[m.row]; }).length, b = document.querySelector('#choose-f [type=submit]');
-      if (b) { b.disabled = !k; b.textContent = k ? 'Apply ' + k + ' · 1 credit' : 'Tick at least one'; }
+      if (b) { b.disabled = !k || k > pickCap(); b.textContent = pickLabel(k); }
       return;
     }
     if (el.hasAttribute && el.hasAttribute('data-auto-apply')) {
@@ -2122,7 +2131,7 @@ function startApp(DATA) {
     }
     if ((el = e.target.closest('[data-gift-n]'))) {
       var ge = document.getElementById('gift-e'); if (ge) state.giftTo = ge.value;
-      var max = Math.max(1, Math.min(100, (state.wallet && state.wallet.balance) || 1));
+      var max = Math.max(1, Math.min(100, giftMax() || 1));
       state.giftN = Math.max(1, Math.min(max, (state.giftN || 1) + Number(el.getAttribute('data-gift-n')))); giftSheet(); return true;
     }
     if ((el = e.target.closest('[data-wal-pack]'))) {
@@ -2450,6 +2459,8 @@ function startApp(DATA) {
     if (/askfree/.test(m)) return 'That\'s today\'s 3 free questions. Sign in with your email to ask more with credits.';
     if (/toomany/.test(m)) return 'That\'s a lot of questions today. Try again tomorrow.';
     if (/askoff/.test(m)) return 'Questions aren\'t switched on yet. Send it as a request instead.';
+    if (/toolong/.test(m)) return TOOLONG;
+    if (/askbusy/.test(m)) return 'Lots of questions on this trip this hour. Try again in a little while.';
     if (/busy/.test(m)) return 'Too many messages just now. Try again in a few minutes.';
     return "Couldn't send. Check your connection and try again." + refT(err);
   }
@@ -2514,7 +2525,8 @@ function startApp(DATA) {
       },
       function (err) {
         state.sending = false;
-        state.toast = /busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again." + refT(err);
+        var em = String(err && err.message || err);
+        state.toast = /toolong/.test(em) ? TOOLONG : /busy/.test(em) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again." + refT(err);
         drawChat();
       });
   }
@@ -3459,6 +3471,7 @@ function startApp(DATA) {
   var SI_ERR = { bademail: 'Check the email address and try again.', toomany: 'Too many wrong codes. Ask for a new code.',
     codelimit: "You've asked for 5 codes in the last hour. Use the newest code you got, or try again in an hour.",
     busy: 'Lots of people are signing in right now. Try again in a minute.', mailcap: "We can't send more emails today. Try again tomorrow, or open the trip with its PIN.",
+    signupbusy: 'Lots of new sign-ups today. Try again tomorrow, or ask a friend to invite you to their trip.',
     codeexpired: 'That code has expired. Send a new one.', badcode: "That code didn't work. Check it and try again." };
   function siError(err, where) {
     var m = String(err && err.message || err);
