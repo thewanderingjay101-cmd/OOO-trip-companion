@@ -304,14 +304,45 @@ function fireTask_(urlProp, tokenProp, text) {
  * Starts the trip inbox run now through its API trigger. Returns the session link, or '' when not set up. Throws on failure.
  * only: the rows are a choice (Choose…, or the first RUN_BATCH for auto-apply), so the run must leave the other Waiting rows alone.
  */
-function fireRun_(trip, runId, rows, email, only, auto) {
+function fireRun_(trip, runId, rows, email, only, auto, expenses) {
   var inbox = inboxId_(trip, false);
-  return fireTask_('RUN_FIRE_URL', 'RUN_FIRE_TOKEN', 'Apply now from the Just Follow app (run ' + runId + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
+  return fireTask_(expenses ? 'EXPENSE_FIRE_URL' : 'RUN_FIRE_URL', expenses ? 'EXPENSE_FIRE_TOKEN' : 'RUN_FIRE_TOKEN',
+    (expenses ? 'Expenses from Apply now in the Just Follow app (run ' : 'Apply now from the Just Follow app (run ') + runId + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
     'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
     '. Expense sheet id: ' + (trip.sheet || '') + '. Waiting rows: ' + rows.join(', ') + '. ' +
     (only ? 'Apply only these rows: leave every other Waiting row as it is, and do not pick up rows that turn Waiting during the run. ' : '') +
     (auto ? 'Started by auto-apply at ' + RUN_BATCH + ' waiting requests, paid with ' + RUN_COST + ' credit of a member who switched it on. '
       : 'Tapped by a signed-in member who paid ' + RUN_COST + ' credit. ') + 'Process this inbox now, whatever the time.');
+}
+
+/*
+ * Expense routing (JY, 26 Nov 2026). Expenses are simpler than plan changes, and a Haiku run costs a fraction of a
+ * Sonnet one, so when script properties EXPENSE_FIRE_URL and EXPENSE_FIRE_TOKEN are set, Apply now sorts the rows it
+ * applies: expense rows go to the expense task (Haiku), everything else to the Apply now task (Sonnet), both as
+ * "Apply only these rows". Users see no change and pay 1 credit either way. A row the sorter isn't sure about goes
+ * to Sonnet. If the expense task can't start, all the rows go to Sonnet as before.
+ */
+var EXPENSE_MONEY_RE = new RegExp('(?:[$€£¥₫฿₩]|\\b(?:s\\$|us\\$|rp|rm)\\s?)\\s?\\d|\\d[\\d.,]*\\s?(?:k\\b|m\\b)?\\s?(?:baht|thb|yen|jpy|sgd|usd|vnd|dong|đ|idr|rupiah|myr|ringgit|eur|euro|euros|gbp|krw|won|aud|hkd|twd|php|peso|pesos|rmb|cny|yuan|dollars?|bucks)\\b', 'i');
+var EXPENSE_WORD_RE = /\b(paid|pay|paying|split|owes?|owed|settle[ds]?|reimburse|expenses?|receipt|bill|tab|refund(?:ed)?|deposit|transfer(?:red)?)\b/i;
+var PLAN_WORD_RE = /\b(move|moved|reschedule|change the time|swap|replace|cancel|cancelled|book|booked|booking|reservation|itinerary|plan|schedule|add .{0,30}\b(?:stop|visit|day|activity|restaurant|dinner|lunch|breakfast) (?:to|on|at)|remove|delete|earlier|later|instead|meet(?:ing)? (?:at|point)|pick ?up|check.?in|check.?out|flight|train|ferry|transfer to)\b/i;
+
+/** True when an inbox message reads like an expense to log, and nothing in it asks to change the plan. */
+function isExpense_(text) {
+  var t = String(text || '').replace(/^urgent:\s*/i, '');
+  if (!EXPENSE_MONEY_RE.test(t) && !(EXPENSE_WORD_RE.test(t) && /\d/.test(t))) return false;
+  return !PLAN_WORD_RE.test(t);
+}
+
+/** Splits rows ([{row, text}]) into { expenses: [row], plan: [row] }. */
+function sortRows_(rows) {
+  var out = { expenses: [], plan: [] };
+  rows.forEach(function (m) { out[isExpense_(m.text) ? 'expenses' : 'plan'].push(m.row); });
+  return out;
+}
+
+function expenseOn_() {
+  var p = PropertiesService.getScriptProperties();
+  return !!(String(p.getProperty('EXPENSE_FIRE_URL') || '').trim() && String(p.getProperty('EXPENSE_FIRE_TOKEN') || '').trim());
 }
 
 /** The trip's Waiting rows, oldest first: [{row, text}]. */
@@ -330,13 +361,37 @@ function runGoing_(tripKey) {
  * Charges email 1 credit and starts the run for these rows. Call it holding the script lock.
  * Returns the status (Started, Queued or Failed). A run that can't start is refunded. Throws 'nocredits'.
  */
-function startRun_(trip, email, rows, only, auto) {
+function startRun_(trip, email, rows, only, auto, texts) {
   var today = isoDay_(new Date());
   var parts = creditTake_(creditState_(email, today), RUN_COST);
   var runId = newRef_('RUN');
   creditRow_({ email: email, change: -RUN_COST, source: 'Run', ref: runId, trip: trip.key, by: email,
     note: (auto ? 'Auto-apply · ' : 'Apply now · ') + rows.length + ' request' + (rows.length === 1 ? '' : 's') });
   var status = 'Queued', session = '', note = auto ? 'Auto-applied at ' + RUN_BATCH + ' waiting' : only ? 'Chosen requests only' : '';
+  // expense routing: expense rows to the expense task (Haiku), the rest to the Apply now task (Sonnet)
+  var sorted = texts && expenseOn_() ? sortRows_(rows.map(function (r) { return { row: r, text: texts[r] }; })) : null;
+  var planRows = rows, expRun = null;
+  if (sorted && sorted.expenses.length) {
+    var expId = sorted.plan.length ? runId + '-E' : runId;
+    try {
+      var es = fireRun_(trip, expId, sorted.expenses, email, true, auto, true);
+      expRun = { id: expId, rows: sorted.expenses, session: es };
+      planRows = sorted.plan;
+    } catch (err) {
+      // the expense task couldn't start: everything goes to the Apply now task as before
+      logError_(err, { fn: 'expenseRun', trip: trip.key, detail: String(err && err.message || err).slice(0, 300) });
+    }
+  }
+  if (expRun) {
+    var both = planRows.length > 0;
+    membersAppend_('Runs', { 'Time': isoNow_(), 'Run': expRun.id, 'Trip': trip.key, 'Email': email, 'Rows': expRun.rows.join(','),
+      'Credits': both ? 0 : RUN_COST, 'Status': 'Started', 'Session': expRun.session === 'started' ? '' : expRun.session,
+      'Note': 'Expenses' + (both ? ', same Apply as ' + runId : '') + (note ? ' · ' + note : '') });
+    if (!both) return 'Started';
+    note = 'Plan changes, expenses in ' + expRun.id + (note ? ' · ' + note : '');
+  }
+  rows = planRows;
+  only = only || !!expRun;
   try {
     session = fireRun_(trip, runId, rows, email, only, auto);
     if (session) status = 'Started';
@@ -344,13 +399,14 @@ function startRun_(trip, email, rows, only, auto) {
   } catch (err) {
     // couldn't start it: give the credit back (same lapse date) and leave the rows waiting
     status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
+    if (expRun) parts = [];  // the expense run did start, so the credit stays spent; these rows keep waiting
     parts.forEach(function (pt) {
       creditRow_({ email: email, change: pt.n, source: 'Refund', ref: runId, trip: trip.key, lapses: pt.lapses, note: 'Run couldn\'t start' });
     });
     logError_(err, { fn: auto ? 'autoApply' : 'applyNow', trip: trip.key, detail: note });
   }
   membersAppend_('Runs', { 'Time': isoNow_(), 'Run': runId, 'Trip': trip.key, 'Email': email, 'Rows': rows.join(','),
-    'Credits': status === 'Failed' ? 0 : RUN_COST, 'Status': status, 'Session': session === 'started' ? '' : session, 'Note': note });
+    'Credits': status === 'Failed' && !expRun ? 0 : RUN_COST, 'Status': status, 'Session': session === 'started' ? '' : session, 'Note': note });
   return status;
 }
 
@@ -362,7 +418,9 @@ function startRun_(trip, email, rows, only, auto) {
 function applyNow(key, cred, pick) {
   var trip = creditAccess_(key, cred);
   writeAs_('');  // view only and viewers can't apply updates
-  var all = waitingRows_(inboxId_(trip, false)).map(function (m) { return m.row; }), rows = all;
+  var waiting = waitingRows_(inboxId_(trip, false)), texts = {};
+  waiting.forEach(function (m) { texts[m.row] = m.text; });
+  var all = waiting.map(function (m) { return m.row; }), rows = all;
   if (Array.isArray(pick)) {
     var want = {};
     pick.forEach(function (r) { want[Math.floor(Number(r) || 0)] = true; });
@@ -378,7 +436,7 @@ function applyNow(key, cred, pick) {
       out.applied = { already: true, rows: rows.length, status: 'Started' };
       return JSON.stringify(out);
     }
-    var status = startRun_(trip, ACCESS.email, rows, rows.length < all.length, false);
+    var status = startRun_(trip, ACCESS.email, rows, rows.length < all.length, false, texts);
     out = walletFor_(trip, ACCESS.email);
     out.applied = { rows: rows.length, status: status };
     return JSON.stringify(out);
@@ -429,7 +487,9 @@ function autoApply_(trip, id) {
     for (var i = 0; i < a.emails.length; i++) {
       var e = a.emails[i];
       if (!active[e] || creditState_(e, today).balance < RUN_COST) continue;
-      return startRun_(trip, e, rows, waiting.length > rows.length, true);
+      var texts = {};
+      waiting.forEach(function (m) { texts[m.row] = m.text; });
+      return startRun_(trip, e, rows, waiting.length > rows.length, true, texts);
     }
     return '';
   } catch (err) { logError_(err, { fn: 'autoApply', trip: trip.key }); return ''; }
