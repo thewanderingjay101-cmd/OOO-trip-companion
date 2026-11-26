@@ -301,6 +301,8 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .hero-num .val small { font-size: 16px; font-weight: 600; color: var(--ink-3); margin-left: 4px; }
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-2); align-self: flex-start; }
 .seg button { border: 0; background: transparent; min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.seg.seg4 { max-width: 100%; overflow-x: auto; }
+.seg.seg4 button { padding: 0 9px; font-size: 13px; white-space: nowrap; flex: none; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .pay { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; }
 .pay:first-child { border-top: 0; }
@@ -2269,7 +2271,8 @@ function startApp(DATA) {
   function isOpen(m) { var c = reqState(m)[1]; return c === 'wait' || c === 'vote' || c === 'ask' || c === 'asking'; }
   // no scheduled runs any more (JY, 22 Nov 2026): requests wait until someone taps Apply (or the organiser applies them)
 
-  function reqHtml(m) {
+  // others: true in the organiser's Everyone list, which names the sender and has no Reply (that's the sender's to answer)
+  function reqHtml(m, others) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
@@ -2283,10 +2286,10 @@ function startApp(DATA) {
       var v = voteForRow(m.row);
       res = v ? v.counts[0] + ' yes, ' + v.counts[1] + ' no so far. Voting closes ' + voteWhen(v.closes) + '.' : (m.reply || 'The group is voting on this.');
     }
-    return '<div class="req"><div class="req-h"><span>' + esc(m.time) + (isUrgent(m.text) && st[1] === 'wait' ? ' · <b style="color:var(--persimmon)">Urgent</b>' : '') + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
+    return '<div class="req"><div class="req-h"><span>' + (others ? '<b>' + esc(m.from) + '</b> · ' : '') + esc(m.time) + (isUrgent(m.text) && st[1] === 'wait' ? ' · <b style="color:var(--persimmon)">Urgent</b>' : '') + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
       (orig ? '<div class="mq">↪ Re: ' + esc(snip(plainText(orig.text), 80)) + '</div>' : '') +
       '<p>' + esc(plainText(m.text)) + '</p>' + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
-      (st[1] === 'ask' ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') + '</div>';
+      (st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') + '</div>';
   }
   function renderRequests() {
     if (!CAN_RUN) return '<section class="section"><h3>My requests</h3><p class="hint">Requests work in the web app link only.</p></section>';
@@ -2297,12 +2300,20 @@ function startApp(DATA) {
     if (state.inbox === null) { loadInbox(); return '<section class="section"><p class="hint">Loading your requests…</p></section>'; }
     var mine = state.inbox.filter(function (m) { return m.from === state.me; }).reverse();
     var open = mine.filter(isOpen), done = mine.filter(function (m) { return !isOpen(m); });
-    var f = state.reqFilter || 'all', list = f === 'open' ? open : f === 'done' ? done : mine;
+    // Everyone (JY, 26 Nov 2026): the organiser sees every request on the trip with who sent it. Questions to
+    // Claude stay private to the asker: the server doesn't send other people's (inboxFor_), and q marks my own.
+    var org = isOrganiser(), all = org ? state.inbox.filter(function (m) { return !m.q; }).reverse() : [];
+    var f = state.reqFilter || 'all';
+    if (f === 'everyone' && !org) f = 'all';
+    var list = f === 'open' ? open : f === 'done' ? done : f === 'everyone' ? all : mine;
     var h = DATA.credits ? renderNextUp() : '';
-    h += '<div class="seg" role="group" aria-label="Show">' + [['all', 'All', mine.length], ['open', 'Open', open.length], ['done', 'Finished', done.length]].map(function (o) {
+    var segs = [['all', 'All', mine.length], ['open', 'Open', open.length], ['done', 'Finished', done.length]];
+    if (org) segs.push(['everyone', 'Everyone', all.length]);
+    h += '<div class="seg' + (org ? ' seg4' : '') + '" role="group" aria-label="Show">' + segs.map(function (o) {
       return '<button type="button" data-req="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + ' · ' + o[2] + '</button>';
     }).join('') + '</div>';
-    h += '<section class="section">' + (list.length ? '<div>' + list.map(reqHtml).join('') + '</div>' :
+    if (f === 'everyone') h += '<p class="hint" style="margin:0 0 8px">Every request on the trip, newest first. Questions to Claude stay private to whoever asked.</p>';
+    h += '<section class="section">' + (list.length ? '<div>' + list.map(function (m) { return reqHtml(m, f === 'everyone' && m.from !== state.me); }).join('') + '</div>' :
       '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' + (mine.length ? 'Nothing here.' : 'Nothing sent yet. Type below to suggest a change or log an expense.') + '</p></div>') + '</section>';
     h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests wait here until your organiser applies them.') + ' Tap Finished to see the ones already done.</p>';
     return h;
@@ -2311,7 +2322,7 @@ function startApp(DATA) {
   function loadInbox() {
     if (inboxLoading || !CAN_RUN || !window.__tripCred) return;
     inboxLoading = true;
-    callServer('getInbox', [window.__tripKey || META.key, window.__tripCred],
+    callServer('getInbox', [window.__tripKey || META.key, window.__tripCred, state.me || ''],
       function (json) { inboxLoading = false; state.inbox = JSON.parse(json); render(); pollAsks(); },
       function () { inboxLoading = false; state.inbox = state.inbox || []; if (state.tab === 'requests') { state.toast = "Couldn't load messages. Pull down to try again."; } render(); });
   }

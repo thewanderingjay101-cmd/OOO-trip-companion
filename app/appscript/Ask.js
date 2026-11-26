@@ -59,6 +59,25 @@ function lastAskStart_(trip, qrows) {
   });
   return t;
 }
+/**
+ * Questions are private to the asker (JY, 26 Nov 2026): every inbox list the server sends leaves out other
+ * people's questions and their answers. A question is a row listed on the Questions tab for this trip (Row can
+ * be a comma list on Retried rows) or a row still Asking. Each kept row gets q: true when it is a question.
+ * me is the viewer: a signed-in member's own name always wins over the name the page sends.
+ */
+function inboxFor_(trip, rows, me, qrows) {
+  var who = ACCESS && ACCESS.kind === 'session' ? String(ACCESS.name || '') : String(me || '').trim();
+  var qs = {};
+  (qrows || membersRows_('Questions')).forEach(function (r) {
+    if (r.Trip !== trip.key) return;
+    String(r.Row || '').split(',').forEach(function (n) { n = Math.floor(Number(n) || 0); if (n) qs[n] = true; });
+  });
+  return rows.filter(function (m) {
+    var q = !!qs[m.row] || String(m.status).trim().toLowerCase() === 'asking';
+    if (q) m.q = true;
+    return !q || (who && m.from === who);
+  }).slice(-150);
+}
 /** Marks the task as started on this trip now (before the call, so a second caller doesn't start it too). */
 function claimAskFire_(trip) { CacheService.getScriptCache().put('askfire-' + trip.key, String(Date.now()), 900); }
 
@@ -120,7 +139,7 @@ function askQuestion(key, cred, from, text) {
     membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': ref, 'Trip': trip.key, 'Email': email, 'Name': from, 'Row': row,
       'Credits': pay && status !== 'Failed' ? ASK_COST : 0, 'Status': status, 'Session': session === 'started' ? '' : session, 'Note': note });
     var left = credits ? Math.max(0, ASK_FREE - freeUsed - (pay || status === 'Failed' ? 0 : 1)) : null;
-    return JSON.stringify({ inbox: rows.slice(-150), free: left, charged: !!(pay && status !== 'Failed'), status: status });
+    return JSON.stringify({ inbox: inboxFor_(trip, rows, from, asked), free: left, charged: !!(pay && status !== 'Failed'), status: status });
   } finally { lock.releaseLock(); }
 }
 

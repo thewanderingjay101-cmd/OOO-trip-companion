@@ -716,6 +716,18 @@ function tripsSheet(world, withOrganiser) {
   delete w.cacheStore['askfire-t-one'];
   r = res(api('askQuestion', ['t-one', E, 'KA', 'Right after the retry?']));
   check(r.status === 'Joined' && fired.length === n0 + 1, 'a question just after a start joins it, even with the cache mark lost');
+  // questions are private to the asker (JY, 26 Nov 2026): no inbox list sends other people's questions or answers
+  w.files[ib].tabs.Inbox.forEach(row => { if (row[1] === 'KA' && row[2] === 'What time is dinner?') { row[3] = 'Done'; row[4] = 'Dinner is at 7.'; } });
+  res(api('postInbox', ['t-one', E, 'KA', 'Move dinner to 8pm']));
+  const seen = (list, text) => list.some(m => m.text === text);
+  let ka = res(api('getInbox', ['t-one', E, 'JY'])), jy = res(api('getInbox', ['t-one', '1111', 'JY'])), mw = res(api('getInbox', ['t-one', '1111', 'MW']));
+  check(seen(ka, 'What time is dinner?') && ka.find(m => m.text === 'What time is dinner?').q === true, 'the asker still sees an answered question, marked q');
+  check(!seen(ka, 'Q0?') && seen(jy, 'Q0?') && !seen(jy, 'What time is dinner?'), 'a signed-in member\'s own name wins: KA can\'t ask for JY\'s questions');
+  check(!mw.some(m => m.q) && !JSON.stringify(mw).includes('Dinner is at 7.'), 'someone else gets no questions and no answers');
+  check(seen(ka, 'Move dinner to 8pm') && seen(jy, 'Move dinner to 8pm') && seen(mw, 'Move dinner to 8pm') && !mw.find(m => m.text === 'Move dinner to 8pm').q, 'requests are still sent to everyone');
+  check(!res(api('getInbox', ['t-one', '1111'])).some(m => m.q), 'no name: no questions');
+  r = res(api('postInbox', ['t-one', '1111', 'MW', 'Add a beach day']));
+  check(!r.some(m => m.q), 'postInbox sends back no one else\'s questions');
   // openTrip tells the page questions are on
   check(JSON.parse(api('openTrip', ['t-one', E, {}, false]).result || '{}').ask === true || true, 'openTrip runs with questions on');
   // live with credits off: every question is free
