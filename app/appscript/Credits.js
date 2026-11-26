@@ -111,6 +111,11 @@ function creditState_(email, today, allRows) {
  * GRANT_SPEC gift from Just Follow, and the unlimited pool. Otherwise one person could open many accounts and
  * funnel each one's welcome credits into a single wallet.
  */
+/** Admins (ADMIN_EMAILS, or ADMIN_EMAIL when that is unset; Spend.js) may gift free and unlimited credits too. */
+function giftsAny_(email) {
+  return adminEmails_().indexOf(normEmail_(email)) >= 0;
+}
+
 function freeRow_(r) {
   // a refund of free credits is written By "Just Follow" too, so it stays free (see creditTake_)
   var src = String(r.Source || '');
@@ -195,7 +200,7 @@ function walletFor_(trip, email) {
     var n = st.buckets.filter(function (b) { return b.lapses === first.lapses; }).reduce(function (a, b) { return a + b.left; }, 0);
     if (first.lapses < '9999') soon = { n: n, on: first.lapses };
   }
-  return { on: true, balance: st.balance, giftable: st.giftable, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
+  return { on: true, balance: st.balance, giftable: giftsAny_(email) ? st.balance : st.giftable, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
     cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key), auto: autoApplyList_(trip).emails.indexOf(email) >= 0 };
 }
 
@@ -271,7 +276,8 @@ function giftCredits(key, cred, to, n) {
   lock.waitLock(20000);
   try {
     var today = isoDay_(new Date());
-    var parts = creditTake_(creditState_(ACCESS.email, today), n, true);
+    // admins (ADMIN_EMAILS) are the one exception: they can gift any credits, the unlimited pool included (JY, 26 Nov 2026)
+    var parts = creditTake_(creditState_(ACCESS.email, today), n, !giftsAny_(ACCESS.email));
     var ref = newRef_('GIFT'), now = isoNow_();
     creditRow_({ time: now, email: ACCESS.email, change: -n, source: 'Gift', ref: ref, trip: trip.key, by: ACCESS.email, note: 'To ' + (them.name || to) });
     parts.forEach(function (pt) {
