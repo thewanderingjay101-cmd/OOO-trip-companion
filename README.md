@@ -120,6 +120,7 @@ Set by hand in each Apps Script project (Project Settings > Script properties). 
 | `APP_ENV` | Must not be set | Required, `test` | Marks the test backend (TEST file names, outbox email, credits on). |
 | `TEMPLATE_SHEET` | Required | Required | Expense template copied for new trips (`notemplate` without it). |
 | `ADMIN_EMAIL` | Recommended | Optional | Where help requests are emailed (without it they are only logged on the Support tab). |
+| `ADMIN_EMAILS` | Optional | Optional | Comma list of emails that can open the Claude spend page (admin/). Unset: only `ADMIN_EMAIL` can. |
 | `EMAIL_PROVIDER` | Optional | Optional | `resend`, `mailapp` or `outbox`. Unset: `mailapp` on live, `outbox` on test. |
 | `RESEND_API_KEY` | With `resend` | With `resend` | Resend API key. |
 | `EMAIL_FROM` | Optional | Optional | Sender for `resend`. Default `Just Follow <hello@justfollow.app>`. |
@@ -375,6 +376,7 @@ Every Apply now and question run uses JY's Claude plan, so the backend never see
 - **Cost (US$)** is the list-price equivalent Claude records for the session. On the plan nothing is billed per token: it shows how fast runs use up the plan's limits, and what the same run would cost on the API.
 - A question start can cover several Asking rows; its cost sits on the row that holds the session link (Joined rows have none).
 - Existing sheets get the new headers once from the collector (it writes them to row 1 if they are missing). New sheets get them from `MEMBERS_TABS`.
+- **Claude spend page** (task 40, 26 Nov 2026): https://justfollow.app/admin/ (live) and /beta/admin/ (test backend), built from `app/admin.html` by `build_appscript.py`. Open it on a browser where you're signed in to Just Follow (or the beta) with an admin email: `ADMIN_EMAILS`, or `ADMIN_EMAIL` when that is unset. Anyone else gets "Admins only". It calls `getSpend` (Spend.js), which only reads the Runs, Questions and Prices tabs and the trip names, for the last 120 days, and never sends members' emails. The page shows: spend this month (US$ and S$, with the rate editable on the page), runs this month, average cost per Apply now and per question start, margin per credit (what a credit sells for on the Prices tab minus the average Apply now, since one Apply now is one credit), credits charged, spend by day for 30 days (Apply now and questions), a by-trip table with cost per message applied, the 10 most expensive runs with their session links, and weekly median steps, tokens and cost for Apply now. Runs the collector hasn't reached yet count as not measured, not as zero. No deploy step: it ships with the backend. The cost alert email (one run over US$1.50, or a day over a limit) is not built yet.
 - Plan and next steps (Claude spend page under admin/, scenario harness in the Evaluator Shared Service's format): the doc "Claude spend tracking and token efficiency" (https://claude.ai/artifact/59TgRJNpY4uHeYmvQsE1zC).
 
 ## What the screens show (UI polish, 13 Nov 2026)

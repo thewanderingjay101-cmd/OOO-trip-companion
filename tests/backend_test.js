@@ -890,5 +890,41 @@ function tripsSheet(world, withOrganiser) {
   check(!thr, 'an open sheet takes any number of groups');
 }
 
+// 14. Claude spend page (Spend.js, task 40): admins only, reads Runs and Questions with their usage columns
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const A = w.ctx.newSession_('Admin@Example.com', 'x'), O = w.ctx.newSession_('ev@example.com', 'x');
+  const now = new Date().toISOString(), old = new Date(Date.now() - 200 * 864e5).toISOString();
+  const head = M.Runs[0];
+  const row = o => head.map(h => (h in o ? o[h] : ''));
+  M.Runs.push(row({ Time: now, Run: 'RUN-1', Trip: 't-one', Email: 'ev@example.com', Rows: '3,4,5', Credits: 1, Status: 'Started', Session: 'https://claude.ai/code/session_a',
+    Model: 'claude-sonnet', Steps: 22, 'Input tokens': 40, 'Cache write': 46000, 'Cache read': 980000, 'Output tokens': 7600, 'Cost (US$)': 0.41, 'Duration (s)': 300, 'Collected at': now }));
+  M.Runs.push(row({ Time: now, Run: 'RUN-2', Trip: 't-one', Rows: '6', Credits: 1, Status: 'Started', Session: 'https://claude.ai/code/session_b' }));
+  M.Runs.push(row({ Time: old, Run: 'RUN-0', Trip: 't-one', Rows: '2', Credits: 1, Status: 'Started', 'Cost (US$)': 9 }));
+  const qh = M.Questions[0];
+  M.Questions.push(qh.map(h => ({ Time: now, Ask: 'ASK-1', Trip: 't-one', Row: '7,8', Status: 'Started', Session: 'javascript:alert(1)', 'Cost (US$)': 0.02 })[h] ?? ''));
+  check(api('getSpend', ['nope']).error === 'signin', 'getSpend needs a sign-in');
+  check(api('getSpend', [A]).error === 'notadmin', 'no admin list set: nobody gets in');
+  w.props.ADMIN_EMAIL = 'admin@example.com';
+  check(api('getSpend', [O]).error === 'notadmin', 'a member who isn\'t an admin is refused ("notadmin")');
+  let d = res(api('getSpend', [A]));
+  check(d.email === 'admin@example.com' && d.env === 'test', 'ADMIN_EMAIL can open it');
+  w.props.ADMIN_EMAILS = 'boss@example.com, ev@example.com';
+  check(api('getSpend', [A]).error === 'notadmin' && res(api('getSpend', [O])).email === 'ev@example.com', 'ADMIN_EMAILS, when set, replaces ADMIN_EMAIL');
+  d = res(api('getSpend', [O]));
+  const r1 = d.runs.find(r => r.time === now && r.cost === 0.41);
+  check(d.runs.length === 2 && !d.runs.some(r => r.cost === 9), 'rows older than ' + d.days + ' days are left out');
+  check(r1 && r1.rows === 3 && r1.steps === 22 && r1.cacheRead === 980000 && r1.collected && r1.session === 'https://claude.ai/code/session_a', 'a collected run comes with its usage');
+  check(d.runs.find(r => r.cost == null && !r.collected && r.rows === 1), 'a run not collected yet has no cost (not 0)');
+  check(d.questions.length === 1 && d.questions[0].rows === 2 && d.questions[0].session === '', 'questions come too, and only claude.ai session links are passed on');
+  check(d.trips['t-one'] && Array.isArray(d.packs) && d.packs.every(p => p.credits > 0), 'trip names and credit packs come with it');
+  check(!JSON.stringify(d.runs).includes('ev@example.com'), 'run rows don\'t carry members\' emails');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

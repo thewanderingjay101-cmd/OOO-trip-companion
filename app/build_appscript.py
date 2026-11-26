@@ -4,6 +4,7 @@
 Writes:
   index.html                        the live front end (GitHub Pages), calls the live Apps Script /exec link
   beta/index.html                   the beta front end, calls the TEST Apps Script /exec link in app/beta.json
+  admin/index.html, beta/admin/index.html  the Claude spend page (app/admin.html) against the live / test backend
   app/appscript/Index.html          the Apps Script page (paste into the editor as "Index")
   app/appscript/project-import.json all four Apps Script files in one JSON (not committed)
 
@@ -181,5 +182,14 @@ else:
 </head><body><p>The Just Follow beta isn't connected to its test backend yet.</p></body></html>
 '''
 write('beta/index.html', beta)
+
+# Claude spend page (task 40): admin/ calls the live backend, beta/admin/ the test one. It reads the sign-in the app
+# saved on this browser (the beta app keeps its own under the "jfbeta:" prefix), and the server checks the email.
+adm = open(os.path.join(here, 'admin.html')).read()
+def admin(api, skey, home):
+    return (adm.replace("/*__API__*/''", json.dumps(api)).replace("/*__SKEY__*/'jf-session'", json.dumps(skey))
+            .replace("/*__APP__*/'/'", json.dumps(home)))
+write('admin/index.html', admin(APP_URL, 'jf-session', '/'))
+write('beta/admin/index.html', admin(BETA_URL, 'jfbeta:jf-session', '/beta/'))
 print('ok', [(f['name'], len(f['source'])) for f in files], ('index.html', len(live)),
       ('beta/index.html', len(beta), 'test backend' if BETA_URL else 'placeholder'))

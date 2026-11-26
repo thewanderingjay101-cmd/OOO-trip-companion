@@ -30,7 +30,7 @@ def node_check(code, label):
 
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([sys.executable, '-I', build, '--out', tmp], check=True, capture_output=True)
-    for rel in ['index.html', 'app/appscript/Index.html', 'beta/index.html', 'manifest.webmanifest', 'beta/manifest.webmanifest']:
+    for rel in ['index.html', 'app/appscript/Index.html', 'beta/index.html', 'manifest.webmanifest', 'beta/manifest.webmanifest', 'admin/index.html', 'beta/admin/index.html']:
         check(read(tmp, rel) == read(root, rel), rel + ' is up to date with the template (run app/build_appscript.py)')
 
     live = read(root, 'index.html')
@@ -48,6 +48,14 @@ with tempfile.TemporaryDirectory() as tmp:
     check("location.hostname === 'thewanderingjay101-cmd.github.io'" in read(root, 'policies', 'index.html'), 'policies page forwards from the old address')
     check('"pattern": "justfollow.app", "custom_domain": true' in read(root, 'wrangler.jsonc'), 'wrangler.jsonc keeps the justfollow.app Custom Domain')
 
+    # Claude spend page (task 40): live calls the live backend with the live sign-in, beta/admin/ the test one with its own
+    adm, badm = read(root, 'admin', 'index.html'), read(root, 'beta', 'admin', 'index.html')
+    check('var API = "https://script.google.com/macros/s/' in adm and 'var SKEY = "jf-session"' in adm, 'admin page calls the live /exec link with the live sign-in')
+    check('var SKEY = "jfbeta:jf-session"' in badm and 'var APP = "/beta/"' in badm, 'beta admin page uses the beta sign-in')
+    check('/*__' not in adm and '/*__' not in badm, 'admin pages have no unfilled placeholders')
+    check('noindex' in adm, 'admin page is kept out of search engines')
+    for i, s in enumerate(re.findall(r'<script[^>]*>(.*?)</script>', adm, re.S)):
+        node_check(s, 'admin page script %d parses' % (i + 1))
     for f in sorted(x for x in os.listdir(os.path.join(root, 'app', 'appscript')) if x.endswith('.js')):
         src = read(root, 'app', 'appscript', f)
         node_check(src, f + ' parses')
