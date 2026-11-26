@@ -2498,7 +2498,7 @@ function startApp(DATA) {
   function canUpload() { return !!(DATA.ask && CAN_RUN && state.tab !== 'expenses'); }
   function upPickSheet() {
     if (DATA.demo) { state.toast = DEMO_MSG; drawChat(); return; }
-    if (!meOk()) { askWho(); return; }
+    if (!meOk()) { state.upNext = true; askWho(); return; }
     sheetOpen('<h3>Send a photo or file</h3><p class="hint">A booking, ticket, screenshot or a photo of a place. We read it and show you what we found before anything changes.</p>' +
       '<div class="up-pick"><button type="button" class="btn" data-up-src="up-cam">📷 Take a photo</button>' +
       '<button type="button" class="btn" data-up-src="up-lib">🖼️ Photo library</button>' +
@@ -2687,7 +2687,7 @@ function startApp(DATA) {
     document.getElementById('chat-badge').hidden = !n;
     hb.setAttribute('aria-label', 'My requests' + (n ? ', ' + n + ' still open' : ''));
     var ta = document.getElementById('chat-text');
-    ta.placeholder = state.tab === 'expenses' ? 'Log an expense…' : 'Suggest a change to the trip…';
+    ta.placeholder = state.tab === 'expenses' ? 'Log an expense…' : canUpload() ? 'Suggest a change…' : 'Suggest a change to the trip…';
     if (ta.value !== (state.draft || '') && document.activeElement !== ta) ta.value = state.draft || '';
     var go = document.getElementById('chat-go'); go.disabled = !!state.sending;
     document.getElementById('chat-add').hidden = !canUpload();
@@ -3282,6 +3282,7 @@ function startApp(DATA) {
           function (err) { if (/taken/.test(String(err && err.message))) { state.me = null; store(SK + 'me', ''); state.toast = 'Someone else on this trip already has that name. Ask your organiser.'; render(); } });
       }
       sheetClose(); render();
+      if (state.upNext) { state.upNext = false; upPickSheet(); return; }
       if (mo.hasAttribute('data-me-send')) sendDraft();
       return;
     }
