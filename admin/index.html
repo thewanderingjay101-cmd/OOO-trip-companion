@@ -46,6 +46,7 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-nu
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { color: var(--ink-3); font-weight: 600; font-size: 12px; }
 td.r, th.r { text-align: right; }
+td.wrap { white-space: normal; min-width: 160px; max-width: 280px; }
 a { color: var(--apply); }
 .bar { display: inline-block; height: 8px; border-radius: 4px; background: var(--apply); vertical-align: middle; margin-left: 6px; opacity: .8; }
 .msg { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 520px; }
@@ -140,6 +141,7 @@ a { color: var(--apply); }
       '<div class="legend"><span><i style="background:var(--apply)"></i>Apply now</span><span><i style="background:var(--question)"></i>Questions</span></div>' + byDay(costed, now) + '</section>';
     h += '<section class="card"><h2>By trip</h2><p class="sub">Usage cost counts measured runs only. Per message applied is Apply now cost divided by the requests those runs applied.</p><div class="scroll">' + byTrip(all, D.trips) + '</div></section>';
     h += '<section class="card"><h2>By person</h2><p class="sub">Who started each run: the person who tapped Apply now or asked the question. Auto-apply runs show under whoever pays for them.</p><div class="scroll">' + byPerson(all, D.people || {}) + '</div></section>';
+    h += quality(D.quality || { trips: {}, redos: [], flags: [] }, D.trips);
     h += '<section class="card"><h2>Most expensive runs</h2><p class="sub">The top 10, to spot runs that loop or re-read too much.</p><div class="scroll">' + top(costed, D.trips) + '</div></section>';
     h += '<section class="card"><h2>Efficiency trend</h2><p class="sub">Apply now runs, week by week (weeks start Monday). Each optimisation should show as a step down.</p><div class="scroll">' + weekly(applies) + '</div></section>';
     app.innerHTML = h;
@@ -201,6 +203,30 @@ a { color: var(--apply); }
         return '<tr><td>' + who + '</td><td class="r">' + o.applies + '</td><td class="r">' + o.asks + '</td><td class="r">' + o.credits + '</td><td class="r">' + o.applied +
           '</td><td class="r">' + usd(o.cost) + '</td><td class="r">' + (o.applied ? usd(o.applyCost / o.applied, 3) : '–') + '</td></tr>';
       }).join('') + '</table>';
+  }
+
+  // answer quality (Feedback.js): "Not right?" flags from travellers, and likely redos found in the inboxes
+  function quality(Q, names) {
+    var done = 0, redone = 0, follow = 0;
+    Object.keys(Q.trips).forEach(function (k) { done += Q.trips[k].done; redone += Q.trips[k].redone; follow += Q.trips[k].followups; });
+    var pct = function (a, b) { return b ? Math.round(a / b * 100) + '%' : '–'; };
+    var h = '<section class="card"><h2>Answer quality</h2><p class="sub">Flags are sent by travellers with "Not right?" on a finished request. A likely redo is the same person asking for much the same thing again within 24 hours of it being finished.</p>' +
+      '<div class="tiles" style="margin-bottom:12px">' +
+      tile('Flagged', String(Q.flags.length), 'requests and answers marked "Not right?"') +
+      tile('Likely redos', pct(redone, done), redone + ' of ' + done + ' finished requests') +
+      tile('Needed a question', String(follow), 'answers to "Question for you"') +
+      tile('Flag rate', pct(Q.flags.length, done), 'flags per finished request') + '</div>';
+    var name = function (k) { return esc(names[k] || k); };
+    h += '<h2 style="margin-top:8px">Flags</h2>' + (Q.flags.length ? '<div class="scroll"><table><tr><th>When</th><th>Trip</th><th>Who</th><th>Request</th><th>Answer</th><th>Note</th><th>Session</th></tr>' +
+      Q.flags.slice().reverse().map(function (f) {
+        return '<tr><td>' + esc(String(f.time).slice(0, 10)) + '</td><td>' + name(f.trip) + '</td><td>' + esc(f.name) + '</td><td class="wrap">' + esc(f.request) + '</td><td class="wrap">' + esc(f.reply || f.status) +
+          '</td><td class="wrap">' + esc(f.note || '–') + '</td><td>' + (f.session ? '<a href="' + esc(f.session) + '" target="_blank" rel="noopener">Open</a>' : '–') + '</td></tr>';
+      }).join('') + '</table></div>' : '<p class="sub">No flags yet.</p>');
+    h += '<h2 style="margin-top:16px">Likely redos</h2>' + (Q.redos.length ? '<div class="scroll"><table><tr><th>When</th><th>Trip</th><th>Who</th><th>First request</th><th>What it got</th><th>Sent again</th></tr>' +
+      Q.redos.slice().reverse().map(function (r) {
+        return '<tr><td>' + esc(String(r.time).slice(0, 10)) + '</td><td>' + name(r.trip) + '</td><td>' + esc(r.from) + '</td><td class="wrap">' + esc(r.first) + '</td><td class="wrap">' + esc(r.reply || r.status) + '</td><td class="wrap">' + esc(r.again) + '</td></tr>';
+      }).join('') + '</table></div>' : '<p class="sub">None found.</p>');
+    return h + '</section>';
   }
 
   function top(rows, names) {

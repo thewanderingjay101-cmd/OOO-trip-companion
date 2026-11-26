@@ -45,11 +45,20 @@ function getSpend(token) {
   var qs = membersRows_('Questions').filter(recent).map(function (r) { return spendRow_(r, 'question'); });
   var people = {};  // email -> name on the trip (the first one found)
   membersRows_('Members').forEach(function (m) { var e = normEmail_(m.Email); if (e && m.Name && !people[e]) people[e] = String(m.Name); });
-  var trips = {};
-  getTrips_().forEach(function (t) { trips[t.key] = t.name; });
+  var trips = {}, all = getTrips_();
+  all.forEach(function (t) { trips[t.key] = t.name; });
+  // answer quality (Feedback.js): "Not right?" flags and likely redos, for trips that had a run in the window
+  var used = {};
+  runs.concat(qs).forEach(function (r) { used[r.trip] = true; });
+  var quality = redoStats_(all.filter(function (t) { return used[t.key]; }), since);
+  quality.flags = membersRows_('Feedback').filter(recent).map(function (r) {
+    return { time: String(r.Time), trip: String(r.Trip), email: normEmail_(r.Email), name: String(r.Name || ''), kind: String(r.Kind || ''),
+      request: String(r.Request || ''), reply: String(r.Reply || ''), status: String(r.Status || ''), note: String(r.Note || ''),
+      session: /^https:\/\/claude\.ai\//.test(String(r.Session || '')) ? String(r.Session) : '' };
+  });
   // what a credit sells for: each pack on sale, so the page can show the cheapest and dearest per credit
   var packs = membersRows_('Prices').filter(function (r) { return r.Id && Number(r.Credits) > 0 && String(r['On sale'] || 'yes').toLowerCase() !== 'no'; })
     .map(function (r) { return { name: String(r.Name || r.Id), credits: Number(r.Credits), price: Number(r.Price) || 0, currency: String(r.Currency || 'SGD') }; });
   return JSON.stringify({ email: s.email, now: isoNow_(), days: SPEND_DAYS, env: isTest_() ? 'test' : 'live',
-    runs: runs, questions: qs, trips: trips, people: people, packs: packs });
+    runs: runs, questions: qs, trips: trips, people: people, packs: packs, quality: quality });
 }
