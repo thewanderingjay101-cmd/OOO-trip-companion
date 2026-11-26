@@ -271,7 +271,13 @@ var API_FNS = {
   // photos and files in the chat bar (Upload.js, task 30)
   uploadFile: function (a) { return uploadFile(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); },
   confirmUpload: function (a) { return confirmUpload(a[0], a[1], a[2], a[3], a[4]); },
-  dropUpload: function (a) { return dropUpload(a[0], a[1], a[2], a[3]); }
+  dropUpload: function (a) { return dropUpload(a[0], a[1], a[2], a[3]); },
+  // bookings by email and Show booking (Bookings.js, task 41); receiveBooking is for the Email Worker (shared secret)
+  receiveBooking: function (a) { return receiveBooking(a[0], a[1], a[2], a[3], a[4], a[5]); },
+  listBookings: function (a) { return listBookings(a[0], a[1], a[2]); },
+  getBooking: function (a) { return getBooking(a[0], a[1], a[2], a[3]); },
+  setBookingVisibility: function (a) { return setBookingVisibility(a[0], a[1], a[2], a[3]); },
+  setBookingSettings: function (a) { return setBookingSettings(a[0], a[1], a[2], a[3], a[4]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
@@ -301,6 +307,14 @@ function doPost(e) {
       // the trip picture (setTripIcon, 3rd arg) is a small image data URL; one character over its cap and it is refused
       // a photo or file sent to be read (uploadFile, 6th arg) is base64; one character over its cap and it is refused
       if (req.fn === 'uploadFile' && i === 5) return String(v == null ? '' : v).slice(0, UPLOAD_DATA_MAX + 1);
+      // a forwarded booking (receiveBooking): the email text (5th arg) and up to 4 attachments (6th arg)
+      if (req.fn === 'receiveBooking' && i === 4) return String(v == null ? '' : v).slice(0, BOOKING_TEXT_MAX);
+      if (req.fn === 'receiveBooking' && i === 5) return Array.isArray(v) ? v.slice(0, BOOKING_FILES_MAX).map(function (f) {
+        f = f && typeof f === 'object' ? f : {};
+        return { name: String(f.name || '').slice(0, 200), mime: String(f.mime || '').slice(0, 100), data: String(f.data || '').slice(0, UPLOAD_DATA_MAX + 1) };
+      }) : [];
+      // the plan's booking codes for Show booking (listBookings, 3rd arg)
+      if (req.fn === 'listBookings' && i === 2) return Array.isArray(v) ? v.slice(0, 40).map(function (c) { return String(c == null ? '' : c).slice(0, 40); }) : [];
       return String(v == null ? '' : v).slice(0, req.fn === 'setTripIcon' && i === 2 ? TRIP_ICON_MAX + 1 : 2000);
     });
     out = { ok: true, result: fn(args) };

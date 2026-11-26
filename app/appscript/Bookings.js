@@ -1,0 +1,329 @@
+/**
+ * Bookings by email, Show booking and the booking settings (upgrade task 41, 26 Nov 2026; JY chose option C).
+ *
+ *   1. Each trip has a private forwarding address, "<trip name>-<4 letters>@justfollow.app" ("test-" in front on the
+ *      test backend), made the first time someone opens Bookings. It is stored in the Members sheet's Trip settings
+ *      (Setting "Booking address"). The organiser can swap it for a new one in Manage (the old one stops working).
+ *   2. Cloudflare Email Routing sends every other address on justfollow.app to the Email Worker (worker/index.mjs),
+ *      which reads the email and posts it here (receiveBooking) with the shared secret BOOKING_SECRET. Any sender works:
+ *      the address is the key. Unknown addresses are rejected by the Worker, so nothing is saved and nothing is sent.
+ *   3. receiveBooking saves the email as a PDF, and its PDF or photo attachments as they are, in a "Bookings" folder
+ *      inside the trip's folder; adds a Waiting inbox request with the files' links in column H (applied with the next
+ *      Apply now, like any request); records the booking on the Members sheet's Bookings tab; and emails the sender
+ *      "Saved to <trip>" from hello@.
+ *   4. Show booking: listBookings tells the page which saved bookings this person may see (and which of the plan's
+ *      booking codes each one mentions, so the Tonight and Next flight cards can offer it). getBooking sends one file
+ *      through the backend. Files are never shared and never get a Drive link anyone can open.
+ *   5. Who sees a booking: Everyone on the trip (travellers, not viewers), or Only me (the sender and the organiser).
+ *      New bookings follow the organiser's setting (Trip settings "Bookings who": everyone, the default, or sender);
+ *      the sender or the organiser can switch one either way.
+ *   6. Keep files: 30, 90 (default) or 365 days after the trip ends (Trip settings "Bookings keep"). cleanBookings, a
+ *      daily trigger, emails the organiser a week before and then moves the files to Drive's bin (Status Removed).
+ *
+ * Saving and showing use no Claude, so they are free. Putting a booking into the plan is the normal Apply now.
+ */
+var BOOKING_DAILY_MAX = 30;      // emails a trip can receive a day
+var BOOKING_FILES_MAX = 4;       // attachments kept from one email
+var BOOKING_TEXT_MAX = 20000;    // characters of email text kept (the PDF and the search text)
+var BOOKING_KEEP = [30, 90, 365];
+var BOOKING_FOLDER = 'Bookings';
+var BOOKING_DOMAIN = 'justfollow.app';
+
+function bookingSetting_(trip, name) {
+  var r = membersRows_('Trip settings').filter(function (x) { return x.Trip === trip.key && String(x.Setting).toLowerCase() === name.toLowerCase(); })[0];
+  return r || null;
+}
+
+function setBookingSetting_(trip, name, value) {
+  var row = bookingSetting_(trip, name);
+  var vals = { 'Value': value, 'Updated': nowText_(), 'Updated by': ACCESS && ACCESS.email || '' };
+  if (row) membersUpdate_('Trip settings', row._row, vals);
+  else membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': name }, vals));
+}
+
+/** The trip's settings: {who: 'everyone'|'sender', keep: days}. */
+function bookingPrefs_(trip) {
+  var w = bookingSetting_(trip, 'Bookings who'), k = bookingSetting_(trip, 'Bookings keep');
+  var keep = Number(k && k.Value);
+  return { who: w && String(w.Value).toLowerCase() === 'sender' ? 'sender' : 'everyone', keep: BOOKING_KEEP.indexOf(keep) > -1 ? keep : 90 };
+}
+
+/** A new random address for the trip: name, dash, 4 letters (no 0/o, 1/l). Unique across trips. */
+function newBookingLocal_(trip, taken) {
+  var base = String(trip.name || trip.key).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 16).replace(/-+$/, '') || 'trip';
+  var abc = 'abcdefghijkmnpqrstuvwxyz23456789', local;
+  do {
+    var s = '';
+    for (var i = 0; i < 4; i++) s += abc.charAt(Math.floor(Math.random() * abc.length));
+    local = (isTest_() ? 'test-' : '') + base + '-' + s;
+  } while (taken[local]);
+  return local;
+}
+
+function bookingLocals_() {
+  var taken = {};
+  membersRows_('Trip settings').forEach(function (r) {
+    if (String(r.Setting).toLowerCase() === 'booking address' && r.Value) taken[String(r.Value).toLowerCase()] = r.Trip;
+  });
+  return taken;
+}
+
+/** The trip's forwarding address (local part), made on first use. Call with the script lock held when creating. */
+function bookingLocal_(trip, create) {
+  var row = bookingSetting_(trip, 'Booking address');
+  if (row && row.Value) return String(row.Value).toLowerCase();
+  if (!create) return '';
+  var local = newBookingLocal_(trip, bookingLocals_());
+  setBookingSetting_(trip, 'Booking address', local);
+  return local;
+}
+
+/** The trip's "Bookings" folder, inside the folder that holds its itinerary doc (or expense sheet). */
+function bookingFolder_(trip) {
+  var beside = trip.doc || trip.sheet;
+  if (!beside) throw new Error('setup');
+  var parents = DriveApp.getFileById(beside).getParents();
+  if (!parents.hasNext()) throw new Error('setup');
+  var folder = parents.next(), found = folder.getFoldersByName(BOOKING_FOLDER);
+  return found.hasNext() ? found.next() : folder.createFolder(BOOKING_FOLDER);
+}
+
+function bookingEsc_(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** The email itself as a PDF: subject, sender, date and the text, so Apply now and Show booking can read it. */
+function bookingPdf_(subject, from, when, text, name) {
+  var html = '<html><head><meta charset="utf-8"><style>body{font:12px/1.45 Arial,sans-serif;color:#222;margin:28px}' +
+    'h1{font-size:16px;margin:0 0 6px}.m{color:#666;margin:0 0 16px}pre{white-space:pre-wrap;word-wrap:break-word;font:12px/1.45 Arial,sans-serif}</style></head><body>' +
+    '<h1>' + bookingEsc_(subject || 'Booking') + '</h1><p class="m">From ' + bookingEsc_(from) + ' · ' + bookingEsc_(when) + '</p>' +
+    '<pre>' + bookingEsc_(text) + '</pre></body></html>';
+  return Utilities.newBlob(html, 'text/html', name + '.html').getAs('application/pdf').setName(name + '.pdf');
+}
+
+/** Constant-time-ish string compare, so the secret can't be guessed a character at a time. */
+function sameSecret_(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (!a || !b || a.length !== b.length) return false;
+  var d = 0;
+  for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+/**
+ * API, for the Email Worker only: a booking email sent to a trip's address. files: up to 4 {name, mime, data (base64)}.
+ * Returns {trip, row}. Errors: badcall (wrong or missing secret), nothing (no trip uses that address),
+ * toomany (the trip's 30 a day), badfile.
+ */
+function receiveBooking(secret, to, from, subject, text, files) {
+  var want = PropertiesService.getScriptProperties().getProperty('BOOKING_SECRET');
+  if (!sameSecret_(secret, want)) { Utilities.sleep(500); throw new Error('badcall'); }
+  var local = String(to || '').toLowerCase().trim().replace(/@.*$/, '');
+  if (!/^[a-z0-9-]{3,40}$/.test(local)) throw new Error('nothing');
+  var key = bookingLocals_()[local];
+  var trip = key ? findTrip_(key) : null;
+  if (!trip) throw new Error('nothing');
+  ACCESS = null;
+  var fromAddr = normEmail_(String(from || '').replace(/^.*<([^>]+)>.*$/, '$1')) || '';
+  subject = String(subject || '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'Booking';
+  text = String(text || '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, BOOKING_TEXT_MAX);
+  var list = (Array.isArray(files) ? files : []).slice(0, BOOKING_FILES_MAX).map(function (f) {
+    f = f || {};
+    var mime = String(f.mime || '').toLowerCase().trim(), data = String(f.data || '').replace(/\s+/g, '');
+    if (!UPLOAD_TYPES[mime] || !data || data.length > UPLOAD_DATA_MAX || /[^A-Za-z0-9+/=_-]/.test(data)) return null;
+    var bytes = Utilities.base64Decode(data.replace(/-/g, '+').replace(/_/g, '/'));
+    if (!bytes.length || bytes.length > UPLOAD_MAX_BYTES) return null;
+    var name = String(f.name || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'attachment.' + UPLOAD_TYPES[mime];
+    return { name: name, mime: mime, bytes: bytes };
+  }).filter(Boolean);
+  if (!text && !list.length) throw new Error('badfile');
+
+  var cache = CacheService.getScriptCache(), rk = 'booking-day-' + trip.key + '-' + Utilities.formatDate(new Date(), trip.tz, 'yyyyMMdd');
+  var n = Number(cache.get(rk) || 0);
+  if (n >= BOOKING_DAILY_MAX) throw new Error('toomany');
+  cache.put(rk, String(n + 1), 86400);
+
+  // the sender, if they are on the trip: their label goes in the inbox's From, and the booking is "theirs"
+  var member = fromAddr ? tripRows_(trip.key).filter(function (m) { return normEmail_(m.Email) === fromAddr && String(m.Status) !== 'Removed'; })[0] : null;
+  var label = member && member.Role !== 'Viewer' && member.Name ? String(member.Name).slice(0, 40) : 'Booking email';
+  var prefs = bookingPrefs_(trip);
+  var id = inboxId_(trip, true);
+  var lock = LockService.getScriptLock(), row = '', ref = '';
+  lock.waitLock(20000);
+  try {
+    var stamp = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HHmm'), when = Utilities.formatDate(new Date(), trip.tz, 'd MMM yyyy, HH:mm');
+    var folder = bookingFolder_(trip), saved = [];
+    var main = folder.createFile(bookingPdf_(subject, label === 'Booking email' ? 'a forwarded email' : label, when, text || '(No text. See the attachments.)',
+      stamp + ' ' + subject.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80)));
+    saved.push({ id: main.getId(), name: subject + '.pdf', mime: 'application/pdf', kind: 'email' });
+    list.forEach(function (f) {
+      var file = folder.createFile(Utilities.newBlob(f.bytes, f.mime, stamp + ' ' + f.name));
+      saved.push({ id: file.getId(), name: f.name, mime: f.mime, kind: 'attachment' });
+    });
+    var links = saved.map(function (s) { return 'https://drive.google.com/file/d/' + s.id + '/view'; }).join('\n');
+    ensureAttachHead_(id);
+    var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
+    var msg = ('Add this booking to the plan: "' + subject + '" (forwarded email' + (list.length ? ', ' + list.length + ' attachment' + (list.length === 1 ? '' : 's') : '') +
+      '; the details are in the files).').slice(0, MSG_MAX);
+    Sheets.Spreadsheets.Values.append({ values: [[now, label, msg, 'Waiting', '', '', '', links]] }, id, 'Inbox!A:H', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+    var rows = inboxRows_(id);
+    row = rows.length ? rows[rows.length - 1].row : '';
+    ref = newRef_('BK');
+    membersAppend_('Bookings', { 'Time': isoNow_(), 'Ref': ref, 'Trip': trip.key, 'From': label, 'Email': fromAddr, 'Subject': subject,
+      'Files': JSON.stringify(saved), 'Text': (subject + '\n' + text + '\n' + list.map(function (f) { return f.name; }).join('\n')).slice(0, 5000),
+      'Row': row, 'Visibility': prefs.who === 'sender' ? 'Only me' : 'Everyone', 'Status': 'Saved', 'Removed': '' });
+  } finally { lock.releaseLock(); }
+
+  if (fromAddr) {
+    try {
+      sendEmail_({ to: fromAddr, kind: 'booking-saved', trip: trip.key, subject: 'Saved to ' + trip.name + ': ' + subject.slice(0, 80),
+        text: 'We saved "' + subject + '" to ' + trip.name + '.\n\nOpen the app and tap Apply now to add it to the plan. ' +
+          'Until then it waits in My requests. You can open the original any time from Bookings.',
+        button: { label: 'Open ' + trip.name, url: appUrl_() } });
+    } catch (err) { console.error('Booking reply to sender failed: ' + err.message); }
+  }
+  return JSON.stringify({ trip: trip.key, row: row, ref: ref });
+}
+
+/** Whether this person may see a booking row. Viewers (not travelling) see none; a trip-PIN phone sees Everyone ones. */
+function canSeeBooking_(b) {
+  if (String(b.Status) !== 'Saved') return false;
+  if (ACCESS && ACCESS.kind === 'demo') return false;
+  if (ACCESS && ACCESS.kind === 'session') {
+    if (ACCESS.role === 'Organiser') return true;
+    if (ACCESS.role === 'Viewer') return false;
+    if (normEmail_(b.Email) && normEmail_(b.Email) === normEmail_(ACCESS.email)) return true;
+  }
+  return String(b.Visibility) !== 'Only me';
+}
+
+function bookingMine_(b) {
+  return !!(ACCESS && ACCESS.kind === 'session' && (ACCESS.role === 'Organiser' || (normEmail_(b.Email) && normEmail_(b.Email) === normEmail_(ACCESS.email))));
+}
+
+/**
+ * API: the trip's forwarding address and the saved bookings this person may see. codes: the booking codes the page
+ * shows (hotels, flights, car); each booking says which of them its email mentions, for Show booking on the cards.
+ */
+function listBookings(key, cred, codes) {
+  var trip = checkAccess_(key, cred);
+  if (ACCESS && ACCESS.kind === 'session' && ACCESS.role === 'Viewer') throw new Error('viewonly');
+  var demo = ACCESS && ACCESS.kind === 'demo';
+  var local = '';
+  if (!demo) {
+    local = bookingLocal_(trip, false);
+    if (!local) {
+      var lock = LockService.getScriptLock();
+      lock.waitLock(20000);
+      try { local = bookingLocal_(trip, true); } finally { lock.releaseLock(); }
+    }
+  }
+  var want = (Array.isArray(codes) ? codes : String(codes || '').split(',')).map(function (c) { return String(c || '').trim(); })
+    .filter(function (c) { return c.length >= 4 && c.length <= 40; }).slice(0, 40);
+  var files = membersRows_('Bookings').filter(function (b) { return b.Trip === trip.key && canSeeBooking_(b); }).map(function (b) {
+    var txt = String(b.Text || '').toUpperCase().replace(/\s+/g, ' '), fl = [];
+    try { fl = JSON.parse(b.Files || '[]'); } catch (err) { fl = []; }
+    return { ref: b.Ref, time: String(b.Time).slice(0, 10), from: b.From, subject: b.Subject, only: String(b.Visibility) === 'Only me', mine: bookingMine_(b),
+      files: fl.map(function (f, i) { return { n: i, name: f.name, mime: f.mime }; }),
+      codes: want.filter(function (c) { return txt.indexOf(c.toUpperCase()) > -1; }) };
+  }).reverse();
+  var p = bookingPrefs_(trip);
+  return JSON.stringify({ address: local ? local + '@' + BOOKING_DOMAIN : '', files: files, who: p.who, keep: p.keep,
+    organiser: !!(ACCESS && ACCESS.kind === 'session' && ACCESS.role === 'Organiser'), canSend: !demo && !(ACCESS && ACCESS.role === 'View only') });
+}
+
+function bookingRow_(trip, ref) {
+  ref = String(ref || '').trim();
+  var b = membersRows_('Bookings').filter(function (x) { return x.Trip === trip.key && x.Ref === ref; })[0];
+  if (!b || !canSeeBooking_(b)) throw new Error('nothing');
+  return b;
+}
+
+/** API: one saved file of a booking, through the backend: {name, mime, data (base64)}. */
+function getBooking(key, cred, ref, n) {
+  var trip = checkAccess_(key, cred);
+  var b = bookingRow_(trip, ref), fl = [];
+  try { fl = JSON.parse(b.Files || '[]'); } catch (err) { fl = []; }
+  var f = fl[Math.floor(Number(n) || 0)];
+  if (!f || !f.id) throw new Error('nothing');
+  var blob = DriveApp.getFileById(f.id).getBlob();
+  return JSON.stringify({ name: f.name, mime: f.mime, data: Utilities.base64Encode(blob.getBytes()) });
+}
+
+/** API: the sender or the organiser shows a booking to everyone on the trip, or to only the sender and the organiser. */
+function setBookingVisibility(key, cred, ref, only) {
+  var trip = checkAccess_(key, cred);
+  writeAs_('');
+  var b = bookingRow_(trip, ref);
+  if (!bookingMine_(b)) throw new Error('notorganiser');
+  membersUpdate_('Bookings', b._row, { 'Visibility': only === true || only === 'true' ? 'Only me' : 'Everyone' });
+  return listBookings(key, cred, []);
+}
+
+/** API, organiser: who sees new bookings, how long files are kept after the trip, and a new forwarding address. */
+function setBookingSettings(key, cred, who, keep, newAddress) {
+  var trip = organiserAccess_(key, cred);
+  writeAs_('');
+  if (who === 'everyone' || who === 'sender') setBookingSetting_(trip, 'Bookings who', who);
+  keep = Number(keep);
+  if (keep) {
+    if (BOOKING_KEEP.indexOf(keep) < 0) throw new Error('badcall');
+    setBookingSetting_(trip, 'Bookings keep', String(keep));
+  }
+  if (newAddress === true || newAddress === 'true') {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { setBookingSetting_(trip, 'Booking address', newBookingLocal_(trip, bookingLocals_())); } finally { lock.releaseLock(); }
+  }
+  return listBookings(key, cred, []);
+}
+
+/**
+ * Daily time-driven trigger (JY adds it once in each Apps Script project: Triggers > Add Trigger > cleanBookings >
+ * Time-driven > Day timer). A week before a trip's files are due to go, emails its organiser; on the day, moves them
+ * to Drive's bin (recoverable for 30 days) and marks the rows Removed. Returns {warned, removed}.
+ */
+function cleanBookings() {
+  var out = { warned: 0, removed: 0 }, today = new Date();
+  var rows = membersRows_('Bookings').filter(function (b) { return String(b.Status) === 'Saved'; });
+  if (!rows.length) return out;
+  var byTrip = {};
+  rows.forEach(function (b) { (byTrip[b.Trip] = byTrip[b.Trip] || []).push(b); });
+  Object.keys(byTrip).forEach(function (key) {
+    var trip = findTrip_(key);
+    if (!trip) return;
+    var keep = bookingPrefs_(trip).keep;
+    var goes = new Date(trip.end + 'T12:00:00Z'); goes.setUTCDate(goes.getUTCDate() + keep);
+    var goesText = Utilities.formatDate(goes, 'UTC', 'd MMM yyyy'), goesIso = Utilities.formatDate(goes, 'UTC', 'yyyy-MM-dd');
+    var left = Math.round((goes.getTime() - today.getTime()) / 864e5);
+    if (left <= 0) {
+      byTrip[key].forEach(function (b) {
+        var fl = [];
+        try { fl = JSON.parse(b.Files || '[]'); } catch (err) { fl = []; }
+        fl.forEach(function (f) { try { DriveApp.getFileById(f.id).setTrashed(true); } catch (err) { console.error('cleanBookings: ' + err.message); } });
+        membersUpdate_('Bookings', b._row, { 'Status': 'Removed', 'Removed': nowText_() });
+        out.removed++;
+      });
+      return;
+    }
+    var warned = bookingSetting_(trip, 'Bookings warned');
+    if (left <= 7 && !(warned && String(warned.Value) === goesIso)) {
+      var to = tripRows_(key).filter(function (m) { return m.Role === 'Organiser' && String(m.Status) !== 'Removed'; }).map(function (m) { return normEmail_(m.Email); }).filter(Boolean);
+      if (!to.length && trip.organiser) to = [trip.organiser];
+      var sent = false;
+      to.forEach(function (addr) {
+        try {
+          sendEmail_({ to: addr, kind: 'bookings-removal', trip: key, subject: trip.name + ': booking files are removed on ' + goesText,
+            text: 'The ' + byTrip[key].length + ' booking file' + (byTrip[key].length === 1 ? '' : 's') + ' saved for ' + trip.name + ' will be removed on ' + goesText +
+              ', ' + keep + ' days after the trip. To keep any, open Bookings in the app, tap Show and save a copy. ' +
+              'To keep them longer, change "Keep files after the trip" in Manage people, or reply to ask us.',
+            button: { label: 'Open ' + trip.name, url: appUrl_() } });
+          sent = true;
+        } catch (err) { console.error('cleanBookings warning to ' + addr + ': ' + err.message); }
+      });
+      if (sent) { setBookingSetting_(trip, 'Bookings warned', goesIso); out.warned++; }
+    }
+  });
+  return out;
+}

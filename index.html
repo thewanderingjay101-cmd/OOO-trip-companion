@@ -464,6 +464,13 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .up-pick { display: flex; flex-direction: column; gap: 8px; }
 .up-pick .btn { justify-content: flex-start; min-height: 48px; }
 .up-prev { display: flex; align-items: center; gap: 10px; background: var(--surface-2); border-radius: 12px; padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.bk-addr { font-weight: 700; overflow-wrap: anywhere; user-select: all; }
+.bk-file { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.bk-file:first-of-type { border-top: 0; }
+.bk-file .t { font-weight: 600; overflow-wrap: anywhere; }
+.bk-file .s { font-size: 13px; color: var(--ink-2); }
+.bk-view { width: 100%; height: 62vh; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.bk-img { max-width: 100%; max-height: 62vh; object-fit: contain; border-radius: 12px; align-self: center; }
 .up-prev img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; flex: none; }
 .up-ta { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .req .clip { font-size: 12px; color: var(--ink-3); }
@@ -1832,7 +1839,111 @@ function startApp(DATA) {
         '</div>' + (notes.length ? '<details class="more"><summary>Notes</summary><ul class="notes">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></details>' : '') + '</section>';
     }
 
-    return bookingCards(T, ins, outs, hotelDates) + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
+    return bookingCards(T, ins, outs, hotelDates) + bkSaved() + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
+  }
+
+  /* ---------- Booking emails and Show booking (task 41) ----------
+     Each trip has a private address; bookings emailed to it are saved in the trip folder and wait as a request for
+     Apply now. Saved bookings open here through the backend (never a Drive link), for the people allowed to see them. */
+  function bkCodes() {
+    var T = DATA.trip || {}, out = [];
+    function add(b) { if (b && b.code && out.indexOf(String(b.code)) < 0) out.push(String(b.code)); }
+    (T.hotels || []).forEach(function (x) { add(x.book); });
+    (T.flights || []).forEach(function (x) { add(x.book); });
+    if (T.car) add(T.car.book);
+    return out.slice(0, 40);
+  }
+  var bkLoading = false;
+  function loadBookings() {
+    if (bkLoading || !CAN_RUN || !window.__tripCred || isViewer() || DATA.demo) return;
+    bkLoading = true;
+    callServer('listBookings', [window.__tripKey || META.key, window.__tripCred, bkCodes()],
+      function (json) { bkLoading = false; state.bk = JSON.parse(json); render(); },
+      function () { bkLoading = false; state.bk = false; });
+  }
+  // the saved booking whose email mentions this code: its attachment if it has one, else the email
+  function bkFor(code) {
+    var B = state.bk;
+    if (!code || !B || !B.files) return null;
+    var f = B.files.filter(function (x) { return x.codes && x.codes.indexOf(String(code)) > -1; })[0];
+    return f ? { ref: f.ref, n: f.files.length > 1 ? 1 : 0 } : null;
+  }
+  function bkShowBtn(code) {
+    var f = bkFor(code);
+    return f ? '<button type="button" class="bk-btn" data-bk-show="' + esc(f.ref) + '" data-bk-n="' + f.n + '">' + icon('copy', 15) + 'Show booking</button>' : '';
+  }
+  function bkSaved() {
+    if (!CAN_RUN || isViewer() || DATA.demo) return '';
+    var B = state.bk;
+    if (B === undefined) { loadBookings(); return ''; }
+    if (!B) return '';
+    var h = '<section class="bk"><div class="bk-k"><span>Booking emails' + (B.files.length ? ' · ' + B.files.length : '') + '</span></div>';
+    if (B.address && B.canSend) h += '<div class="bk-ln">Forward booking confirmations to</div><div class="bk-addr">' + esc(B.address) + '</div>' +
+      '<div class="bk-acts"><button type="button" class="bk-btn" data-copy="' + esc(B.address) + '">' + icon('copy', 15) + 'Copy address</button></div>' +
+      '<p class="hint" style="margin:0">From any email. We save the original and add it to the plan with the next Apply now.</p>';
+    h += B.files.map(function (f) {
+      return '<div class="bk-file"><span class="t">' + esc(f.subject) + '</span><span class="s">' + esc([f.from, fmtDay(f.time)].join(' · ')) +
+        (f.only ? ' · Only you and the organiser' : '') + '</span><div class="bk-acts">' +
+        f.files.map(function (x) {
+          return '<button type="button" class="bk-btn" data-bk-show="' + esc(f.ref) + '" data-bk-n="' + x.n + '">' + (x.n ? esc(snip(x.name, 28)) : 'Email') + '</button>';
+        }).join('') +
+        (f.mine ? '<button type="button" class="linkbtn" data-bk-only="' + esc(f.ref) + '" data-bk-to="' + (f.only ? '0' : '1') + '">' + (f.only ? 'Show everyone' : 'Only me') + '</button>' : '') +
+        '</div></div>';
+    }).join('');
+    return h + '</section>';
+  }
+  var bkUrl = '';
+  function bkShow(ref, n) {
+    sheetOpen('<h3>Booking</h3><p class="hint">Opening…</p>');
+    callServer('getBooking', [window.__tripKey || META.key, window.__tripCred, ref, n], function (json) {
+      var r = JSON.parse(json), bin = atob(r.data), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (bkUrl) URL.revokeObjectURL(bkUrl);
+      bkUrl = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
+      var img = /^image\//.test(r.mime);
+      sheetOpen('<h3>' + esc(snip(r.name, 60)) + '</h3>' +
+        (img ? '<img class="bk-img" src="' + bkUrl + '" alt="' + esc(r.name) + '">' : '<iframe class="bk-view" src="' + bkUrl + '" title="' + esc(r.name) + '"></iframe>') +
+        '<div class="bk-acts"><a class="bk-btn" href="' + bkUrl + '" target="_blank" rel="noopener">Open full screen</a>' +
+        '<a class="bk-btn" href="' + bkUrl + '" download="' + esc(r.name) + '">Save a copy</a></div>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+    }, function (err) { sheetClose(); state.toast = 'Couldn\'t open that booking. Check your connection and try again.' + refT(err); render(); });
+  }
+  function bkClick(e) {
+    var el = e.target.closest('[data-bk-show]');
+    if (el) { bkShow(el.getAttribute('data-bk-show'), Number(el.getAttribute('data-bk-n')) || 0); return true; }
+    if ((el = e.target.closest('[data-bk-only]'))) {
+      callServer('setBookingVisibility', [window.__tripKey || META.key, window.__tripCred, el.getAttribute('data-bk-only'), el.getAttribute('data-bk-to') === '1'],
+        function (json) { var c = state.bk && state.bk.files ? state.bk.files : []; state.bk = JSON.parse(json);
+          // keep the card matches from the last full read
+          state.bk.files.forEach(function (f) { var o = c.filter(function (x) { return x.ref === f.ref; })[0]; if (o) f.codes = o.codes; }); render(); },
+        function (err) { state.toast = 'Couldn\'t change that. Try again.' + refT(err); render(); });
+      return true;
+    }
+    if ((el = e.target.closest('[data-bk-set]'))) {
+      var who = (document.querySelector('input[name=bk-who]:checked') || {}).value || '', keep = Number((document.getElementById('bk-keep') || {}).value) || 0;
+      var fresh = el.getAttribute('data-bk-set') === 'new';
+      state.mgMsg = 'Saving…'; render();
+      callServer('setBookingSettings', [window.__tripKey || META.key, window.__tripCred, who, keep, fresh], function (json) {
+        state.bk = JSON.parse(json); state.mgMsg = fresh ? 'New address made. The old one no longer works.' : 'Booking settings saved.'; render();
+      }, function (err) { state.mgMsg = mgErr(err); render(); });
+      return true;
+    }
+    return false;
+  }
+  function bkManage() {
+    var B = state.bk;
+    if (B === undefined) { loadBookings(); return ''; }
+    if (!B || !B.organiser) return '';
+    var keepOpt = [30, 90, 365].map(function (d) { return '<option value="' + d + '"' + (B.keep === d ? ' selected' : '') + '>' + d + ' days</option>'; }).join('');
+    return '<section class="section"><h3>Bookings</h3>' +
+      (B.address ? '<p class="hint">Booking emails go to <b>' + esc(B.address) + '</b>. If it has been shared too widely, make a new one; the old one stops working.</p>' +
+        '<button type="button" class="btn" data-bk-set="new" style="align-self:flex-start">New address</button>' : '') +
+      '<p class="hint" style="margin-top:8px">Who sees new bookings</p>' +
+      '<label class="hint"><input type="radio" name="bk-who" value="everyone"' + (B.who !== 'sender' ? ' checked' : '') + '> Everyone on the trip</label>' +
+      '<label class="hint"><input type="radio" name="bk-who" value="sender"' + (B.who === 'sender' ? ' checked' : '') + '> The sender and the organiser</label>' +
+      '<label class="hint" for="bk-keep">Keep files after the trip</label><select id="bk-keep" style="align-self:flex-start;min-height:40px;border-radius:10px;font:inherit">' + keepOpt + '</select>' +
+      '<p class="hint">A week before files are removed, we email you so you can save copies.</p>' +
+      '<button type="button" class="btn duck" data-bk-set="save" style="align-self:flex-start">Save</button></section>';
   }
 
   /* Bookings cards (task 5): tonight's hotel, the car, the next flight and what's still to book, worked out from
@@ -1872,7 +1983,7 @@ function startApp(DATA) {
         '<div class="bk-nm">' + esc(x.name) + '</div>' +
         '<div class="bk-ln">' + (inT ? 'Check-in from ' + esc(inT) : 'Check-in ' + esc(x.weekday + ' ' + x.date)) + refChip(b.code, true) + '</div>' +
         (b.address ? '<div class="bk-ln jp">' + esc(b.address) + '</div>' : '') +
-        '<div class="bk-acts">' + acts.join('') + '</div></section>';
+        '<div class="bk-acts">' + acts.join('') + bkShowBtn(b.code) + '</div></section>';
     }
     // Car: before pick-up, picked up (return date), returned
     var C = T.car;
@@ -1911,7 +2022,9 @@ function startApp(DATA) {
       h += '<section class="bk"><div class="bk-k"><span>' + (ferry ? (isHome ? 'Ferry back' : 'Next ferry') : (isHome ? 'Flight home' : 'Next flight')) + '</span><span class="when">' + esc(whenText(dayDiff(today, nd))) + '</span></div>' +
         '<div class="bk-nm">' + (next.single ? esc(f.name) : esc(next.from) + ' → ' + esc(next.to)) + (next.code ? ' · ' + esc(next.code) : '') + '</div>' +
         '<div class="bk-ln">' + esc(f.weekday + ' ' + f.date) + ' · ' + esc(f.time) + (next.arr ? ' → ' + esc(next.arr.time) : '') + refChip(fb.code) + '</div>' +
-        (fb.checkin ? '<div class="bk-ln">Online check-in: ' + esc(fb.checkin) + '</div>' : '') + '</section>';
+        (fb.checkin ? '<div class="bk-ln">Online check-in: ' + esc(fb.checkin) + '</div>' : '') +
+        // the saved booking from 24 hours before departure (task 41)
+        (dayDiff(today, nd) <= 1 && bkShowBtn(fb.code) ? '<div class="bk-acts">' + bkShowBtn(fb.code) + '</div>' : '') + '</section>';
     }
     // Still to book
     var tb = (T.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1 && (dateOf(x.date) || '') >= today; });
@@ -2993,6 +3106,7 @@ function startApp(DATA) {
       '<button type="button" class="btn" data-mg-access="signin" style="align-self:flex-start">Move to sign-in only</button>' :
       '<p class="hint">Sign-in only. Only the people above can open the trip, each with their own email.</p>' +
       (P.hasPin ? '<button type="button" class="btn" data-mg-access="pin" style="align-self:flex-start">Turn the PIN back on</button>' : '')) + '</section>';
+    h += bkManage();
     if (removed.length) h += '<section class="section"><h3>Removed</h3><p class="hint">' + removed.map(function (p) { return esc(p.name || p.email); }).join(', ') +
       '. Their past expenses and votes stay. Invite them again to bring them back.</p></section>';
     return h;
@@ -3307,7 +3421,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e)) return;
+    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');

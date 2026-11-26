@@ -7,6 +7,7 @@ wrangler.toml
 node_modules
 .wrangler
 app
+worker
 tests
 README.md
 *.py

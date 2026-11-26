@@ -2,11 +2,19 @@
 // and at justfollow.jaywhyleeong.workers.dev. main is published by Cloudflare's own build (wrangler deploy), which
 // also keeps the justfollow.app Custom Domain attached; PR previews are uploaded by .github/workflows/preview.yml.
 // See README "Hosting and the justfollow.app address".
+// worker/index.mjs (task 41) only takes booking emails from Email Routing; pages are still served as files first.
 {
   "name": "justfollow",
+  "main": "worker/index.mjs",
   "compatibility_date": "2026-11-19",
   "assets": {
-    "directory": "."
+    "directory": ".",
+    "binding": "ASSETS"
+  },
+  // the two backends' /exec links (already public in the pages); BOOKING_SECRET is a Worker secret, set in the dashboard
+  "vars": {
+    "LIVE_API": "https://script.google.com/macros/s/AKfycbwpoGwMWlE_InveJ3rCfw1H_9yewjGpVEWfT-dUrU4Cd0sDZ38SUswcaOFjjyUA1y16/exec",
+    "TEST_API": "https://script.google.com/macros/s/AKfycbx0ifhSG872hbwZx6LCywqBltZxBHUBo4_t3dX8XKC72q-GtEXiSejPa1C23vnvr04IAg/exec"
   },
   "routes": [
     { "pattern": "justfollow.app", "custom_domain": true }

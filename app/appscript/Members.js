@@ -36,9 +36,11 @@ var MEMBERS_TABS = {
   // added 23 Nov 2026: questions answered by Claude (Ask.js, task 12)
   'Questions': ['Time', 'Ask', 'Trip', 'Email', 'Name', 'Row', 'Credits', 'Status', 'Session', 'Note', 'Model', 'Steps', 'Input tokens', 'Cache write', 'Cache read', 'Output tokens', 'Cost (US$)', 'Duration (s)', 'Collected at'],
   // added 26 Nov 2026: "Not right?" flags on finished requests (Feedback.js)
-  'Feedback': ['Time', 'Ref', 'Trip', 'Email', 'Name', 'Row', 'Kind', 'Request', 'Reply', 'Status', 'Run', 'Session', 'Note']
+  'Feedback': ['Time', 'Ref', 'Trip', 'Email', 'Name', 'Row', 'Kind', 'Request', 'Reply', 'Status', 'Run', 'Session', 'Note'],
+  // added 26 Nov 2026: bookings forwarded by email (Bookings.js, task 41)
+  'Bookings': ['Time', 'Ref', 'Trip', 'From', 'Email', 'Subject', 'Files', 'Text', 'Row', 'Visibility', 'Status', 'Removed']
 };
-var MEMBERS_TABS_VERSION = 'v5';  // bump when a tab is added above, so existing sheets get it on first use
+var MEMBERS_TABS_VERSION = 'v6';  // bump when a tab is added above, so existing sheets get it on first use
 var SESSION_DAYS = 60;            // how long a sign-in lasts (60 days, plan 22 Nov 2026)
 var SESSION_CACHE_SECONDS = 600;  // a checked session is trusted from the cache for 10 minutes
 

@@ -1239,5 +1239,96 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.sortRows_([{ row: 2, text: IB[1][2] }, { row: 9, text: 'Move dinner to 8pm' }]).expenses.join() === '2', 'a receipt sorts with the expenses');
 }
 
+// 19. Bookings by email, Show booking and the booking settings (Bookings.js, task 41)
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'org@example.com', 'Organiser', 'JY', '', '', 'Active']);
+  M.Members.push(['t-one', 'ka@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  M.Members.push(['t-one', 'mw@example.com', 'Can edit', 'MW', '', '', 'Active']);
+  M.Members.push(['t-one', 'vw@example.com', 'Viewer', '', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const O = 's:' + w.ctx.newSession_('org@example.com', 'x'), K = 's:' + w.ctx.newSession_('ka@example.com', 'x');
+  const MW = 's:' + w.ctx.newSession_('mw@example.com', 'x'), VW = 's:' + w.ctx.newSession_('vw@example.com', 'x');
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const made = {}, trashed = [];
+  let n = 0;
+  const fold = { getFoldersByName: () => iter([]), createFolder: () => fold,
+    createFile: b => { const id = 'bk' + (++n); made[id] = b; return { getId: () => id }; } };
+  w.ctx.DriveApp.getFileById = id => made[id] ? { getBlob: () => ({ getBytes: () => Array.from(Buffer.from(made[id].body || 'pdf')) }), setTrashed: () => trashed.push(id) } : { getParents: () => iter([fold]) };
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ body: typeof bytes === 'string' ? bytes : 'bin', mime, name,
+    getAs: m => ({ mime: m, body: typeof bytes === 'string' ? bytes : '', setName(x) { this.name = x; return this; } }) });
+
+  // the address is made the first time someone opens Bookings
+  let L = res(api('listBookings', ['t-one', K, []]));
+  check(/^test-trip-one-[a-z2-9]{4}@justfollow\.app$/.test(L.address) && L.files.length === 0 && !L.organiser, 'each trip gets a private address (test- on the test backend)');
+  check(res(api('listBookings', ['t-one', MW, []])).address === L.address, 'the address stays the same');
+  check(api('listBookings', ['t-one', VW, []]).error === 'viewonly', 'viewers (not travelling) don\'t see bookings');
+  const addr = L.address;
+
+  // the Email Worker posts a booking
+  check(api('receiveBooking', ['nope', addr, 'ka@example.com', 'x', 'y', []]).error === 'badcall', 'without BOOKING_SECRET nothing is accepted');
+  w.props.BOOKING_SECRET = 'sekret-123';
+  check(api('receiveBooking', ['wrong-12345', addr, 'ka@example.com', 'x', 'y', []]).error === 'badcall', 'a wrong secret is refused');
+  check(api('receiveBooking', ['sekret-123', 'test-nobody-abcd@justfollow.app', 'ka@example.com', 'x', 'y', []]).error === 'nothing', 'an address no trip uses: "nothing"');
+  const pdf = Buffer.from('%PDF voucher').toString('base64');
+  let r = res(api('receiveBooking', ['sekret-123', addr.toUpperCase(), 'Ka <KA@example.com>', 'Booking confirmed: Hotel Royal', 'Hotel Royal Hoi An\nRef HR-88213\n16 to 19 Jan',
+    [{ name: 'voucher.pdf', mime: 'application/pdf', data: pdf }, { name: 'x.exe', mime: 'application/x-msdownload', data: pdf }]]));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), IB = w.files[w.ctx.inboxId_(trip, false)].tabs.Inbox, last = IB[IB.length - 1];
+  check(r.trip === 't-one' && last[1] === 'KA' && last[3] === 'Waiting' && /^Add this booking to the plan: "Booking confirmed: Hotel Royal" \(forwarded email, 1 attachment/.test(last[2]), 'it becomes a Waiting request from the sender\'s label');
+  check(last[7].split('\n').length === 2 && /drive\.google\.com\/file\/d\/bk1\/view/.test(last[7]), 'column H links the email (as a PDF) and the PDF attachment; other file types are dropped');
+  check(made.bk1.mime === 'application/pdf' && /Hotel Royal Hoi An/.test(made.bk1.body) && made.bk2.mime === 'application/pdf', 'the email is saved as a PDF in the trip\'s Bookings folder, the attachment as it is');
+  const B = M.Bookings, bh = B[0];
+  check(B.length === 2 && B[1][bh.indexOf('Visibility')] === 'Everyone' && B[1][bh.indexOf('Status')] === 'Saved' && B[1][bh.indexOf('Email')] === 'ka@example.com', 'the booking is recorded, seen by Everyone by default');
+  const mail = M['Email log'].filter(x => x[2] === 'booking-saved');
+  check(mail.length === 1 && mail[0][1] === 'ka@example.com', 'the sender gets "Saved to <trip>" from hello@');
+  r = res(api('receiveBooking', ['sekret-123', addr, 'stranger@else.com', 'Flight VN123', 'Booking ref ZX9Q7P', []]));
+  check(IB[IB.length - 1][1] === 'Booking email', 'a sender who isn\'t on the trip is saved as "Booking email"');
+
+  // Show booking
+  L = res(api('listBookings', ['t-one', MW, ['HR-88213', 'ZX9Q7P', 'AB']]));
+  check(L.files.length === 2 && L.files[1].codes.join() === 'HR-88213' && L.files[0].codes.join() === 'ZX9Q7P' && !L.files[1].mine, 'each booking says which of the plan\'s codes it mentions');
+  const ref = L.files[1].ref;
+  const g = res(api('getBooking', ['t-one', MW, ref, 1]));
+  check(g.mime === 'application/pdf' && g.name === 'voucher.pdf' && g.data, 'a file opens through the backend');
+  check(api('getBooking', ['t-one', MW, ref, 5]).error === 'nothing' && api('getBooking', ['t-one', VW, ref, 0]).error === 'nothing', 'no such file, or a viewer: "nothing"');
+  // Only me
+  check(api('setBookingVisibility', ['t-one', MW, ref, true]).error === 'notorganiser', 'someone else can\'t change who sees it');
+  L = res(api('setBookingVisibility', ['t-one', K, ref, true]));
+  check(L.files.find(f => f.ref === ref).only && res(api('listBookings', ['t-one', MW, []])).files.length === 1, 'the sender can make it Only me, and others stop seeing it');
+  check(res(api('listBookings', ['t-one', O, []])).files.length === 2 && api('getBooking', ['t-one', MW, ref, 0]).error === 'nothing', 'the organiser still sees it; others can\'t open it');
+  check(res(api('listBookings', ['t-one', '1111', []])).files.length === 1, 'a trip-PIN phone sees only Everyone bookings');
+
+  // settings
+  check(api('setBookingSettings', ['t-one', K, 'sender', 30, false]).error === 'notorganiser', 'only the organiser changes the settings');
+  check(api('setBookingSettings', ['t-one', O, '', 45, false]).error === 'badcall', 'keep is 30, 90 or 365 days');
+  L = res(api('setBookingSettings', ['t-one', O, 'sender', 30, true]));
+  check(L.who === 'sender' && L.keep === 30 && L.address !== addr && L.organiser, 'who sees new bookings, how long to keep, and a new address');
+  check(api('receiveBooking', ['sekret-123', addr, 'ka@example.com', 'x', 'y', []]).error === 'nothing', 'the old address stops working');
+  res(api('receiveBooking', ['sekret-123', L.address, 'mw@example.com', 'Car rental', 'Ref CAR-1', []]));
+  check(B[B.length - 1][bh.indexOf('Visibility')] === 'Only me', 'new bookings follow "Sender and organiser"');
+
+  // keeping files after the trip (trip ended 20 Nov 2026; keep 30 days -> removed 20 Dec 2026)
+  const realNow = Date.now;
+  Date.now = () => new Date('2026-12-15T00:00:00Z').getTime();
+  const RD = global.Date;
+  global.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [RD.now()])); } static now() { return Date.now(); } };
+  w.ctx.Date = global.Date;
+  let c = w.ctx.cleanBookings();
+  check(c.warned === 1 && c.removed === 0 && M['Email log'].some(x => x[2] === 'bookings-removal' && x[1] === 'org@example.com'), 'a week before, the organiser is told when the files go');
+  c = w.ctx.cleanBookings();
+  check(c.warned === 0, 'the warning is sent once');
+  global.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [new RD('2026-12-21T00:00:00Z').getTime()])); } static now() { return new RD('2026-12-21T00:00:00Z').getTime(); } };
+  w.ctx.Date = global.Date;
+  c = w.ctx.cleanBookings();
+  global.Date = RD; w.ctx.Date = RD; Date.now = realNow;
+  check(c.removed === 3 && trashed.length === 4 && B.slice(1).every(x => x[bh.indexOf('Status')] === 'Removed'), 'on the day, the files go to Drive\'s bin and the bookings are marked Removed');
+  check(res(api('listBookings', ['t-one', O, []])).files.length === 0, 'removed bookings no longer show');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
