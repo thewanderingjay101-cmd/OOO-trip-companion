@@ -565,6 +565,39 @@ function tripsSheet(world, withOrganiser) {
   check(fired2.length === f0 + 1, 'no second auto run while that one is going');
   wl = res(api('setAutoApply', ['t-one', S, false]));
   check(wl.auto === false, 'and it can be switched off');
+  // expense routing (26 Nov 2026): with EXPENSE_FIRE_* set, expense rows go to the expense task, the rest to Apply now
+  M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+  w.files[ib].tabs.Inbox.forEach(r => { if (r[3] === 'Waiting') r[3] = 'Done'; });
+  w.files[ib].tabs.Inbox.push(['2026-11-22 13:00', 'KA', 'Lunch 450 baht paid by KA', 'Waiting', '', '', ''], ['2026-11-22 13:01', 'KA', 'Move dinner to 8pm', 'Waiting', '', '', '']);
+  const xRow = w.files[ib].tabs.Inbox.length - 1, pRow = xRow + 1;
+  w.props.EXPENSE_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01EXP/fire'; w.props.EXPENSE_FIRE_TOKEN = 'sk-ant-oat01-e';
+  const fired3 = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired3.push({ url, text: JSON.parse(o.payload).text }); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_' + fired3.length + '"}' }; } };
+  const e0 = res(api('getWallet', ['t-one', S])).balance, r0 = M.Runs.length;
+  wl = res(api('applyNow', ['t-one', S]));
+  const xRun = M.Runs[r0], pRun = M.Runs[r0 + 1];
+  check(fired3.length === 2 && /trig_01EXP/.test(fired3[0].url) && /trig_01ABC/.test(fired3[1].url), 'a mix starts two runs: the expense task and the Apply now task');
+  check(new RegExp('Waiting rows: ' + xRow + '\\.').test(fired3[0].text) && /^Expenses from Apply now/.test(fired3[0].text) && /Apply only these rows/.test(fired3[0].text), 'the expense task gets only the expense row');
+  check(new RegExp('Waiting rows: ' + pRow + '\\.').test(fired3[1].text) && /Apply only these rows/.test(fired3[1].text), 'the Apply now task gets only the plan change, and leaves the expense alone');
+  check(wl.balance === e0 - 1 && xRun[rh.indexOf('Credits')] === 0 && pRun[rh.indexOf('Credits')] === 1 && /Expenses, same Apply as/.test(xRun[rh.indexOf('Note')]), 'still 1 credit; both runs are on the Runs tab');
+  // expenses only: one expense run, carrying the credit
+  M.Runs.forEach((r, i) => { if (i) r[rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z'; });
+  w.files[ib].tabs.Inbox.forEach(r => { if (r[3] === 'Waiting') r[3] = 'Done'; });
+  w.files[ib].tabs.Inbox.push(['2026-11-22 14:00', 'KA', 'Taxi 120k VND, split KA and JY', 'Waiting', '', '', '']);
+  fired3.length = 0;
+  res(api('applyNow', ['t-one', S]));
+  const xOnly = M.Runs[M.Runs.length - 1];
+  check(fired3.length === 1 && /trig_01EXP/.test(fired3[0].url) && xOnly[rh.indexOf('Credits')] === 1 && xOnly[rh.indexOf('Note')] === 'Expenses', 'expenses only: one expense run');
+  // the expense task can't start: everything goes to the Apply now task
+  M.Runs.forEach((r, i) => { if (i) r[rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z'; });
+  w.files[ib].tabs.Inbox.forEach(r => { if (r[3] === 'Waiting') r[3] = 'Done'; });
+  w.files[ib].tabs.Inbox.push(['2026-11-22 15:00', 'KA', 'Dinner ¥8,400 paid by KA', 'Waiting', '', '', '']);
+  fired3.length = 0;
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired3.push({ url, text: JSON.parse(o.payload).text }); return /EXP/.test(url) ? { getResponseCode: () => 429, getContentText: () => '{}' } : { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  wl = res(api('applyNow', ['t-one', S]));
+  check(wl.applied.status === 'Started' && fired3.length === 2 && /trig_01ABC/.test(fired3[1].url), 'the expense task can\'t start: the Apply now task takes it');
+  check(w.ctx.isExpense_('Lunch 450 baht paid by JY') && w.ctx.isExpense_('MW owes JY 500 baht') && !w.ctx.isExpense_('Cancel the 500 baht boat tour') && !w.ctx.isExpense_('Book a table, 50 usd each') && !w.ctx.isExpense_('Add a beach day'), 'the sorter: money and no plan words is an expense; anything else goes to Sonnet');
+  delete w.props.EXPENSE_FIRE_URL; delete w.props.EXPENSE_FIRE_TOKEN;
   // live with CREDITS unset: nothing here runs and openTrip doesn't offer it
   delete w.props.APP_ENV;
   check(api('getWallet', ['t-one', S]).error === 'creditsoff', 'live backend without CREDITS = on: no wallet');
