@@ -301,6 +301,8 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .hero-num .val small { font-size: 16px; font-weight: 600; color: var(--ink-3); margin-left: 4px; }
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-2); align-self: flex-start; }
 .seg button { border: 0; background: transparent; min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.seg.seg4 { max-width: 100%; overflow-x: auto; }
+.seg.seg4 button { padding: 0 9px; font-size: 13px; white-space: nowrap; flex: none; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .pay { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; }
 .pay:first-child { border-top: 0; }
@@ -484,6 +486,12 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .nextup .nu-h b { font-size: 16px; }
 .nubar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .nubar i { display: block; height: 100%; background: var(--duck); border-radius: 999px; }
+.nu-auto { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); min-height: 32px; }
+.nu-auto input, .pick input { width: 18px; height: 18px; accent-color: var(--duck); flex: none; }
+.pick-l { display: flex; flex-direction: column; max-height: 50vh; overflow-y: auto; }
+.pick { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.pick:first-child { border-top: 0; }
+.pick input { margin-top: 2px; }
 .wal-f { display: flex; flex-direction: column; gap: 10px; }
 .wal-f input { font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); }
 .gift-ppl { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -1923,15 +1931,18 @@ function startApp(DATA) {
     return fallback + refT(err);
   }
   // Apply now (task 20): 1 credit from the person who taps it applies everything waiting on the trip
-  function applyNow() {
+  // pick (Choose…): the row numbers to apply; the rest keep waiting
+  function applyNow(pick) {
     if (state.applying) return;
     state.applying = true; state.offerApply = 0; drawChat(); render();
-    callServer('applyNow', [window.__tripKey || META.key, window.__tripCred],
+    var args = [window.__tripKey || META.key, window.__tripCred];
+    if (pick) args.push(pick);
+    callServer('applyNow', args,
       function (json) {
         var r = JSON.parse(json), a = r.applied || {};
         state.applying = false; state.wallet = r;
         if (a.already) state.toast = 'Already on it. No extra credit used.';
-        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; }
+        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = (pick ? 'Applying ' + a.rows + ' of them. The rest keep waiting. ' : '') + 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; }
         else if (a.status === 'Failed') state.toast = 'Hit a snag, so no credit used. Try again in a bit.';
         else state.toast = '1 credit used. Beta: updates aren\'t hooked up yet.';
         render();
@@ -1970,12 +1981,61 @@ function startApp(DATA) {
       (bal !== null ? '<span class="hint" style="margin:0">' + balN(W) + '</span>' : '') + '</div>' +
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
     if (runningNow()) h += '<p class="hint">Updating now. Pull down in a few minutes.</p>';
-    else if (n) h += '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply all · 1 credit') + '</button>';
+    else if (n) {
+      h += '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply all · 1 credit') + '</button>';
+      if (n > 1 && !state.applying) h += '<button type="button" class="linkbtn" data-apply-choose style="align-self:flex-start">Choose which to apply…</button>';
+    }
     else h += '<p class="hint">All caught up. Nothing waiting.</p>';
+    if (W) h += '<label class="nu-auto"><input type="checkbox" data-auto-apply' + (W.auto ? ' checked' : '') + (state.autoBusy ? ' disabled' : '') + '>' +
+      '<span>Apply by itself at ' + cap + ' waiting, using my credits</span></label>';
     return h + '</section>';
   }
+  // Choose… (task 20): tick which waiting requests to apply; urgent ones start ticked, the rest keep waiting
+  function chooseSheet() {
+    var wait = waitingAll(), pick = state.applyPick;
+    if (!pick) { pick = {}; wait.forEach(function (m) { if (isUrgent(m.text)) pick[m.row] = true; }); state.applyPick = pick; }
+    var k = wait.filter(function (m) { return pick[m.row]; }).length;
+    sheetOpen('<form class="wal-f" id="choose-f"><h3>Choose what to apply</h3><p class="hint">One credit applies the ones you tick. The rest keep waiting.</p>' +
+      '<div class="pick-l">' + wait.map(function (m) {
+        return '<label class="pick"><input type="checkbox" data-pick="' + m.row + '"' + (pick[m.row] ? ' checked' : '') + '><span><b>' + esc(m.from) + '</b>' +
+          (isUrgent(m.text) ? ' <span class="st ask">Urgent</span>' : '') + '<br>' + esc(snip(plainText(m.text), 120)) + '</span></label>';
+      }).join('') + '</div>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (k ? '' : ' disabled') + '>' + (k ? 'Apply ' + k + ' · 1 credit' : 'Tick at least one') + '</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+  }
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (el.hasAttribute && el.hasAttribute('data-pick')) {
+      state.applyPick = state.applyPick || {};
+      state.applyPick[el.getAttribute('data-pick')] = el.checked;
+      var k = waitingAll().filter(function (m) { return state.applyPick[m.row]; }).length, b = document.querySelector('#choose-f [type=submit]');
+      if (b) { b.disabled = !k; b.textContent = k ? 'Apply ' + k + ' · 1 credit' : 'Tick at least one'; }
+      return;
+    }
+    if (el.hasAttribute && el.hasAttribute('data-auto-apply')) {
+      if (state.autoBusy) return;
+      var on = el.checked;
+      state.autoBusy = true; render();
+      callServer('setAutoApply', [window.__tripKey || META.key, window.__tripCred, on],
+        function (json) {
+          state.autoBusy = false; state.wallet = JSON.parse(json);
+          state.toast = on ? 'Auto-apply on. When ' + ((state.wallet && state.wallet.batch) || 15) + ' requests are waiting, one of your credits applies them.' : 'Auto-apply off.';
+          render();
+        },
+        function (err) { state.autoBusy = false; state.toast = walErr(err, 'Couldn\'t change that. Try again.'); render(); });
+    }
+  });
+  document.addEventListener('submit', function (e) {
+    if (e.target.id !== 'choose-f') return;
+    e.preventDefault();
+    var pick = state.applyPick || {}, rows = waitingAll().filter(function (m) { return pick[m.row]; }).map(function (m) { return m.row; });
+    if (!rows.length) return;
+    sheetClose(); state.applyPick = null;
+    applyNow(rows);
+  });
   function walletClick(e) {
     var el;
+    if (e.target.closest('[data-apply-choose]')) { state.applyPick = null; chooseSheet(); return true; }
     if (e.target.closest('[data-apply-now]')) { applyNow(); return true; }
     if (e.target.closest('[data-apply-later]')) { state.offerApply = 0; state.toast = 'Saved. It waits in My requests until someone taps Apply.'; drawChat(); return true; }
     if (e.target.closest('[data-wal-all]')) { state.walletAll = !state.walletAll; render(); return true; }
@@ -2204,10 +2264,15 @@ function startApp(DATA) {
     done: ['Done', 'done'], skipped: ['Not done', 'no'], 'not done': ['Not done', 'no']
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
+  // Urgent (task 20): the sender ticks Urgent and the message is saved starting "Urgent: ", so the run and Choose… see it
+  var URGENT_RE = /^urgent:\s*/i;
+  function isUrgent(t) { return URGENT_RE.test(String(t || '')); }
+  function plainText(t) { return String(t || '').replace(URGENT_RE, ''); }
   function isOpen(m) { var c = reqState(m)[1]; return c === 'wait' || c === 'vote' || c === 'ask' || c === 'asking'; }
   // no scheduled runs any more (JY, 22 Nov 2026): requests wait until someone taps Apply (or the organiser applies them)
 
-  function reqHtml(m) {
+  // others: true in the organiser's Everyone list, which names the sender and has no Reply (that's the sender's to answer)
+  function reqHtml(m, others) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
@@ -2221,10 +2286,10 @@ function startApp(DATA) {
       var v = voteForRow(m.row);
       res = v ? v.counts[0] + ' yes, ' + v.counts[1] + ' no so far. Voting closes ' + voteWhen(v.closes) + '.' : (m.reply || 'The group is voting on this.');
     }
-    return '<div class="req"><div class="req-h"><span>' + esc(m.time) + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
-      (orig ? '<div class="mq">↪ Re: ' + esc(snip(orig.text, 80)) + '</div>' : '') +
-      '<p>' + esc(m.text) + '</p>' + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
-      (st[1] === 'ask' ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') + '</div>';
+    return '<div class="req"><div class="req-h"><span>' + (others ? '<b>' + esc(m.from) + '</b> · ' : '') + esc(m.time) + (isUrgent(m.text) && st[1] === 'wait' ? ' · <b style="color:var(--persimmon)">Urgent</b>' : '') + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
+      (orig ? '<div class="mq">↪ Re: ' + esc(snip(plainText(orig.text), 80)) + '</div>' : '') +
+      '<p>' + esc(plainText(m.text)) + '</p>' + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
+      (st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') + '</div>';
   }
   function renderRequests() {
     if (!CAN_RUN) return '<section class="section"><h3>My requests</h3><p class="hint">Requests work in the web app link only.</p></section>';
@@ -2235,12 +2300,20 @@ function startApp(DATA) {
     if (state.inbox === null) { loadInbox(); return '<section class="section"><p class="hint">Loading your requests…</p></section>'; }
     var mine = state.inbox.filter(function (m) { return m.from === state.me; }).reverse();
     var open = mine.filter(isOpen), done = mine.filter(function (m) { return !isOpen(m); });
-    var f = state.reqFilter || 'all', list = f === 'open' ? open : f === 'done' ? done : mine;
+    // Everyone (JY, 26 Nov 2026): the organiser sees every request on the trip with who sent it. Questions to
+    // Claude stay private to the asker: the server doesn't send other people's (inboxFor_), and q marks my own.
+    var org = isOrganiser(), all = org ? state.inbox.filter(function (m) { return !m.q; }).reverse() : [];
+    var f = state.reqFilter || 'all';
+    if (f === 'everyone' && !org) f = 'all';
+    var list = f === 'open' ? open : f === 'done' ? done : f === 'everyone' ? all : mine;
     var h = DATA.credits ? renderNextUp() : '';
-    h += '<div class="seg" role="group" aria-label="Show">' + [['all', 'All', mine.length], ['open', 'Open', open.length], ['done', 'Finished', done.length]].map(function (o) {
+    var segs = [['all', 'All', mine.length], ['open', 'Open', open.length], ['done', 'Finished', done.length]];
+    if (org) segs.push(['everyone', 'Everyone', all.length]);
+    h += '<div class="seg' + (org ? ' seg4' : '') + '" role="group" aria-label="Show">' + segs.map(function (o) {
       return '<button type="button" data-req="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + ' · ' + o[2] + '</button>';
     }).join('') + '</div>';
-    h += '<section class="section">' + (list.length ? '<div>' + list.map(reqHtml).join('') + '</div>' :
+    if (f === 'everyone') h += '<p class="hint" style="margin:0 0 8px">Every request on the trip, newest first. Questions to Claude stay private to whoever asked.</p>';
+    h += '<section class="section">' + (list.length ? '<div>' + list.map(function (m) { return reqHtml(m, f === 'everyone' && m.from !== state.me); }).join('') + '</div>' :
       '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' + (mine.length ? 'Nothing here.' : 'Nothing sent yet. Type below to suggest a change or log an expense.') + '</p></div>') + '</section>';
     h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests wait here until your organiser applies them.') + ' Tap Finished to see the ones already done.</p>';
     return h;
@@ -2249,7 +2322,7 @@ function startApp(DATA) {
   function loadInbox() {
     if (inboxLoading || !CAN_RUN || !window.__tripCred) return;
     inboxLoading = true;
-    callServer('getInbox', [window.__tripKey || META.key, window.__tripCred],
+    callServer('getInbox', [window.__tripKey || META.key, window.__tripCred, state.me || ''],
       function (json) { inboxLoading = false; state.inbox = JSON.parse(json); render(); pollAsks(); },
       function () { inboxLoading = false; state.inbox = state.inbox || []; if (state.tab === 'requests') { state.toast = "Couldn't load messages. Pull down to try again."; } render(); });
   }
@@ -2329,11 +2402,12 @@ function startApp(DATA) {
         });
       return;
     }
-    callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, text, state.replyTo || 0],
+    var urgent = !!(DATA.credits && state.urgent && !state.replyTo && state.tab !== 'expenses');
+    callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, (urgent ? 'Urgent: ' : '') + text, state.replyTo || 0],
       function (json) {
-        state.sending = false; state.draft = ''; state.replyTo = 0; state.askClaude = null; state.inbox = JSON.parse(json);
+        state.sending = false; state.draft = ''; state.replyTo = 0; state.askClaude = null; state.urgent = false; state.inbox = JSON.parse(json);
         state.toast = 'Got it. Logged. Quack. It’ll be applied when your organiser runs the updates.';
-        if (DATA.credits) { state.toast = 'Got it. Quack.'; state.offerApply = Date.now(); }
+        if (DATA.credits) { state.toast = urgent ? 'Got it, marked urgent.' : 'Got it. Quack.'; state.offerApply = Date.now(); state.wallet = undefined; }
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render();
       },
@@ -2379,7 +2453,8 @@ function startApp(DATA) {
     var ac = askingClaude();
     el.innerHTML = (DATA.ask && !state.ask ? '<button type="button" class="chip" data-ask-claude aria-pressed="' + ac + '">' + (ac ? '✓ ' : '') + 'Ask Claude</button>' : '') +
       (ac ? '<span class="hint" style="margin:0">Answered just for you. The plan stays as it is.</span>' :
-      '<button type="button" class="chip" data-ask aria-pressed="' + !!state.ask + '">' + (state.ask ? '✓ ' : '') + 'Ask the group first</button>') +
+      '<button type="button" class="chip" data-ask aria-pressed="' + !!state.ask + '">' + (state.ask ? '✓ ' : '') + 'Ask the group first</button>' +
+      (DATA.credits && !state.ask ? '<button type="button" class="chip" data-urgent aria-pressed="' + !!state.urgent + '">' + (state.urgent ? '✓ ' : '') + 'Urgent</button>' : '')) +
       (state.ask ? '<span class="hint" style="margin:0">Closes</span>' + ASK_CLOSE.map(function (o) {
         return '<button type="button" class="chip" data-ask-close="' + o[0] + '" aria-pressed="' + (state.askClose === o[0]) + '">' + o[1] + '</button>';
       }).join('') : '');
@@ -2964,6 +3039,7 @@ function startApp(DATA) {
     var rq = e.target.closest('[data-req]');
     if (rq) { state.reqFilter = rq.getAttribute('data-req'); render(); return; }
     if (e.target.closest('[data-ask-claude]')) { state.askClaude = !askingClaude(); drawChat(); return; }
+    if (e.target.closest('[data-urgent]')) { state.urgent = !state.urgent; drawChat(); return; }
     var ab = e.target.closest('[data-ask]');
     if (ab) { state.ask = !state.ask; drawChat(); return; }
     var ac = e.target.closest('[data-ask-close]');

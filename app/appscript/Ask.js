@@ -43,6 +43,41 @@ function fireAsk_(trip, inbox, rows) {
 }
 
 function lastAskFire_(trip) { return Number(CacheService.getScriptCache().get('askfire-' + trip.key) || 0); }
+
+/**
+ * When the question task was last started on this trip: the later of the cache mark and the newest Started or
+ * Retried row on the Questions tab. The cache alone isn't enough: on 23 Nov 2026 three starts within a second
+ * (Retried, Started, Retried) each missed the others' cache mark. Call it while holding the script lock, after
+ * which the Questions tab is the source of truth, because every start writes its row before the lock is released.
+ */
+function lastAskStart_(trip, qrows) {
+  var t = lastAskFire_(trip);
+  (qrows || membersRows_('Questions')).forEach(function (r) {
+    if (r.Trip !== trip.key || (r.Status !== 'Started' && r.Status !== 'Retried')) return;
+    var ms = new Date(r.Time).getTime();
+    if (ms > t) t = ms;
+  });
+  return t;
+}
+/**
+ * Questions are private to the asker (JY, 26 Nov 2026): every inbox list the server sends leaves out other
+ * people's questions and their answers. A question is a row listed on the Questions tab for this trip (Row can
+ * be a comma list on Retried rows) or a row still Asking. Each kept row gets q: true when it is a question.
+ * me is the viewer: a signed-in member's own name always wins over the name the page sends.
+ */
+function inboxFor_(trip, rows, me, qrows) {
+  var who = ACCESS && ACCESS.kind === 'session' ? String(ACCESS.name || '') : String(me || '').trim();
+  var qs = {};
+  (qrows || membersRows_('Questions')).forEach(function (r) {
+    if (r.Trip !== trip.key) return;
+    String(r.Row || '').split(',').forEach(function (n) { n = Math.floor(Number(n) || 0); if (n) qs[n] = true; });
+  });
+  return rows.filter(function (m) {
+    var q = !!qs[m.row] || String(m.status).trim().toLowerCase() === 'asking';
+    if (q) m.q = true;
+    return !q || (who && m.from === who);
+  }).slice(-150);
+}
 /** Marks the task as started on this trip now (before the call, so a second caller doesn't start it too). */
 function claimAskFire_(trip) { CacheService.getScriptCache().put('askfire-' + trip.key, String(Date.now()), 900); }
 
@@ -65,7 +100,8 @@ function askQuestion(key, cred, from, text) {
   lock.waitLock(20000);
   try {
     var today = isoDay_(new Date());
-    var mine = membersRows_('Questions').filter(function (r) {
+    var asked = membersRows_('Questions');
+    var mine = asked.filter(function (r) {
       if (String(r.Time || '').slice(0, 10) !== today) return false;
       return signed ? normEmail_(r.Email) === email : (r.Trip === trip.key && !r.Email && r.Name === from);
     });
@@ -85,7 +121,7 @@ function askQuestion(key, cred, from, text) {
       { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
     var rows = inboxRows_(id), status = 'Started', session = '', note = '';
     var row = rows.length ? rows[rows.length - 1].row : '';
-    if (Date.now() - lastAskFire_(trip) < ASK_BATCH_MS) { status = 'Joined'; note = 'Picked up by the run started just before'; }
+    if (Date.now() - lastAskStart_(trip, asked) < ASK_BATCH_MS) { status = 'Joined'; note = 'Picked up by the run started just before'; }
     else {
       claimAskFire_(trip);
       try { session = fireAsk_(trip, id, askRows_(rows)); }
@@ -103,7 +139,7 @@ function askQuestion(key, cred, from, text) {
     membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': ref, 'Trip': trip.key, 'Email': email, 'Name': from, 'Row': row,
       'Credits': pay && status !== 'Failed' ? ASK_COST : 0, 'Status': status, 'Session': session === 'started' ? '' : session, 'Note': note });
     var left = credits ? Math.max(0, ASK_FREE - freeUsed - (pay || status === 'Failed' ? 0 : 1)) : null;
-    return JSON.stringify({ inbox: rows.slice(-150), free: left, charged: !!(pay && status !== 'Failed'), status: status });
+    return JSON.stringify({ inbox: inboxFor_(trip, rows, from, asked), free: left, charged: !!(pay && status !== 'Failed'), status: status });
   } finally { lock.releaseLock(); }
 }
 
@@ -122,7 +158,7 @@ function retryAsks_(trip, id, rows) {
     // only one caller starts it: skip if askQuestion or another read holds the lock, and claim the start first
     lock = LockService.getScriptLock();
     if (!lock.tryLock(100)) { lock = null; return; }
-    if (Date.now() - lastAskFire_(trip) < ASK_RETRY_MS) return;
+    if (Date.now() - lastAskStart_(trip) < ASK_RETRY_MS) return;  // the sheet, not just the cache (see lastAskStart_)
     claimAskFire_(trip);
     var session = fireAsk_(trip, id, askRows_(rows));
     membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': newRef_('ASK'), 'Trip': trip.key, 'Row': askRows_(rows).join(','),

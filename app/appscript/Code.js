@@ -225,7 +225,7 @@ function doGet(e) {
 var API_FNS = {
   openTrip: function (a) { return openTrip(a[0], a[1], a[2], a[3] === true); },  // never 'cache' from outside
   refreshTrip: function (a) { return refreshTrip(a[0], a[1]); },
-  getInbox: function (a) { return getInbox(a[0], a[1]); },
+  getInbox: function (a) { return getInbox(a[0], a[1], a[2]); },
   postInbox: function (a) { return postInbox(a[0], a[1], a[2], a[3], a[4]); },
   getVotes: function (a) { return getVotes(a[0], a[1]); },
   startVote: function (a) { return startVote(a[0], a[1], a[2], a[3], a[4]); },
@@ -260,7 +260,8 @@ var API_FNS = {
   getWallet: function (a) { return getWallet(a[0], a[1]); },
   buyCredits: function (a) { return buyCredits(a[0], a[1], a[2]); },
   giftCredits: function (a) { return giftCredits(a[0], a[1], a[2], a[3]); },
-  applyNow: function (a) { return applyNow(a[0], a[1]); },
+  applyNow: function (a) { return applyNow(a[0], a[1], a[2]); },
+  setAutoApply: function (a) { return setAutoApply(a[0], a[1], a[2]); },
   // questions answered by Claude (Ask.js, task 12)
   askQuestion: function (a) { return askQuestion(a[0], a[1], a[2], a[3]); }
 };
@@ -286,6 +287,8 @@ function doPost(e) {
         if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).slice(0, 20).forEach(function (k) { t[String(k).slice(0, 200)] = String(v[k] == null ? '' : v[k]).slice(0, 40); });
         return t;
       }
+      // Apply now's Choose… rows (3rd arg): up to 200 row numbers
+      if (req.fn === 'applyNow' && i === 2) return Array.isArray(v) ? v.slice(0, 200).map(function (r) { return Math.floor(Number(r) || 0); }) : null;
       // the trip picture (setTripIcon, 3rd arg) is a small image data URL; one character over its cap and it is refused
       return String(v == null ? '' : v).slice(0, req.fn === 'setTripIcon' && i === 2 ? TRIP_ICON_MAX + 1 : 2000);
     });
@@ -589,14 +592,15 @@ function inboxRows_(id) {
   }).filter(function (m) { return m.text; });
 }
 
-/** Latest inbox messages for the app (newest last). */
-function getInbox(key, cred) {
+/** Latest inbox messages for the app (newest last), without other people's questions (inboxFor_, Ask.js).
+ * me is the name this phone sends under (people who opened the trip with its PIN); a signed-in member's own name wins. */
+function getInbox(key, cred, me) {
   var trip = checkAccess_(key, cred);
   var id = inboxId_(trip, false);
   if (!id) return '[]';
   var rows = inboxRows_(id);
   retryAsks_(trip, id, rows);  // a question nobody has answered for a while gets the task started again (Ask.js)
-  return JSON.stringify(rows.slice(-150));
+  return JSON.stringify(inboxFor_(trip, rows, me));
 }
 
 /** Adds one message. from must be a traveller name the app offered; text up to 1500 characters.
@@ -617,7 +621,8 @@ function postInbox(key, cred, from, text, re) {
   // a leading = + - @ would be read as a formula; RAW input keeps it as text anyway
   Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Waiting', '', '', re]] }, id, 'Inbox!A:G',
     { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
-  return JSON.stringify(inboxRows_(id).slice(-150));
+  autoApply_(trip, id);  // the 15th waiting request starts a run for whoever switched auto-apply on (Credits.js)
+  return JSON.stringify(inboxFor_(trip, inboxRows_(id), from));
 }
 
 /** Creates the trip's inbox the first time the trip is opened, so new trips need no setup step. Never fails the open. */

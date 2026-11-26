@@ -184,7 +184,7 @@ function startVote(key, cred, from, text, closes) {
   var vid = 'V' + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase();
   membersAppend_('Votes', { 'Vote': vid, 'Trip': trip.key, 'Question': text, 'Options': JSON.stringify(VOTE_OPTIONS),
     'Created by': from, 'Created': new Date().toISOString(), 'Closes': when.toISOString(), 'Status': 'Open', 'Result': '', 'Inbox row': row });
-  return JSON.stringify({ inbox: inboxRows_(id).slice(-150), vote: vid });
+  return JSON.stringify({ inbox: inboxFor_(trip, inboxRows_(id), from), vote: vid });
 }
 
 /** One person's vote (changing it replaces the earlier one) while the vote is open. */

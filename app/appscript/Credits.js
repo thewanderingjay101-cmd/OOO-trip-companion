@@ -175,7 +175,7 @@ function walletFor_(trip, email) {
     if (first.lapses < '9999') soon = { n: n, on: first.lapses };
   }
   return { on: true, balance: st.balance, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
-    cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key) };
+    cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key), auto: autoApplyList_(trip).emails.indexOf(email) >= 0 };
 }
 
 /** API: the signed-in person's wallet. */
@@ -300,59 +300,138 @@ function fireTask_(urlProp, tokenProp, text) {
   return String(body.claude_code_session_url || 'started');
 }
 
-/** Starts the trip inbox run now through its API trigger. Returns the session link, or '' when not set up. Throws on failure. */
-function fireRun_(trip, runId, rows, email) {
+/**
+ * Starts the trip inbox run now through its API trigger. Returns the session link, or '' when not set up. Throws on failure.
+ * only: the rows are a choice (Choose…, or the first RUN_BATCH for auto-apply), so the run must leave the other Waiting rows alone.
+ */
+function fireRun_(trip, runId, rows, email, only, auto) {
   var inbox = inboxId_(trip, false);
   return fireTask_('RUN_FIRE_URL', 'RUN_FIRE_TOKEN', 'Apply now from the Just Follow app (run ' + runId + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
     'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
     '. Expense sheet id: ' + (trip.sheet || '') + '. Waiting rows: ' + rows.join(', ') + '. ' +
-    'Tapped by a signed-in member who paid ' + RUN_COST + ' credit. Process this inbox now, whatever the time.');
+    (only ? 'Apply only these rows: leave every other Waiting row as it is, and do not pick up rows that turn Waiting during the run. ' : '') +
+    (auto ? 'Started by auto-apply at ' + RUN_BATCH + ' waiting requests, paid with ' + RUN_COST + ' credit of a member who switched it on. '
+      : 'Tapped by a signed-in member who paid ' + RUN_COST + ' credit. ') + 'Process this inbox now, whatever the time.');
+}
+
+/** The trip's Waiting rows, oldest first: [{row, text}]. */
+function waitingRows_(id) {
+  return id ? inboxRows_(id).filter(function (m) { return String(m.status || 'Waiting').trim().toLowerCase() === 'waiting'; })
+    .map(function (m) { return { row: m.row, text: m.text }; }) : [];
+}
+
+/** A run started on the trip in the last RUN_AGAIN_MS (so a second one isn't charged or started). */
+function runGoing_(tripKey) {
+  var prev = lastRun_(tripKey);
+  return !!(prev && prev.status === 'Started' && Date.now() - new Date(prev.time).getTime() < RUN_AGAIN_MS);
 }
 
 /**
- * API: Apply now. Charges the tapper 1 credit and starts the run for every Waiting row on the trip.
- * No waiting rows: 'nothing' (no charge). A run started on this trip in the last 10 minutes: not charged again.
+ * Charges email 1 credit and starts the run for these rows. Call it holding the script lock.
+ * Returns the status (Started, Queued or Failed). A run that can't start is refunded. Throws 'nocredits'.
  */
-function applyNow(key, cred) {
+function startRun_(trip, email, rows, only, auto) {
+  var today = isoDay_(new Date());
+  var parts = creditTake_(creditState_(email, today), RUN_COST);
+  var runId = newRef_('RUN');
+  creditRow_({ email: email, change: -RUN_COST, source: 'Run', ref: runId, trip: trip.key, by: email,
+    note: (auto ? 'Auto-apply · ' : 'Apply now · ') + rows.length + ' request' + (rows.length === 1 ? '' : 's') });
+  var status = 'Queued', session = '', note = auto ? 'Auto-applied at ' + RUN_BATCH + ' waiting' : only ? 'Chosen requests only' : '';
+  try {
+    session = fireRun_(trip, runId, rows, email, only, auto);
+    if (session) status = 'Started';
+    else note = 'No run trigger set up (RUN_FIRE_URL)';
+  } catch (err) {
+    // couldn't start it: give the credit back (same lapse date) and leave the rows waiting
+    status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
+    parts.forEach(function (pt) {
+      creditRow_({ email: email, change: pt.n, source: 'Refund', ref: runId, trip: trip.key, lapses: pt.lapses, note: 'Run couldn\'t start' });
+    });
+    logError_(err, { fn: auto ? 'autoApply' : 'applyNow', trip: trip.key, detail: note });
+  }
+  membersAppend_('Runs', { 'Time': isoNow_(), 'Run': runId, 'Trip': trip.key, 'Email': email, 'Rows': rows.join(','),
+    'Credits': status === 'Failed' ? 0 : RUN_COST, 'Status': status, 'Session': session === 'started' ? '' : session, 'Note': note });
+  return status;
+}
+
+/**
+ * API: Apply now. Charges the tapper 1 credit and starts the run for the trip's Waiting rows.
+ * pick (optional, Choose…): the row numbers to apply; the rest keep waiting. Rows that aren't Waiting are ignored.
+ * Nothing to apply: 'nothing' (no charge). A run started on this trip in the last 10 minutes: not charged again.
+ */
+function applyNow(key, cred, pick) {
   var trip = creditAccess_(key, cred);
   writeAs_('');  // view only and viewers can't apply updates
-  var id = inboxId_(trip, false);
-  var rows = id ? inboxRows_(id).filter(function (m) { return String(m.status || 'Waiting').trim().toLowerCase() === 'waiting'; })
-    .map(function (m) { return m.row; }) : [];
+  var all = waitingRows_(inboxId_(trip, false)).map(function (m) { return m.row; }), rows = all;
+  if (Array.isArray(pick)) {
+    var want = {};
+    pick.forEach(function (r) { want[Math.floor(Number(r) || 0)] = true; });
+    rows = all.filter(function (r) { return want[r]; });
+  }
   if (!rows.length) throw new Error('nothing');
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  var runId, charged = false, out;
+  var out;
   try {
-    var prev = lastRun_(trip.key);
-    if (prev && prev.status === 'Started' && Date.now() - new Date(prev.time).getTime() < RUN_AGAIN_MS) {
+    if (runGoing_(trip.key)) {
       out = walletFor_(trip, ACCESS.email);
       out.applied = { already: true, rows: rows.length, status: 'Started' };
       return JSON.stringify(out);
     }
-    var today = isoDay_(new Date());
-    var parts = creditTake_(creditState_(ACCESS.email, today), RUN_COST);
-    runId = newRef_('RUN');
-    creditRow_({ email: ACCESS.email, change: -RUN_COST, source: 'Run', ref: runId, trip: trip.key, by: ACCESS.email,
-      note: 'Apply now · ' + rows.length + ' request' + (rows.length === 1 ? '' : 's') });
-    charged = parts;
-    var status = 'Queued', session = '', note = '';
-    try {
-      session = fireRun_(trip, runId, rows, ACCESS.email);
-      if (session) status = 'Started';
-      else note = 'No run trigger set up (RUN_FIRE_URL): waits for the next scheduled run';
-    } catch (err) {
-      // couldn't start it: give the credit back (same lapse date) and leave the rows for the next scheduled run
-      status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
-      charged.forEach(function (pt) {
-        creditRow_({ email: ACCESS.email, change: pt.n, source: 'Refund', ref: runId, trip: trip.key, lapses: pt.lapses, note: 'Run couldn\'t start' });
-      });
-      logError_(err, { fn: 'applyNow', trip: trip.key, detail: note });
-    }
-    membersAppend_('Runs', { 'Time': isoNow_(), 'Run': runId, 'Trip': trip.key, 'Email': ACCESS.email, 'Rows': rows.join(','),
-      'Credits': status === 'Failed' ? 0 : RUN_COST, 'Status': status, 'Session': session === 'started' ? '' : session, 'Note': note });
+    var status = startRun_(trip, ACCESS.email, rows, rows.length < all.length, false);
     out = walletFor_(trip, ACCESS.email);
     out.applied = { rows: rows.length, status: status };
     return JSON.stringify(out);
   } finally { lock.releaseLock(); }
+}
+
+/* Auto-apply at 15 (task 20, 26 Nov 2026): a signed-in member can switch it on for a trip. When a request makes the
+   trip's Waiting count reach RUN_BATCH, the first of them (in the order they switched it on) who is still on the trip
+   and has a credit pays for one run of the oldest RUN_BATCH rows. Stored in Trip settings as Setting "Auto apply",
+   Value = the emails, comma separated. */
+function autoApplyList_(trip) {
+  var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'auto apply'; })[0];
+  return { row: row, emails: String(row ? row.Value : '').split(',').map(normEmail_).filter(String) };
+}
+
+/** API: switch auto-apply at 15 on or off for the signed-in person on this trip. Returns the wallet. */
+function setAutoApply(key, cred, on) {
+  var trip = creditAccess_(key, cred);
+  writeAs_('');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var a = autoApplyList_(trip), me = ACCESS.email;
+    var list = a.emails.filter(function (e) { return e !== me; });
+    if (on) list.push(me);
+    var vals = { 'Value': list.join(','), 'Updated': isoNow_(), 'Updated by': me };
+    if (a.row) membersUpdate_('Trip settings', a.row._row, vals);
+    else if (on) membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': 'Auto apply' }, vals));
+    return JSON.stringify(walletFor_(trip, me));
+  } finally { lock.releaseLock(); }
+}
+
+/** After a request is added: start the run if the trip now has RUN_BATCH Waiting rows and someone switched auto-apply on. Never throws. */
+function autoApply_(trip, id) {
+  var lock = null;
+  try {
+    if (!creditsOn_()) return '';
+    var waiting = waitingRows_(id);
+    if (waiting.length < RUN_BATCH) return '';
+    var a = autoApplyList_(trip);
+    if (!a.emails.length) return '';
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) { lock = null; return ''; }
+    if (runGoing_(trip.key)) return '';
+    var active = {};
+    membersRows_('Members').forEach(function (r) { if (r.Trip === trip.key && String(r.Status) === 'Active') active[normEmail_(r.Email)] = true; });
+    var today = isoDay_(new Date()), rows = waiting.slice(0, RUN_BATCH).map(function (m) { return m.row; });
+    for (var i = 0; i < a.emails.length; i++) {
+      var e = a.emails[i];
+      if (!active[e] || creditState_(e, today).balance < RUN_COST) continue;
+      return startRun_(trip, e, rows, waiting.length > rows.length, true);
+    }
+    return '';
+  } catch (err) { logError_(err, { fn: 'autoApply', trip: trip.key }); return ''; }
+  finally { if (lock) lock.releaseLock(); }
 }
