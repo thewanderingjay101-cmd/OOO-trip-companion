@@ -34,9 +34,11 @@ var MEMBERS_TABS = {
   // usage columns (26 Nov 2026) are filled by the daily usage collector task, never by the app
   'Runs': ['Time', 'Run', 'Trip', 'Email', 'Rows', 'Credits', 'Status', 'Session', 'Note', 'Model', 'Steps', 'Input tokens', 'Cache write', 'Cache read', 'Output tokens', 'Cost (US$)', 'Duration (s)', 'Collected at'],
   // added 23 Nov 2026: questions answered by Claude (Ask.js, task 12)
-  'Questions': ['Time', 'Ask', 'Trip', 'Email', 'Name', 'Row', 'Credits', 'Status', 'Session', 'Note', 'Model', 'Steps', 'Input tokens', 'Cache write', 'Cache read', 'Output tokens', 'Cost (US$)', 'Duration (s)', 'Collected at']
+  'Questions': ['Time', 'Ask', 'Trip', 'Email', 'Name', 'Row', 'Credits', 'Status', 'Session', 'Note', 'Model', 'Steps', 'Input tokens', 'Cache write', 'Cache read', 'Output tokens', 'Cost (US$)', 'Duration (s)', 'Collected at'],
+  // added 26 Nov 2026: "Not right?" flags on finished requests (Feedback.js)
+  'Feedback': ['Time', 'Ref', 'Trip', 'Email', 'Name', 'Row', 'Kind', 'Request', 'Reply', 'Status', 'Run', 'Session', 'Note']
 };
-var MEMBERS_TABS_VERSION = 'v4';  // bump when a tab is added above, so existing sheets get it on first use
+var MEMBERS_TABS_VERSION = 'v5';  // bump when a tab is added above, so existing sheets get it on first use
 var SESSION_DAYS = 60;            // how long a sign-in lasts (60 days, plan 22 Nov 2026)
 var SESSION_CACHE_SECONDS = 600;  // a checked session is trusted from the cache for 10 minutes
 

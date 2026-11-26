@@ -228,6 +228,8 @@ var API_FNS = {
   getInbox: function (a) { return getInbox(a[0], a[1], a[2]); },
   // Claude spend page for admins (Spend.js, task 40)
   getSpend: function (a) { return getSpend(a[0]); },
+  // "Not right?" on a finished request (Feedback.js)
+  flagRequest: function (a) { return flagRequest(a[0], a[1], a[2], a[3], a[4]); },
   postInbox: function (a) { return postInbox(a[0], a[1], a[2], a[3], a[4]); },
   getVotes: function (a) { return getVotes(a[0], a[1]); },
   startVote: function (a) { return startVote(a[0], a[1], a[2], a[3], a[4]); },

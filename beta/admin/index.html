@@ -27,8 +27,11 @@ h2 { font-size: 17px; margin: 0 0 4px; }
 .badge.test { background: var(--bad); color: #fff; }
 .who { color: var(--ink-3); font-size: 13px; margin-left: auto; }
 .fx { font-size: 13px; color: var(--ink-2); }
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-2); }
+.seg button { border: 0; background: transparent; padding: 4px 12px; border-radius: 999px; font: 600 13px/1.4 Inter, system-ui, sans-serif; color: var(--ink-2); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .fx input { width: 64px; font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
 .tile .k { font-size: 12px; color: var(--ink-3); font-weight: 600; }
 .tile .v { font-size: 26px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -43,12 +46,13 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-nu
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { color: var(--ink-3); font-weight: 600; font-size: 12px; }
 td.r, th.r { text-align: right; }
+td.wrap { white-space: normal; min-width: 160px; max-width: 280px; }
 a { color: var(--apply); }
 .bar { display: inline-block; height: 8px; border-radius: 4px; background: var(--apply); vertical-align: middle; margin-left: 6px; opacity: .8; }
 .msg { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 520px; }
 .note { font-size: 13px; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin-bottom: 16px; }
 .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 6px 8px; border-radius: 8px; display: none; z-index: 9; white-space: pre; }
-@media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 860px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 560px) { .tile .v { font-size: 22px; } .who { margin-left: 0; width: 100%; } }
 </style>
 </head>
@@ -64,8 +68,13 @@ a { color: var(--apply); }
   var app = document.getElementById('app');
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function usd(n, dp) { return n == null ? '–' : 'US$' + n.toFixed(dp == null ? 2 : dp); }
-  function sgd(n) { return n == null ? '–' : 'S$' + n.toFixed(2); }
+  // one currency for the whole page (JY, 26 Nov 2026): every cost is stored in US$ and shown in the chosen one
+  var CUR = ls('jf-admin-cur') === 'SGD' ? 'SGD' : 'USD', FX = Number(ls('jf-admin-fx')) || 1.35;
+  function sym() { return CUR === 'SGD' ? 'S$' : 'US$'; }
+  function fromUsd(n) { return n == null ? null : CUR === 'SGD' ? n * FX : n; }
+  function fromSgd(n) { return n == null ? null : CUR === 'SGD' ? n : n / FX; }
+  function money(n, dp) { return n == null || !isFinite(n) ? '–' : (n < 0 ? '−' : '') + sym() + Math.abs(n).toFixed(dp == null ? 2 : dp); }
+  function usd(n, dp) { return money(fromUsd(n), dp); }  // a US$ cost, shown in the chosen currency
   function k(n) { return n == null ? '–' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n)); }
   function sum(a, f) { return a.reduce(function (t, x) { var v = f(x); return t + (v || 0); }, 0); }
   function median(a) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
@@ -92,7 +101,6 @@ a { color: var(--apply); }
   function stop(h, p) { app.innerHTML = '<div class="msg"><h2>' + esc(h) + '</h2><p>' + p + '</p></div>'; }
 
   function draw(D) {
-    var fx = Number(ls('jf-admin-fx')) || 1.35;
     var all = D.runs.concat(D.questions).map(function (r) { r.t = new Date(r.time); return r; }).filter(function (r) { return !isNaN(r.t); });
     all.sort(function (a, b) { return a.t - b.t; });
     var costed = all.filter(function (r) { return r.cost != null; });
@@ -106,43 +114,55 @@ a { color: var(--apply); }
     // a credit pays for one Apply now, so cost per credit is the average Apply now
     var per = (D.packs || []).filter(function (p) { return p.currency === 'SGD'; }).map(function (p) { return p.price / p.credits; });
     var lo = per.length ? Math.min.apply(null, per) : null, hi = per.length ? Math.max.apply(null, per) : null;
-    var costS = perApply == null ? null : perApply * fx;
+    var costS = perApply == null ? null : perApply * FX;  // in S$, to compare with the S$ credit price
     var credits = sum(month, function (r) { return r.credits; });
+    // requests (inbox rows) each Apply now applied: a credit covers up to 15
+    var withRows = applies.filter(function (r) { return r.rows > 0; });
+    var perRun = withRows.length ? sum(withRows, function (r) { return r.rows; }) / withRows.length : null;
+    var perReq = withRows.length ? sum(withRows, function (r) { return r.cost; }) / sum(withRows, function (r) { return r.rows; }) : null;
 
     var h = '<header><h1>Claude spend</h1><span class="badge' + (D.env === 'test' ? ' test' : '') + '">' + (D.env === 'test' ? 'Test backend' : 'Live') + '</span>' +
-      '<label class="fx">US$1 = S$<input id="fx" type="number" step="0.01" min="0.5" max="3" value="' + fx + '"></label>' +
+      '<div class="seg" role="group" aria-label="Currency">' + ['USD', 'SGD'].map(function (c) { return '<button type="button" data-cur="' + c + '" aria-pressed="' + (CUR === c) + '">' + (c === 'USD' ? 'US$' : 'S$') + '</button>'; }).join('') + '</div>' +
+      '<label class="fx">US$1 = S$<input id="fx" type="number" step="0.01" min="0.5" max="3" value="' + FX + '"></label>' +
       '<span class="who">' + esc(D.email) + ' · last ' + D.days + ' days</span></header>';
     if (waiting) h += '<p class="note">' + waiting + (waiting === 1 ? ' run hasn\'t' : ' runs haven\'t') + ' had usage collected yet. The usage collector fills them in once a day, so recent runs show up tomorrow.</p>';
     h += '<div class="tiles">' +
-      tile('Spend this month', usd(spend), sgd(spend * fx) + ' · ' + mc.length + ' of ' + month.length + ' runs measured') +
+      tile('Spend this month', usd(spend), mc.length + ' of ' + month.length + ' runs measured') +
       tile('Runs this month', String(month.filter(function (r) { return r.kind === 'apply'; }).length), 'Apply now · ' + month.filter(function (r) { return r.kind === 'question'; }).length + ' question starts') +
-      tile('Per Apply now', usd(perApply), applies.length + ' measured · ' + sgd(costS)) +
+      tile('Per Apply now', usd(perApply), applies.length + ' measured') +
+      tile('Requests per Apply now', perRun == null ? '–' : perRun.toFixed(1), 'average of ' + withRows.length + ' measured runs · a credit covers up to 15') +
+      tile('Per request applied', usd(perReq, 3), 'Apply now cost ÷ requests applied') +
       tile('Per question start', usd(perAsk, 3), asks.length + ' measured') +
-      tile('Margin per credit', lo == null || costS == null ? '–' : '<span class="' + (lo - costS >= 0 ? 'good' : 'bad') + '">' + sgd(lo - costS) + '</span>',
-        lo == null ? 'No prices on sale' : 'Credit sells for ' + sgd(lo) + (hi !== lo ? '–' + sgd(hi).slice(2) : '') + ', costs ' + sgd(costS)) +
+      tile('Margin per credit', lo == null || costS == null ? '–' : '<span class="' + (lo - costS >= 0 ? 'good' : 'bad') + '">' + money(fromSgd(lo - costS)) + '</span>',
+        lo == null ? 'No prices on sale' : 'Credit sells for ' + money(fromSgd(lo)) + (hi !== lo ? ' to ' + money(fromSgd(hi)) : '') + ', an Apply now costs ' + money(fromSgd(costS))) +
       tile('Credits charged this month', String(credits), credits ? usd(spend / credits) + ' of usage per credit' : 'None yet (credits are off on live)') +
       '</div>';
-    h += '<section class="card"><h2>Spend by day</h2><p class="sub">Last 30 days, list-price cost of each run (US$). Hover a bar for the figures.</p>' +
+    h += '<section class="card"><h2>Spend by day</h2><p class="sub">Last 30 days, list-price cost of each run (' + sym() + '). Hover a bar for the figures.</p>' +
       '<div class="legend"><span><i style="background:var(--apply)"></i>Apply now</span><span><i style="background:var(--question)"></i>Questions</span></div>' + byDay(costed, now) + '</section>';
-    h += '<section class="card"><h2>By trip</h2><p class="sub">Usage cost counts measured runs only. Per message applied is Apply now cost divided by the requests those runs applied.</p><div class="scroll">' + byTrip(all, D.trips, fx) + '</div></section>';
+    h += '<section class="card"><h2>By trip</h2><p class="sub">Usage cost counts measured runs only. Per message applied is Apply now cost divided by the requests those runs applied.</p><div class="scroll">' + byTrip(all, D.trips) + '</div></section>';
+    h += '<section class="card"><h2>By person</h2><p class="sub">Who started each run: the person who tapped Apply now or asked the question. Auto-apply runs show under whoever pays for them.</p><div class="scroll">' + byPerson(all, D.people || {}) + '</div></section>';
+    h += quality(D.quality || { trips: {}, redos: [], flags: [] }, D.trips);
     h += '<section class="card"><h2>Most expensive runs</h2><p class="sub">The top 10, to spot runs that loop or re-read too much.</p><div class="scroll">' + top(costed, D.trips) + '</div></section>';
     h += '<section class="card"><h2>Efficiency trend</h2><p class="sub">Apply now runs, week by week (weeks start Monday). Each optimisation should show as a step down.</p><div class="scroll">' + weekly(applies) + '</div></section>';
     app.innerHTML = h;
-    document.getElementById('fx').addEventListener('change', function (e) { var v = Number(e.target.value); if (v > 0.5 && v < 3) { ls('jf-admin-fx', String(v)); draw(D); } });
+    document.getElementById('fx').addEventListener('change', function (e) { var v = Number(e.target.value); if (v > 0.5 && v < 3) { FX = v; ls('jf-admin-fx', String(v)); draw(D); } });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-cur]'), function (b) {
+      b.addEventListener('click', function () { CUR = b.getAttribute('data-cur'); ls('jf-admin-cur', CUR); draw(D); });
+    });
   }
   function tile(k, v, n) { return '<div class="tile"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="n">' + esc(n) + '</div></div>'; }
 
   function byDay(rows, now) {
     var days = [], map = {};
     for (var i = 29; i >= 0; i--) { var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i); var key = day(d); var o = { d: d, a: 0, q: 0, n: 0 }; days.push(o); map[key] = o; }
-    rows.forEach(function (r) { var o = map[day(r.t)]; if (o) { o[r.kind === 'apply' ? 'a' : 'q'] += r.cost; o.n++; } });
+    rows.forEach(function (r) { var o = map[day(r.t)]; if (o) { o[r.kind === 'apply' ? 'a' : 'q'] += fromUsd(r.cost); o.n++; } });
     var max = Math.max.apply(null, days.map(function (o) { return o.a + o.q; }).concat([0.01]));
     var nice = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50].filter(function (x) { return x >= max; })[0] || Math.ceil(max);
     var W = 720, H = 180, L = 40, B = 22, bw = (W - L) / 30, s = '';
-    [0, 0.5, 1].forEach(function (f) { var y = H - B - f * (H - B - 8); s += '<line x1="' + L + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--line)"/><text x="' + (L - 6) + '" y="' + (y + 3) + '" text-anchor="end">$' + (nice * f).toFixed(nice < 1 ? 2 : 0) + '</text>'; });
+    [0, 0.5, 1].forEach(function (f) { var y = H - B - f * (H - B - 8); s += '<line x1="' + L + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--line)"/><text x="' + (L - 6) + '" y="' + (y + 3) + '" text-anchor="end">' + sym() + (nice * f).toFixed(nice < 1 ? 2 : 0) + '</text>'; });
     days.forEach(function (o, i) {
       var x = L + i * bw + 2, w = bw - 4, ha = o.a / nice * (H - B - 8), hq = o.q / nice * (H - B - 8), y0 = H - B;
-      var tip = short(o.d) + '\nApply now ' + usd(o.a) + '\nQuestions ' + usd(o.q, 3) + '\n' + o.n + ' measured runs';
+      var tip = short(o.d) + '\nApply now ' + money(o.a) + '\nQuestions ' + money(o.q, 3) + '\n' + o.n + ' measured runs';
       s += '<g data-tip="' + esc(tip) + '"><rect x="' + x + '" y="8" width="' + w + '" height="' + (H - B - 8) + '" fill="transparent"/>' +
         (ha ? '<rect x="' + x + '" y="' + (y0 - ha) + '" width="' + w + '" height="' + ha + '" rx="2" fill="var(--apply)"/>' : '') +
         (hq ? '<rect x="' + x + '" y="' + (y0 - ha - hq) + '" width="' + w + '" height="' + hq + '" rx="2" fill="var(--question)"/>' : '') + '</g>';
@@ -151,7 +171,7 @@ a { color: var(--apply); }
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Spend by day, last 30 days">' + s + '</svg>';
   }
 
-  function byTrip(rows, names, fx) {
+  function byTrip(rows, names) {
     var t = {};
     rows.forEach(function (r) {
       var o = t[r.trip] = t[r.trip] || { runs: 0, credits: 0, cost: 0, measured: 0, applyCost: 0, applied: 0 };
@@ -163,17 +183,59 @@ a { color: var(--apply); }
     return '<table><tr><th>Trip</th><th class="r">Runs</th><th class="r">Measured</th><th class="r">Credits charged</th><th class="r">Usage cost</th><th class="r">Per message applied</th></tr>' +
       keys.map(function (key) {
         var o = t[key];
-        return '<tr><td>' + esc(names[key] || key) + '</td><td class="r">' + o.runs + '</td><td class="r">' + o.measured + '</td><td class="r">' + o.credits + '</td><td class="r">' + usd(o.cost) + ' <span class="sub">' + sgd(o.cost * fx) + '</span></td><td class="r">' + (o.applied ? usd(o.applyCost / o.applied) : '–') + '</td></tr>';
+        return '<tr><td>' + esc(names[key] || key) + '</td><td class="r">' + o.runs + '</td><td class="r">' + o.measured + '</td><td class="r">' + o.credits + '</td><td class="r">' + usd(o.cost) + '</td><td class="r">' + (o.applied ? usd(o.applyCost / o.applied) : '–') + '</td></tr>';
       }).join('') + '</table>';
+  }
+
+  function byPerson(rows, people) {
+    var t = {};
+    rows.forEach(function (r) {
+      var key = r.email || (r.name ? 'name:' + r.name : 'auto');
+      var o = t[key] = t[key] || { email: r.email, name: r.email ? people[r.email] || '' : r.name, applies: 0, asks: 0, credits: 0, cost: 0, applied: 0, applyCost: 0 };
+      o[r.kind === 'apply' ? 'applies' : 'asks']++; o.credits += r.credits;
+      if (r.cost != null) { o.cost += r.cost; if (r.kind === 'apply') { o.applyCost += r.cost; o.applied += r.rows; } }
+    });
+    var keys = Object.keys(t).sort(function (a, b) { return t[b].cost - t[a].cost; });
+    if (!keys.length) return '<p class="sub">No runs yet.</p>';
+    return '<table><tr><th>Person</th><th class="r">Apply now</th><th class="r">Questions</th><th class="r">Credits charged</th><th class="r">Requests applied</th><th class="r">Usage cost</th><th class="r">Per request</th></tr>' +
+      keys.map(function (key) {
+        var o = t[key], who = key === 'auto' ? 'Not recorded' : (o.name ? esc(o.name) + (o.email ? ' <span class="sub">' + esc(o.email) + '</span>' : ' <span class="sub">(trip PIN)</span>') : esc(o.email));
+        return '<tr><td>' + who + '</td><td class="r">' + o.applies + '</td><td class="r">' + o.asks + '</td><td class="r">' + o.credits + '</td><td class="r">' + o.applied +
+          '</td><td class="r">' + usd(o.cost) + '</td><td class="r">' + (o.applied ? usd(o.applyCost / o.applied, 3) : '–') + '</td></tr>';
+      }).join('') + '</table>';
+  }
+
+  // answer quality (Feedback.js): "Not right?" flags from travellers, and likely redos found in the inboxes
+  function quality(Q, names) {
+    var done = 0, redone = 0, follow = 0;
+    Object.keys(Q.trips).forEach(function (k) { done += Q.trips[k].done; redone += Q.trips[k].redone; follow += Q.trips[k].followups; });
+    var pct = function (a, b) { return b ? Math.round(a / b * 100) + '%' : '–'; };
+    var h = '<section class="card"><h2>Answer quality</h2><p class="sub">Flags are sent by travellers with "Not right?" on a finished request. A likely redo is the same person asking for much the same thing again within 24 hours of it being finished.</p>' +
+      '<div class="tiles" style="margin-bottom:12px">' +
+      tile('Flagged', String(Q.flags.length), 'requests and answers marked "Not right?"') +
+      tile('Likely redos', pct(redone, done), redone + ' of ' + done + ' finished requests') +
+      tile('Needed a question', String(follow), 'answers to "Question for you"') +
+      tile('Flag rate', pct(Q.flags.length, done), 'flags per finished request') + '</div>';
+    var name = function (k) { return esc(names[k] || k); };
+    h += '<h2 style="margin-top:8px">Flags</h2>' + (Q.flags.length ? '<div class="scroll"><table><tr><th>When</th><th>Trip</th><th>Who</th><th>Request</th><th>Answer</th><th>Note</th><th>Session</th></tr>' +
+      Q.flags.slice().reverse().map(function (f) {
+        return '<tr><td>' + esc(String(f.time).slice(0, 10)) + '</td><td>' + name(f.trip) + '</td><td>' + esc(f.name) + '</td><td class="wrap">' + esc(f.request) + '</td><td class="wrap">' + esc(f.reply || f.status) +
+          '</td><td class="wrap">' + esc(f.note || '–') + '</td><td>' + (f.session ? '<a href="' + esc(f.session) + '" target="_blank" rel="noopener">Open</a>' : '–') + '</td></tr>';
+      }).join('') + '</table></div>' : '<p class="sub">No flags yet.</p>');
+    h += '<h2 style="margin-top:16px">Likely redos</h2>' + (Q.redos.length ? '<div class="scroll"><table><tr><th>When</th><th>Trip</th><th>Who</th><th>First request</th><th>What it got</th><th>Sent again</th></tr>' +
+      Q.redos.slice().reverse().map(function (r) {
+        return '<tr><td>' + esc(String(r.time).slice(0, 10)) + '</td><td>' + name(r.trip) + '</td><td>' + esc(r.from) + '</td><td class="wrap">' + esc(r.first) + '</td><td class="wrap">' + esc(r.reply || r.status) + '</td><td class="wrap">' + esc(r.again) + '</td></tr>';
+      }).join('') + '</table></div>' : '<p class="sub">None found.</p>');
+    return h + '</section>';
   }
 
   function top(rows, names) {
     var t = rows.slice().sort(function (a, b) { return b.cost - a.cost; }).slice(0, 10);
     if (!t.length) return '<p class="sub">No measured runs yet.</p>';
-    return '<table><tr><th>When</th><th>Type</th><th>Trip</th><th>Model</th><th class="r">Steps</th><th class="r">Tokens</th><th class="r">Cost</th><th>Session</th></tr>' +
+    return '<table><tr><th>When</th><th>Type</th><th>Trip</th><th>Model</th><th class="r">Requests</th><th class="r">Steps</th><th class="r">Tokens</th><th class="r">Cost</th><th>Session</th></tr>' +
       t.map(function (r) {
         return '<tr><td>' + esc(r.t.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + '</td><td>' + (r.kind === 'apply' ? 'Apply now' : 'Question') + '</td><td>' + esc(names[r.trip] || r.trip) +
-          '</td><td>' + esc(r.model || '–') + '</td><td class="r">' + (r.steps == null ? '–' : r.steps) + '</td><td class="r">' + k(tokens(r)) + '</td><td class="r">' + usd(r.cost) +
+          '</td><td>' + esc(r.model || '–') + '</td><td class="r">' + (r.rows || '–') + '</td><td class="r">' + (r.steps == null ? '–' : r.steps) + '</td><td class="r">' + k(tokens(r)) + '</td><td class="r">' + usd(r.cost) +
           '</td><td>' + (r.session ? '<a href="' + esc(r.session) + '" target="_blank" rel="noopener">Open</a>' : '–') + '</td></tr>';
       }).join('') + '</table>';
   }
@@ -188,13 +250,13 @@ a { color: var(--apply); }
     if (!keys.length) return '<p class="sub">No measured Apply now runs yet.</p>';
     var meds = keys.map(function (key) {
       var a = w[key].rows;
-      return { d: w[key].d, n: a.length, steps: median(a.map(function (r) { return r.steps; }).filter(function (x) { return x != null; })),
+      return { d: w[key].d, n: a.length, req: median(a.map(function (r) { return r.rows; }).filter(Boolean)), steps: median(a.map(function (r) { return r.steps; }).filter(function (x) { return x != null; })),
         tok: median(a.map(tokens).filter(function (x) { return x != null; })), cost: median(a.map(function (r) { return r.cost; })) };
     });
     var maxTok = Math.max.apply(null, meds.map(function (m) { return m.tok || 0; }).concat([1]));
-    return '<table><tr><th>Week of</th><th class="r">Runs</th><th class="r">Median steps</th><th>Median tokens</th><th class="r">Median cost</th></tr>' +
+    return '<table><tr><th>Week of</th><th class="r">Runs</th><th class="r">Median requests</th><th class="r">Median steps</th><th>Median tokens</th><th class="r">Median cost</th></tr>' +
       meds.map(function (m) {
-        return '<tr><td>' + esc(short(m.d)) + '</td><td class="r">' + m.n + '</td><td class="r">' + (m.steps == null ? '–' : m.steps) + '</td><td>' + k(m.tok) +
+        return '<tr><td>' + esc(short(m.d)) + '</td><td class="r">' + m.n + '</td><td class="r">' + (m.req == null ? '–' : m.req) + '</td><td class="r">' + (m.steps == null ? '–' : m.steps) + '</td><td>' + k(m.tok) +
           (m.tok ? '<span class="bar" style="width:' + Math.round(m.tok / maxTok * 120) + 'px"></span>' : '') + '</td><td class="r">' + usd(m.cost) + '</td></tr>';
       }).join('') + '</table>';
   }

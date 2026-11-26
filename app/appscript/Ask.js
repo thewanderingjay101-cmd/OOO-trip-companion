@@ -72,9 +72,11 @@ function inboxFor_(trip, rows, me, qrows) {
     if (r.Trip !== trip.key) return;
     String(r.Row || '').split(',').forEach(function (n) { n = Math.floor(Number(n) || 0); if (n) qs[n] = true; });
   });
+  var flagged = flaggedRows_(trip);  // "Not right?" flags (Feedback.js)
   return rows.filter(function (m) {
     var q = !!qs[m.row] || String(m.status).trim().toLowerCase() === 'asking';
     if (q) m.q = true;
+    if (flagged[m.row]) m.flagged = true;
     return !q || (who && m.from === who);
   }).slice(-150);
 }

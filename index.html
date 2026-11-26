@@ -2347,8 +2347,36 @@ function startApp(DATA) {
     return '<div class="req"><div class="req-h"><span>' + (others ? '<b>' + esc(m.from) + '</b> · ' : '') + esc(m.time) + (isUrgent(m.text) && st[1] === 'wait' ? ' · <b style="color:var(--persimmon)">Urgent</b>' : '') + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
       (orig ? '<div class="mq">↪ Re: ' + esc(snip(plainText(orig.text), 80)) + '</div>' : '') +
       '<p>' + esc(plainText(m.text)) + '</p>' + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
-      (st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') + '</div>';
+      (st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') +
+      // "Not right?" (JY, 26 Nov 2026): flag my own finished request or answer; the team sees it on the spend page
+      ((st[1] === 'done' || st[1] === 'no') && !others && m.from === state.me ? '<div class="mact">' + (m.flagged ? '<span class="hint" style="margin:0">Flagged. Thanks, we\'ll look at it.</span>' :
+        '<button type="button" class="linkbtn" data-flag="' + m.row + '">Not right?</button>') + '</div>' : '') + '</div>';
   }
+  function flagSheet(row) {
+    var m = inboxRow(row);
+    if (!m) return;
+    sheetOpen('<form class="wal-f" id="flag-f" data-row="' + row + '"><h3>Not right?</h3><p class="hint">Tell us what went wrong with this one. It goes to the Just Follow team with the request and its answer, so we can fix how it works.</p>' +
+      '<div class="mq">' + esc(snip(plainText(m.text), 140)) + '</div>' +
+      '<textarea id="flag-note" rows="3" maxlength="500" placeholder="For example: the wrong day was changed, or the split is wrong (optional)" style="width:100%;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink)"></textarea>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send to the team</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+  }
+  document.addEventListener('submit', function (e) {
+    if (e.target.id !== 'flag-f') return;
+    e.preventDefault();
+    if (DATA.demo) { sheetClose(); state.toast = DEMO_MSG; render(); return; }
+    var row = Number(e.target.getAttribute('data-row')), note = (document.getElementById('flag-note') || {}).value || '';
+    var b = e.target.querySelector('[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Sending…'; }
+    callServer('flagRequest', [window.__tripKey || META.key, window.__tripCred, state.me || '', row, note],
+      function (json) { sheetClose(); state.inbox = JSON.parse(json); state.toast = 'Thanks. The team will look at it.'; render(); },
+      function (err) {
+        var c = String(err && err.message || err);
+        sheetClose();
+        if (c === 'onalready') { (inboxRow(row) || {}).flagged = true; state.toast = 'Already flagged. Thanks.'; }
+        else state.toast = c === 'viewonly' ? 'View only people can\'t send this.' : 'Couldn\'t send that. Try again.' + refT(err);
+        render();
+      });
+  });
   function renderRequests() {
     if (!CAN_RUN) return '<section class="section"><h3>My requests</h3><p class="hint">Requests work in the web app link only.</p></section>';
     if (!meOk()) {
@@ -3087,6 +3115,8 @@ function startApp(DATA) {
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
     if (helpClick(e) || mgClick(e) || walletClick(e)) return;
+    var fl = e.target.closest('[data-flag]');
+    if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
     if (rr) { state.replyTo = Number(rr.getAttribute('data-ibx-re')) || 0; drawChat(); var t = document.getElementById('chat-text'); if (t) t.focus(); return; }
     if (e.target.closest('[data-ibx-cancel]')) { state.replyTo = 0; drawChat(); return; }

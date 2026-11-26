@@ -898,6 +898,7 @@ function tripsSheet(world, withOrganiser) {
   const M = w.files[w.props.MEMBERS_SHEET].tabs;
   const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
   const res = r => (r.ok ? JSON.parse(r.result) : r);
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
   const A = w.ctx.newSession_('Admin@Example.com', 'x'), O = w.ctx.newSession_('ev@example.com', 'x');
   const now = new Date().toISOString(), old = new Date(Date.now() - 200 * 864e5).toISOString();
   const head = M.Runs[0];
@@ -923,7 +924,45 @@ function tripsSheet(world, withOrganiser) {
   check(d.runs.find(r => r.cost == null && !r.collected && r.rows === 1), 'a run not collected yet has no cost (not 0)');
   check(d.questions.length === 1 && d.questions[0].rows === 2 && d.questions[0].session === '', 'questions come too, and only claude.ai session links are passed on');
   check(d.trips['t-one'] && Array.isArray(d.packs) && d.packs.every(p => p.credits > 0), 'trip names and credit packs come with it');
-  check(!JSON.stringify(d.runs).includes('ev@example.com'), 'run rows don\'t carry members\' emails');
+  check(r1.email === 'ev@example.com' && d.runs.find(r => r.cost == null).email === '', 'each run says who started it (for spend by person)');
+  check(d.people['ev@example.com'] === 'KA', 'names come from the Members tab');
+}
+
+// 15. Answer quality (Feedback.js): "Not right?" flags and likely redos on the spend page
+{
+  const w = makeWorld({ APP_ENV: 'test', ADMIN_EMAIL: 'ev@example.com' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
+  res(api('postInbox', ['t-one', E, 'KA', 'Move dinner on Friday to 8pm at the hotel']));
+  res(api('postInbox', ['t-one', '1111', 'JY', 'Lunch 450 baht paid by JY']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), ib = w.ctx.inboxId_(trip, false), IB = w.files[ib].tabs.Inbox;
+  const now = new Date(), fmt = d => d.toISOString().slice(0, 16).replace('T', ' ');
+  IB[1][0] = fmt(new Date(now - 5 * 3600e3)); IB[1][3] = 'Done'; IB[1][4] = 'Moved dinner to 8pm.'; IB[1][5] = fmt(new Date(now - 4 * 3600e3));
+  M.Runs.push(M.Runs[0].map(h => ({ Time: now.toISOString(), Run: 'RUN-9', Trip: 't-one', Rows: '2', Session: 'https://claude.ai/code/session_z' })[h] ?? ''));
+  check(api('flagRequest', ['t-one', E, 'KA', 3, 'x']).error === 'nothing', 'only my own finished requests can be flagged (someone else\'s, or one still waiting: "nothing")');
+  check(api('flagRequest', ['t-one', '1111', 'JY', 2, 'not mine']).error === 'nothing', 'a PIN phone can only flag requests sent under its own name');
+  let r;
+  r = res(api('flagRequest', ['t-one', E, 'someone', 2, 'It moved Saturday, not Friday']));
+  const fb = M.Feedback[M.Feedback.length - 1], fh = M.Feedback[0];
+  const F = n => fb[fh.indexOf(n)];
+  check(Array.isArray(r) && r.find(m => m.row === 2).flagged === true, 'flagging returns the inbox with the row marked flagged');
+  check(F('Name') === 'KA' && F('Email') === 'ev@example.com' && F('Run') === 'RUN-9' && F('Session') === 'https://claude.ai/code/session_z' && F('Reply') === 'Moved dinner to 8pm.' && F('Note') === 'It moved Saturday, not Friday', 'the flag keeps who, the answer, the note and the run that handled it');
+  check(api('flagRequest', ['t-one', E, 'KA', 2, 'again']).error === 'onalready', 'one flag per request ("onalready")');
+  check(res(api('getInbox', ['t-one', E])).find(m => m.row === 2).flagged === true, 'getInbox marks flagged rows too');
+  // a likely redo: same person, much the same words, within 24 hours of it being done; a different request isn't one
+  res(api('postInbox', ['t-one', E, 'KA', 'Please move Friday dinner to 8pm at the hotel']));
+  res(api('postInbox', ['t-one', E, 'KA', 'Add a beach day on Sunday']));
+  IB[1][0] = fmt(new Date(now - 5 * 3600e3));
+  const d = res(api('getSpend', [E.slice(2)]));
+  const q = d.quality;
+  check(q && q.trips['t-one'].done === 1 && q.trips['t-one'].redone === 1 && q.redos.length === 1 && /Please move Friday/.test(q.redos[0].again), 'a request sent again in other words counts as a likely redo');
+  check(q.flags.length === 1 && q.flags[0].note === 'It moved Saturday, not Friday' && q.flags[0].session === 'https://claude.ai/code/session_z', 'the spend page gets the flags');
+  check(w.ctx.redoSimilar_('Add a beach day on Sunday', 'Move Friday dinner to 8pm') < 0.4, 'different requests aren\'t similar');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
