@@ -269,7 +269,7 @@ var API_FNS = {
   // questions answered by Claude (Ask.js, task 12)
   askQuestion: function (a) { return askQuestion(a[0], a[1], a[2], a[3]); },
   // photos and files in the chat bar (Upload.js, task 30)
-  uploadFile: function (a) { return uploadFile(a[0], a[1], a[2], a[3], a[4], a[5], a[6]); },
+  uploadFile: function (a) { return uploadFile(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); },
   confirmUpload: function (a) { return confirmUpload(a[0], a[1], a[2], a[3], a[4]); },
   dropUpload: function (a) { return dropUpload(a[0], a[1], a[2], a[3]); }
 };
@@ -285,7 +285,7 @@ function doPost(e) {
     req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var fn = API_FNS.hasOwnProperty(req.fn) ? API_FNS[req.fn] : null;
     if (!fn) throw new Error('badcall');
-    var args = Array.isArray(req.args) ? req.args.slice(0, 7) : [];
+    var args = Array.isArray(req.args) ? req.args.slice(0, 8) : [];
     args = args.map(function (v, i) {
       // saved keys object for openTrip (3rd arg); everything else is a short string or number
       if (req.fn === 'openTrip' && i === 2) return v && typeof v === 'object' && !Array.isArray(v) ? v : {};

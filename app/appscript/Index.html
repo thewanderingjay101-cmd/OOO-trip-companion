@@ -2302,7 +2302,7 @@ function startApp(DATA) {
     var orig = m.re ? inboxRow(m.re) : null, res = '';
     if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
-    else if (st[1] === 'asking') res = isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
+    else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
     else if (isRead(m)) res = m.reply || 'Read.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
@@ -2313,8 +2313,8 @@ function startApp(DATA) {
     }
     return '<div class="req"><div class="req-h"><span>' + (others ? '<b>' + esc(m.from) + '</b> · ' : '') + esc(m.time) + (isUrgent(m.text) && st[1] === 'wait' ? ' · <b style="color:var(--persimmon)">Urgent</b>' : '') + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
       (orig ? '<div class="mq">↪ Re: ' + esc(snip(plainText(orig.text), 80)) + '</div>' : '') +
-      '<p>' + esc(plainText(m.text)) + '</p>' + (m.file ? '<span class="clip">📎 Photo or file attached</span>' : '') + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
-      (isRead(m) && !others ? '<div class="mact"><button type="button" class="btn duck" data-up-ok="' + m.row + '">Check and send</button><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
+      '<p>' + esc(plainText(m.text)) + '</p>' + (m.file ? '<span class="clip">' + (isReceipt(m) ? '🧾 Receipt attached' : '📎 Photo or file attached') + '</span>' : '') + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
+      (isRead(m) && !others ? '<div class="mact"><button type="button" class="btn duck" data-up-ok="' + m.row + '">' + (isReceipt(m) ? 'Check and log' : 'Check and send') + '</button><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
         isReading(m) && !others ? '<div class="mact"><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
         st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') +
       // "Not right?" (JY, 26 Nov 2026): flag my own finished request or answer; the team sees it on the spend page
@@ -2436,12 +2436,21 @@ function startApp(DATA) {
   function isReading(m) { return !!m.file && rowStatus(m) === 'reading'; }
   function isRead(m) { return !!m.file && rowStatus(m) === 'read'; }
   function isCancelled(m) { return rowStatus(m) === 'cancelled'; }
-  var UP_MAX = 5 * 1024 * 1024, UP_SIDE = 1600, upFile = null;
-  function canUpload() { return !!(DATA.ask && CAN_RUN && state.tab !== 'expenses'); }
+  // a receipt (task 32): + on the Expenses tab. Saved as "Receipt: …", read into one expense line, logged once sent
+  var RECEIPT_RE = /^receipt:\s*/i;
+  function isReceipt(m) { return !!m.file && RECEIPT_RE.test(plainText(m.text)); }
+  var UP_MAX = 5 * 1024 * 1024, UP_SIDE = 1600, upFile = null, upKind = '';
+  function canUpload() { return !!(DATA.ask && CAN_RUN); }
   function upPickSheet() {
     if (DATA.demo) { state.toast = DEMO_MSG; drawChat(); return; }
     if (!meOk()) { state.upNext = true; askWho(); return; }
-    sheetOpen('<h3>Send a photo or file</h3><p class="hint">A booking, ticket, screenshot or a photo of a place. We read it and show you what we found before anything changes.</p>' +
+    upKind = state.tab === 'expenses' ? 'receipt' : '';
+    if (upKind) sheetOpen('<h3>Add a receipt</h3><p class="hint">We read the amount, currency and what it was for, and show you before it\'s logged.</p>' +
+      '<div class="up-pick"><button type="button" class="btn" data-up-src="up-cam">📷 Take a photo</button>' +
+      '<button type="button" class="btn" data-up-src="up-lib">🖼️ Photo library</button>' +
+      '<button type="button" class="btn" data-up-src="up-file">📄 PDF receipt</button></div>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+    else sheetOpen('<h3>Send a photo or file</h3><p class="hint">A booking, ticket, screenshot or a photo of a place. We read it and show you what we found before anything changes.</p>' +
       '<div class="up-pick"><button type="button" class="btn" data-up-src="up-cam">📷 Take a photo</button>' +
       '<button type="button" class="btn" data-up-src="up-lib">🖼️ Photo library</button>' +
       '<button type="button" class="btn" data-up-src="up-file">📄 PDF or file</button></div>' +
@@ -2491,15 +2500,19 @@ function startApp(DATA) {
     var file = input.files && input.files[0];
     input.value = '';
     if (!file) return;
-    sheetOpen('<h3>Send a photo or file</h3><p class="hint">Getting it ready…</p>');
+    var rc = upKind === 'receipt', title = rc ? 'Add a receipt' : 'Send a photo or file';
+    sheetOpen('<h3>' + title + '</h3><p class="hint">Getting it ready…</p>');
     upPrepare(file, function (f, err) {
       if (!f) { sheetClose(); state.toast = upErr(err); drawChat(); return; }
+      f.kind = upKind;
       upFile = f;
-      sheetOpen('<form class="wal-f" id="up-f"><h3>Send a photo or file</h3>' +
+      sheetOpen('<form class="wal-f" id="up-f"><h3>' + title + '</h3>' +
         '<div class="up-prev">' + (f.url ? '<img src="' + esc(f.url) + '" alt="">' : '<span style="font-size:28px" aria-hidden="true">📄</span>') + '<span>' + esc(f.name) + '</span></div>' +
-        '<label class="hint" for="up-note">What should we do with it? (optional)</label>' +
-        '<textarea id="up-note" class="up-ta" rows="2" maxlength="' + MSG_MAX + '" placeholder="For example: add this hotel to Bookings, or dinner here on day 2"></textarea>' +
-        '<p class="hint">We read it and show you what we found in My requests, usually in 2 to 5 minutes. Nothing changes until you check it and tap Send.</p>' +
+        '<label class="hint" for="up-note">' + (rc ? 'Anything to add? (optional)' : 'What should we do with it? (optional)') + '</label>' +
+        '<textarea id="up-note" class="up-ta" rows="2" maxlength="' + (MSG_MAX - (rc ? 9 : 0)) + '" placeholder="' +
+          (rc ? 'For example: paid by MN, split with JY only' : 'For example: add this hotel to Bookings, or dinner here on day 2') + '"></textarea>' +
+        '<p class="hint">' + (rc ? 'We read it and show you the expense in My requests, usually in 2 to 5 minutes. Nothing is logged until you check it and tap Log it.' :
+          'We read it and show you what we found in My requests, usually in 2 to 5 minutes. Nothing changes until you check it and tap Send.') + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Read it</button>' +
         '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
     });
@@ -2514,7 +2527,7 @@ function startApp(DATA) {
       if (!upFile) { sheetClose(); return; }
       var note = ((document.getElementById('up-note') || {}).value || '').trim(), f = upFile;
       var b = e.target.querySelector('[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Sending…'; }
-      callServer('uploadFile', [window.__tripKey || META.key, window.__tripCred, state.me, f.name, f.mime, f.data, note],
+      callServer('uploadFile', [window.__tripKey || META.key, window.__tripCred, state.me, f.name, f.mime, f.data, note, f.kind || ''],
         function (json) {
           var r = JSON.parse(json);
           upFile = null; if (f.url) URL.revokeObjectURL(f.url);
@@ -2528,13 +2541,15 @@ function startApp(DATA) {
     if (e.target.id === 'up-ok-f') {
       e.preventDefault();
       var row = Number(e.target.getAttribute('data-row')), text = ((document.getElementById('up-text') || {}).value || '').trim();
+      var rc = e.target.getAttribute('data-receipt') === '1';
       if (!text) return;
       if (text.length > MSG_MAX) { state.toast = TOOLONG; sheetClose(); drawChat(); return; }
       var sb = e.target.querySelector('[type=submit]'); if (sb) { sb.disabled = true; sb.textContent = 'Sending…'; }
       callServer('confirmUpload', [window.__tripKey || META.key, window.__tripCred, state.me, row, text],
         function (json) {
           sheetClose(); state.inbox = JSON.parse(json);
-          state.toast = DATA.credits ? 'Sent. Quack. It\'s waiting for Apply.' : 'Sent. It\'ll be applied when your organiser runs the updates.';
+          state.toast = DATA.credits ? (rc ? 'Sent. It\'s logged with the next Apply.' : 'Sent. Quack. It\'s waiting for Apply.') :
+            (rc ? 'Sent. It\'s logged when your organiser runs the updates.' : 'Sent. It\'ll be applied when your organiser runs the updates.');
           if (DATA.credits) { state.offerApply = Date.now(); state.wallet = undefined; }
           render();
         },
@@ -2545,13 +2560,16 @@ function startApp(DATA) {
   function upOkSheet(row) {
     var m = inboxRow(row);
     if (!m) return;
-    var note = /^(Photo|File): /.test(m.text) ? '' : plainText(m.text);
+    var rc = isReceipt(m);
+    var note = /^(Photo|File): /.test(m.text) || rc ? '' : plainText(m.text);
     var read = String(m.reply || '').replace(/^here'?s what i read:\s*/i, '');
-    var text = (note ? note + '\n' : '') + read;
-    sheetOpen('<form class="wal-f" id="up-ok-f" data-row="' + row + '"><h3>Check and send</h3>' +
-      '<p class="hint">This is what we read. Fix anything that\'s wrong, then send it as your request.</p>' +
-      '<textarea id="up-text" class="up-ta" rows="5" maxlength="' + MSG_MAX + '">' + esc(text.slice(0, MSG_MAX)) + '</textarea>' +
-      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send</button>' +
+    // a receipt's reading already includes the sender's note (payer, split); the server keeps the "Receipt: " mark
+    var text = rc ? read || plainText(m.text).replace(RECEIPT_RE, '') : (note ? note + '\n' : '') + read;
+    sheetOpen('<form class="wal-f" id="up-ok-f" data-row="' + row + '"' + (rc ? ' data-receipt="1"' : '') + '><h3>' + (rc ? 'Check and log' : 'Check and send') + '</h3>' +
+      '<p class="hint">' + (rc ? 'This is the expense we read. Fix the amount, payer or split if anything is wrong, then log it.' :
+        'This is what we read. Fix anything that\'s wrong, then send it as your request.') + '</p>' +
+      '<textarea id="up-text" class="up-ta" rows="5" maxlength="' + (MSG_MAX - (rc ? 9 : 0)) + '">' + esc(text.slice(0, MSG_MAX - (rc ? 9 : 0))) + '</textarea>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">' + (rc ? 'Log it' : 'Send') + '</button>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Not now</button></form>');
   }
   function upDrop(row) {
@@ -2633,6 +2651,7 @@ function startApp(DATA) {
     if (ta.value !== (state.draft || '') && document.activeElement !== ta) ta.value = state.draft || '';
     var go = document.getElementById('chat-go'); go.disabled = !!state.sending;
     document.getElementById('chat-add').hidden = !canUpload();
+    document.getElementById('chat-add').setAttribute('aria-label', state.tab === 'expenses' ? 'Add a receipt' : 'Send a photo or file');
     drawAsk();
     drawApply();
     var re = state.replyTo && inboxRow(state.replyTo), rb = document.getElementById('chat-re');

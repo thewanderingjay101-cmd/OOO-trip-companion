@@ -1206,5 +1206,38 @@ function tripsSheet(world, withOrganiser) {
   check(api('uploadFile', ['t-one', E, 'KA', 'p11.jpg', 'image/jpeg', jpg, '']).error === 'toomany', 'the 11th file in a day is refused ("toomany")');
 }
 
+// 18. Receipt photo to an expense row (task 32): read into one expense line, logged by the expense task once sent
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const fold = { getFoldersByName: () => iter([]), createFolder: () => fold, createFile: () => ({ getId: () => 'rcpt1' }) };
+  w.ctx.DriveApp.getFileById = () => ({ getParents: () => iter([fold]) });
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ bytes: bytes.length, mime, name });
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push({ url, text: JSON.parse(o.payload).text }); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_r"}' }; } };
+  w.props.ASK_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ASK/fire'; w.props.ASK_FIRE_TOKEN = 'sk-ant-oat01-q';
+  const jpg = Buffer.from('fake jpeg bytes').toString('base64');
+  res(api('uploadFile', ['t-one', E, 'KA', 'IMG_0042.jpg', 'image/jpeg', jpg, '', 'receipt']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), IB = w.files[w.ctx.inboxId_(trip, false)].tabs.Inbox;
+  check(IB[1][2] === 'Receipt: IMG_0042.jpg' && IB[1][3] === 'Reading', 'a receipt from the Expenses tab is saved as "Receipt: <file name>"');
+  check(/starts "Receipt:" is a receipt to log/.test(fired[0].text) && /paid by <payer>/.test(fired[0].text), 'the reading task is told to write a receipt as one expense line');
+  res(api('uploadFile', ['t-one', E, 'KA', 'b.jpg', 'image/jpeg', jpg, 'receipt: paid by MN', 'receipt']));
+  check(IB[2][2] === 'Receipt: paid by MN', 'the sender\'s note follows "Receipt: " once');
+  IB[1][3] = 'Read'; IB[1][4] = 'Here\'s what I read: Lunch at Ichiran Dotonbori, 3,200 JPY, paid by KA, 2026-11-25';
+  w.props.EXPENSE_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01EXP/fire'; w.props.EXPENSE_FIRE_TOKEN = 'sk-ant-oat01-e';
+  res(api('confirmUpload', ['t-one', E, 'KA', 2, 'Here\'s what I read: Lunch at Ichiran Dotonbori, 3,200 JPY, paid by KA, 2026-11-25']));
+  check(IB[1][2] === 'Receipt: Lunch at Ichiran Dotonbori, 3,200 JPY, paid by KA, 2026-11-25' && IB[1][3] === 'Waiting', 'Log it keeps the "Receipt: " mark and drops "Here\'s what I read"');
+  check(w.ctx.isExpense_(IB[1][2]) && w.ctx.isExpense_('Receipt: flight change fee 40 SGD') && w.ctx.isExpense_('Urgent: Receipt: taxi'), 'Apply now always sends a receipt to the expense task, even with plan words in it');
+  check(w.ctx.sortRows_([{ row: 2, text: IB[1][2] }, { row: 9, text: 'Move dinner to 8pm' }]).expenses.join() === '2', 'a receipt sorts with the expenses');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

@@ -42,7 +42,10 @@ function fireAsk_(trip, inbox, rows, reading) {
     (reading.length ? 'Reading rows (a photo or file to read, Status Reading, its Drive link in column H): ' + reading.join(', ') + '. ' +
       'For each Reading row: open the file, write what it says that matters for the trip into Reply as one short request of at most 400 characters ' +
       '(for a booking: what, where, dates and times, booking ref; for a receipt: what, amount, currency, who paid; for a place: its name and what the ' +
-      'sender\'s note asks, or where it could fit in the plan), then set Status to Read. Only change rows still Reading. Never change the plan or the expense sheet. ' : '') +
+      'sender\'s note asks, or where it could fit in the plan), then set Status to Read. ' +
+      'A Reading row whose Message starts "Receipt:" is a receipt to log: write Reply as one expense line, "Here\'s what I read: <what> at <place>, ' +
+      '<amount> <currency>, paid by <payer>, <date YYYY-MM-DD>", with the payer the sender (From) unless their note or the receipt names another traveller, ' +
+      'and any split from their note. Only change rows still Reading. Never change the plan or the expense sheet. ' : '') +
     'Answer them now, whatever the time.');
   claimAskFire_(trip);
   return out;

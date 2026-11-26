@@ -23,7 +23,11 @@ var UPLOAD_DATA_MAX = Math.ceil(UPLOAD_MAX_BYTES / 3) * 4 + 4;  // the same, as 
 var UPLOAD_DAILY_MAX = 10;
 var UPLOAD_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'application/pdf': 'pdf' };
 var UPLOAD_FOLDER = 'Inbox uploads';
-var ATTACH_COL = 'H';  // the inbox's Attachment column (Time, From, Message, Status, Reply, Done at, Re, Attachment)
+var ATTACH_COL = 'H';
+// A receipt (task 32): sent from the Expenses tab, its Message starts "Receipt: ". The reading is one expense line, and
+// once sent it stays "Receipt: …", which Apply now always sends to the expense task (isExpense_ in Credits.js).
+var RECEIPT_RE = /^receipt:\s*/i;
+var READ_PREFIX_RE = /^here'?s what i read:\s*/i;  // the inbox's Attachment column (Time, From, Message, Status, Reply, Done at, Re, Attachment)
 
 /** Puts "Attachment" in the inbox's header row if it isn't there yet. Only writes that one cell. */
 function ensureAttachHead_(id) {
@@ -48,8 +52,9 @@ function readRows_(rows) {
 /**
  * API: send a photo or file to be read. data is the file as base64 (no "data:" prefix). Returns { inbox, status }:
  * status "Started" or "Joined" when the reading task is on its way, "Later" when it will be started on a later read.
+ * kind "receipt" (from the Expenses tab) saves the Message as "Receipt: <note or file name>".
  */
-function uploadFile(key, cred, from, name, mime, data, note) {
+function uploadFile(key, cred, from, name, mime, data, note, kind) {
   var trip = checkAccess_(key, cred);
   if (!askOn_()) throw new Error('readoff');
   from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -59,7 +64,9 @@ function uploadFile(key, cred, from, name, mime, data, note) {
   data = String(data || '').replace(/\s+/g, '');
   if (!data || data.length > UPLOAD_DATA_MAX || /[^A-Za-z0-9+/=_-]/.test(data)) throw new Error(data.length > UPLOAD_DATA_MAX ? 'toobig' : 'badfile');
   note = String(note || '').replace(/\s+/g, ' ').trim();
-  if (note.length > MSG_MAX) throw new Error('toolong');
+  var receipt = String(kind || '').toLowerCase() === 'receipt';
+  if (receipt) note = note.replace(RECEIPT_RE, '');
+  if (note.length > MSG_MAX - (receipt ? 9 : 0)) throw new Error('toolong');
   name = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'photo.' + UPLOAD_TYPES[mime];
   var bytes = Utilities.base64Decode(data.replace(/-/g, '+').replace(/_/g, '/'));
   if (!bytes.length || bytes.length > UPLOAD_MAX_BYTES) throw new Error(bytes.length ? 'toobig' : 'badfile');
@@ -80,7 +87,7 @@ function uploadFile(key, cred, from, name, mime, data, note) {
     var link = 'https://drive.google.com/file/d/' + file.getId() + '/view';
     ensureAttachHead_(id);
     var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
-    Sheets.Spreadsheets.Values.append({ values: [[now, from, note || (mime === 'application/pdf' ? 'File: ' : 'Photo: ') + name, 'Reading', '', '', '', link]] },
+    Sheets.Spreadsheets.Values.append({ values: [[now, from, receipt ? 'Receipt: ' + (note || name) : note || (mime === 'application/pdf' ? 'File: ' : 'Photo: ') + name, 'Reading', '', '', '', link]] },
       id, 'Inbox!A:H', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
     var rows = inboxRows_(id), row = rows.length ? rows[rows.length - 1].row : '';
     var status = startRead_(trip, id, rows, row, from);
@@ -125,15 +132,17 @@ function myReadRow_(trip, id, from, row, statuses) {
 function confirmUpload(key, cred, from, row, text) {
   var trip = checkAccess_(key, cred);
   from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-  text = String(text || '').trim();
+  text = String(text || '').trim().replace(READ_PREFIX_RE, '').trim();
   if (!from || !text) throw new Error('empty');
-  if (text.length > MSG_MAX) throw new Error('toolong');
   var id = inboxId_(trip, false);
   if (!id) throw new Error('nothing');
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     var m = myReadRow_(trip, id, from, row, ['read']);
+    // a receipt stays a receipt, so Apply now sends it to the expense task
+    if (RECEIPT_RE.test(m.text) && !RECEIPT_RE.test(text)) text = 'Receipt: ' + text;
+    if (text.length > MSG_MAX) throw new Error('toolong');
     // Message, Status, Reply (the reading is now in the words the sender sent); Done at and Re untouched
     Sheets.Spreadsheets.Values.update({ values: [[text, 'Waiting', '']] }, id, 'Inbox!C' + m.row + ':E' + m.row, { valueInputOption: 'RAW' });
   } finally { lock.releaseLock(); }
