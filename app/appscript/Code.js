@@ -31,8 +31,8 @@ var MAX_SAVED = 30;          // saved trip keys a device may send in one call
 var TRIPS_SHEET_ID = '';  // kept out of the public repo: set script property TRIPS_SHEET to the Trips sheet's id
 var TRIPS_CACHE_SECONDS = 60;
 var APP_NAME = 'Just Follow';  // app name, shown in the tab and under the Home Screen icon
-// Launcher page with the iPhone Home Screen icon (GitHub Pages); script property LAUNCHER overrides, '' hides the link
-var LAUNCHER_URL = 'https://thewanderingjay101-cmd.github.io/OOO-trip-companion/';  // also the banner-free front end (calls doPost)
+// The app's front end (also the launcher link on the old Apps Script page); script property LAUNCHER overrides, '' hides the link
+var LAUNCHER_URL = 'https://justfollow.app/';  // the app's address (since 26 Nov 2026; the old GitHub Pages address forwards here)
 // Suitcase icon, a PNG in Drive shared "Anyone with the link" (script property APP_ICON overrides)
 var APP_ICON_URL = 'https://lh3.googleusercontent.com/d/1ZonX6GfUv2dBmzkg8cprNABw9Xeb-oOc=s512';
 

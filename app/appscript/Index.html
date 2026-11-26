@@ -3094,7 +3094,7 @@ function startApp(DATA) {
   var SESSION = stQ || (/^[a-f0-9]{64}$/.test(store('jf-session') || '') ? store('jf-session') : '');
   if (stQ) store('jf-session', stQ);
   window.__jfSession = SESSION;
-  var POLICIES = 'https://thewanderingjay101-cmd.github.io/OOO-trip-companion/policies/';
+  var POLICIES = 'https://justfollow.app/policies/';
   window.__jfPolicies = POLICIES;
   // Trips this device has unlocked with a PIN before: localStorage 'trip-<key>-pin' holds 'k:<key>'. Only these are ever listed.
   function savedCreds() {

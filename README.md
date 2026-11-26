@@ -2,9 +2,9 @@
 
 The Just Follow trip companion app (formerly OOO): one phone page for every trip, opened by signing in with an email code (or, for older trips, a trip PIN).
 
-- **App link to share (GitHub Pages, no Google banner):** https://thewanderingjay101-cmd.github.io/OOO-trip-companion/
-  (the address keeps the old name so existing links and Home Screen icons keep working)
-- **Beta (test backend, test data only):** https://thewanderingjay101-cmd.github.io/OOO-trip-companion/beta/
+- **App link to share:** https://justfollow.app/ (since 26 Nov 2026, served by the Cloudflare Worker "justfollow")
+  The old address https://thewanderingjay101-cmd.github.io/OOO-trip-companion/ still works: it forwards to justfollow.app and brings the device's saved trips and sign-in along (see "Hosting and the justfollow.app address").
+- **Beta (test backend, test data only):** https://justfollow.app/beta/
 - **Backend (Google Apps Script web app):** https://script.google.com/macros/s/AKfycbwpoGwMWlE_InveJ3rCfw1H_9yewjGpVEWfT-dUrU4Cd0sDZ38SUswcaOFjjyUA1y16/exec
 
 **This repo is the source of truth** for the app's code (since 21 Nov 2026): the page template, the Apps Script backend, the build script and this README. The copy in the project files (`kansai-mobile/`) is the old working copy and is no longer edited. The repo is public, so it never holds PINs, the Trips sheet's id or anything else private: those stay in Google (script properties and the private Trips sheet).
@@ -13,7 +13,7 @@ The Just Follow trip companion app (formerly OOO): one phone page for every trip
 
 | Path | What it is |
 |---|---|
-| `index.html` | The live front end, served by GitHub Pages. **Generated**: never edit by hand. |
+| `index.html` | The live front end, served at justfollow.app (and still by GitHub Pages at the old address, which forwards). **Generated**: never edit by hand. |
 | `beta/index.html` | The beta front end: same app, talks to the test backend. **Generated**. |
 | `app/template.html` | The page itself (markup, styles, scripts). Edit this, then rebuild. |
 | `app/appscript/` | The Apps Script backend: `Code.js`, `Members.js`, `Parser.js`, `Changes.js`, `Votes.js`, `Auth.js` (email sign-in), `Manage.js` (organiser Manage), `Mail.js` (every email), `Help.js` (Get help), `Setup.js` (trip setup, demo), `Credits.js` (credits, the wallet and Apply now), `Ask.js` (questions answered by Claude, grantCredits), `People.js` (the trip's people list), `appsscript.json`, and the generated `Index.html` (the Apps Script copy of the page). |
@@ -25,8 +25,8 @@ The Just Follow trip companion app (formerly OOO): one phone page for every trip
 | `tests/backup_match_test.py` | Checks that a backup with "(backup to X)" on its For: line lands on the stop named X, in both `Parser.js` and `build_data.py`. |
 | `tests/backend_test.js` | Runs the backend in Node against in-memory fakes of Google's services (Trips sheet, Members sheet, sessions, error log, inbox naming, which folder new sheets go to). No network, no real files. |
 | `.github/workflows/backend.yml` | Runs both tests on every PR; updates the test backend on each PR; deploys the live backend when JY presses Run. |
-| `wrangler.jsonc`, `.assetsignore`, `.github/workflows/preview.yml` | Cloudflare copy of the site and the per-PR preview links (see "Preview links"). |
-| `policies/index.html` | Privacy, credits and refunds, and terms (plain page on GitHub Pages, linked from sign-in and Me). Hand-written, not generated. |
+| `wrangler.jsonc`, `.assetsignore`, `.github/workflows/preview.yml` | The Cloudflare Worker that serves justfollow.app, and the per-PR preview links (see "Hosting" and "Preview links"). |
+| `policies/index.html` | Privacy, credits and refunds, and terms (plain page at justfollow.app/policies/, linked from sign-in and Me; the old address forwards). Hand-written, not generated. |
 | `manifest.webmanifest`, `beta/manifest.webmanifest` | Web app manifests (name, icon) that Android uses for the Home screen icon. **Generated** by build_appscript.py. |
 | `*.png` | Icons: `just-follow-180.png` (apple-touch-icon), `just-follow-512.png`; `apple-touch-icon.png` / `icon-512.png` are the old suitcase, kept for old pages. |
 
@@ -40,7 +40,7 @@ node tests/backend_test.js
 python3 -I tests/backup_match_test.py
 ```
 
-Commit the rebuilt `index.html`, `beta/index.html` and `app/appscript/Index.html` with the change; the smoke test fails if they are out of date. A change only to `app/template.html` goes live when the PR merges (GitHub Pages updates in a minute or two). A change to `app/appscript/` deploys the live backend automatically when it merges (see "Deploying the backend").
+Commit the rebuilt `index.html`, `beta/index.html` and `app/appscript/Index.html` with the change; the smoke test fails if they are out of date. A change only to `app/template.html` goes live when the PR merges (Cloudflare's build publishes justfollow.app in a minute or two; GitHub Pages updates the old address too). A change to `app/appscript/` deploys the live backend automatically when it merges (see "Deploying the backend").
 
 ## Test backend and /beta/ (never test on live files)
 
@@ -56,15 +56,35 @@ Nothing is ever tested against live trip files. The test setup is a second, sepa
 - `/beta/` is built from the same template, pointed at the test backend's /exec link (`app/beta.json`). It shows a small "Beta version" badge in the top-right corner, is called "JF Beta" on the Home Screen, and keeps its device storage under a `jfbeta:` prefix, so trying it never changes the saved trips, PINs or Home Screen keys of the live app on the same phone.
 - With deploys automated, every PR updates the test backend, so `/beta/` (once the PR is merged, or via the PR's `beta/index.html`) runs the new code against test data first.
 
+## Hosting and the justfollow.app address (since 26 Nov 2026)
+
+The app's address is **https://justfollow.app/** (JY, 26 Nov 2026). Beta is https://justfollow.app/beta/ and the policies page https://justfollow.app/policies/.
+
+- **Who serves it:** the Cloudflare Worker **justfollow** (static files only, no Worker code). `wrangler.jsonc` lists `justfollow.app` as a Custom Domain, so every `wrangler deploy` of `main` keeps it attached; Cloudflare made the DNS record and certificate itself. The workers.dev address and the PR preview links stay on (`workers_dev`, `preview_urls`). Cloudflare's build token already has Zone > Workers Routes > Edit, which a Custom Domain needs.
+- **The old address keeps working.** GitHub Pages still publishes `main` at https://thewanderingjay101-cmd.github.io/OOO-trip-companion/, so old links, emails and Home Screen icons never break. The first script on the page (`MOVE` in `app/build_appscript.py`, only in the Pages copies, not the Apps Script page) moves people across:
+  - In a browser tab it goes straight to the same page on justfollow.app, with the same `?query` (so `?trip=`, `k=`, `ks=`, `st=`, `?signin=` links still do their job) and `#tab`. `/OOO-trip-companion/beta/` goes to `/beta/`.
+  - Storage is per address, so it hands the device's saved values over in a `#jfmove=` fragment (fragments never reach a server): the trip keys (`trip-<key>-pin`), the per-trip settings (`trip-<key>-*`), the sign-in (`jf-session`), Night mode (`jf-theme`) and the last-trip copy (`ooo-last`, left out if the link would get too long). The new page copies them in, never over a value it already has, then puts the original `#tab` back before the app starts. Only those key names are accepted, which are the same things a link's `ks=` / `st=` can already set, so a crafted `#jfmove=` link can do nothing a crafted `?ks=` link couldn't. Beta's `jfbeta:` keys move separately, from the old /beta/ to the new /beta/.
+  - Opened from an old Home Screen icon, leaving the address would open justfollow.app in an in-app browser, so the app keeps working on the old address and shows a banner, "Just Follow has a new home", whose link opens justfollow.app in the browser (with the Home Screen steps) and brings the saved trips along. People add the new icon from there.
+  - `?stay=1` on the old address skips the move: the way back if justfollow.app is ever down.
+  - The policies page forwards with a one-line script.
+- **Emails and links from the backend** use `LAUNCHER_URL` (`Code.js`), now `https://justfollow.app/` (`/beta/` on test). Script properties `APP_URL` and `LAUNCHER` still override it: if either holds the old github.io address, delete it (or set it to the new one).
+- **Keep these as they are:** the `OOO-trip-companion` repo and its Pages site (they serve the old address), the storage key names, and the `ks` / `k` / `st` link keys.
+
+### Email on justfollow.app: SPF, DKIM and DMARC
+
+Emails go out through Resend from hello@justfollow.app, and Cloudflare Email Routing forwards hello@ to the admin Gmail. All DNS is on Cloudflare (JY's account, zone justfollow.app).
+- **SPF and DKIM:** the records Resend gave when the domain was added (Resend > Domains > justfollow.app shows Verified). Resend sends from its `send.` subdomain, so its SPF record sits on `send`; Email Routing has its own SPF and MX records on the root. Don't merge the two.
+- **DMARC (monitor mode, JY 26 Nov 2026):** one TXT record named `_dmarc`, set up through Cloudflare's **Email > DMARC Management**, which adds the record and collects the daily reports in the dashboard instead of the Gmail inbox. It starts at `p=none` (report only, nothing is blocked). After about two weeks of reports showing Resend passing, change `p=none` to `p=quarantine` (failing mail goes to spam), and later `p=reject`.
+
 ## Preview links: check a PR's page on /beta/ before it merges (since 22 Nov 2026)
 
 GitHub Pages only ever serves `main`, so on its own /beta/ can't show a PR's page changes until they merge (and go live). A Cloudflare copy of the same static files fills that gap (JY, 22 Nov 2026):
-- Cloudflare Worker **justfollow** on JY's Cloudflare account. Its own Git build publishes `main` (Settings > Builds, Production tab: branch `main`, deploy command `npx wrangler deploy`, root `/`, no build command) at https://justfollow.jaywhyleeong.workers.dev, a spare copy; the app link everyone uses stays on GitHub Pages.
+- Cloudflare Worker **justfollow** on JY's Cloudflare account. Its own Git build publishes `main` (Settings > Builds, Production tab: branch `main`, deploy command `npx wrangler deploy`, root `/`, no build command) at https://justfollow.app (the app link, since 26 Nov 2026) and https://justfollow.jaywhyleeong.workers.dev.
 - **PR previews come from GitHub, not from Cloudflare's preview builds.** Cloudflare's own preview builds kept failing ("The name in your wrangler.jsonc file (justfollow) must match the name of your Worker", even after reconnecting the repo), so they are turned off (Builds > Previews Base > Builds for Preview branches: off) and `.github/workflows/preview.yml` does it instead: on every PR it runs `wrangler versions upload --preview-alias pr-<number>`, which makes a preview version without changing what main serves, and posts (then keeps updating) one comment on the PR with the link, e.g. `https://pr-26-justfollow.jaywhyleeong.workers.dev/beta/`.
 - One-time setup (JY): a Cloudflare API token (My Profile > API Tokens > Create Token > "Edit Cloudflare Workers" template, limited to this account) as repo secret `CLOUDFLARE_API_TOKEN`, and the account id as repo variable `CLOUDFLARE_ACCOUNT_ID`. Until both exist the job is skipped. Treat the token like a password.
 - Open the link with `/beta/`: that is the PR's page talking to the test backend, which the same PR has already updated (`backend.yml`). Check there, then merge.
 - `wrangler.jsonc` names the Worker and serves the repo root as static files; `.assetsignore` keeps `app/`, `tests/`, `.github/`, the Markdown files and the config out of what is published (the repo is public anyway, this just keeps the site to the pages, icons and manifests). No Worker code.
-- Its storage is its own origin, so trying a preview never touches the saved trips or sign-in of the live app on the same phone. The policies link still points at the GitHub Pages copy.
+- Its storage is its own origin, so trying a preview never touches the saved trips or sign-in of the live app on the same phone. The policies link points at justfollow.app/policies/.
 
 ## Deploying the backend
 
@@ -133,7 +153,7 @@ Set by hand in each Apps Script project (Project Settings > Script properties). 
 
 ## How the two halves fit (since 13 Nov 2026)
 
-- Front end: one static page, `index.html` in this repo (served by GitHub Pages, free). It is built from the same `app/template.html` as the Apps Script page, so both look and behave the same. It holds no trip data and no PINs; only the backend's /exec link.
+- Front end: one static page, `index.html` in this repo (served at justfollow.app by the Cloudflare Worker, free; GitHub Pages serves the old address). It is built from the same `app/template.html` as the Apps Script page, so both look and behave the same. It holds no trip data and no PINs; only the backend's /exec link.
 - Backend: the Apps Script project. `doPost` is a small JSON API: the page POSTs `{"fn": ..., "args": [...]}` as `text/plain` (a CORS "simple" request, so no preflight, which Apps Script can't answer) and gets `{"ok": true, "result": ...}` or `{"ok": false, "error": "wrong" | "locked" | "needpin" | "setup" | "busy" | "empty" | "error"}` (an unexpected `error` also carries `ref`, its Error log reference code). Only `openTrip`, `refreshTrip`, `getInbox` and `postInbox` can be called, with exactly the same PIN, key and lockout checks as before. Apps Script answers through a redirect to googleusercontent.com, which `fetch` follows (both hops send `Access-Control-Allow-Origin: *`).
 - The deployment must stay Execute as: Me, Who has access: Anyone (no Google sign-in), or the API calls fail. The page sends no cookies (`credentials: 'omit'`), so being signed in to several Google accounts no longer matters.
 - Trip data, PINs, the Trips sheet and the inboxes stay in Google exactly as before. The Trips sheet stays private: only the script reads it.
@@ -366,7 +386,7 @@ The app follows the Just Follow brand guidelines (Notion "Brand guidelines – J
 - Mascot ducks (JY, 15 Nov): `DUCKS(kind, height)` in the first script of template.html draws small inline ducks (`row` mother + three ducklings, `kids` three ducklings, `pair` mother + duckling, `one` a duckling). Used only in the app's own moments: a wandering duckling in the "N to book" chip, three ducklings in the "All set" chip, a duck and duckling on the coral trail above the footer tagline, the duck line on the opening splash, and beside the empty inbox ("All quiet on the pond") and empty expenses messages. Never on itinerary cards.
 - Night mode (JY, 16 Nov 2026): the last section of the Me tab (the Trip tab until 21 Nov 2026), "Night mode", has an Auto / Light / Dark toggle. Auto follows the phone's setting (the default). Light or Dark is saved on that device only (localStorage `jf-theme`) and set as `<html data-theme>`, which the colour tokens honour; a small script at the top of the page applies it before the first paint and also sets the status bar colour (theme-color) on the GitHub page. The PIN screen follows the saved choice too.
 - Travellers are listed as People on the Group tab (21 Nov 2026); until then the Trip tab showed their initials in one even row.
-- Name and icon (16 Nov 2026, during Kansai): the app is called Just Follow and its icon is a mother duck and duckling on night ink. See "App name and icon". The GitHub Pages address still says OOO-trip-companion and stays until a new domain (justfollow.app) is set up, because changing it would change the link everyone uses.
+- Name and icon (16 Nov 2026, during Kansai): the app is called Just Follow and its icon is a mother duck and duckling on night ink. See "App name and icon". The app moved to justfollow.app on 26 Nov 2026; the old GitHub Pages address forwards there (see "Hosting").
 
 ## Opening fast
 
@@ -398,7 +418,7 @@ This Google Drive error page on script.google.com means Google couldn't match th
 - The link got altered, e.g. `/u/1/` or `/a/<domain>/` inserted by being signed in to several Google accounts. Open the plain link in a Private tab to check. Seen on JY's iPhone on 12 Nov 2026: Safari failed while a Private tab worked, so the deployment was fine and Safari's Google sign-in was the cause. Fix: sign out of the extra Google accounts in Safari (or clear script.google.com website data), or use the Home Screen icon, which keeps its own sign-in separate from Safari.
 
 Fix: in the editor, Deploy > Manage deployments, copy the active Web app URL. If it differs from the one at the top of this file, update this README and `APP_URL` in `app/build_appscript.py`, rebuild, and merge the new `index.html`.
-Prevention: everyone opens the app through the GitHub page (https://thewanderingjay101-cmd.github.io/OOO-trip-companion/). If the /exec link ever changes, only that page needs updating; Home Screen icons made from it keep working.
+Prevention: everyone opens the app through the web page (https://justfollow.app/; the old GitHub Pages address forwards there). If the /exec link ever changes, only that page needs updating; Home Screen icons made from it keep working.
 On the GitHub page, "Could not load the trip" on every PIN usually means the backend has no `doPost` yet (code not pasted, or saved without deploying a New version) or the deployment's access isn't "Anyone".
 
 ## Parsing notes

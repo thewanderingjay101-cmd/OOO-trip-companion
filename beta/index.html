@@ -30,6 +30,47 @@
 <style>#jf-beta{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:9999;background:#B23E1C;color:#fff;font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;padding:4px 8px;border-radius:999px;pointer-events:none;opacity:.9}</style>
 <link rel="preconnect" href="https://script.google.com">
 <link rel="preconnect" href="https://script.googleusercontent.com">
+<script>
+(function () {
+  var OLD = 'thewanderingjay101-cmd.github.io', NEW = 'https://justfollow.app', OK = /^(trip-.+|jf-[a-z-]+|ooo-last)$/;
+  var S = null; try { S = __jfls; } catch (e) {}
+  if (location.hostname !== OLD) {
+    var m = /^#jfmove=(.*)$/.exec(location.hash || '');
+    if (!m) return;
+    var d = null; try { d = JSON.parse(decodeURIComponent(m[1])); } catch (e) {}
+    if (d && d.v && typeof d.v === 'object' && S) Object.keys(d.v).forEach(function (k) {
+      try { if (OK.test(k) && typeof d.v[k] === 'string' && S.getItem(k) == null) S.setItem(k, d.v[k]); } catch (e) {}
+    });
+    var h = d && typeof d.h === 'string' && /^#[A-Za-z0-9_-]{0,40}$/.test(d.h) ? d.h : '';
+    try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { location.hash = h; }
+    return;
+  }
+  var q = new URLSearchParams(location.search);
+  if (q.get('stay') === '1') return;
+  function target(extra) {
+    var v = {}, n = 0;
+    try { for (var i = 0; i < S.length; i++) { var k = S.key(i) || ''; if (OK.test(k)) { v[k] = S.getItem(k); n += k.length + String(v[k]).length; } } } catch (e) {}
+    if (n > 60000) delete v['ooo-last'];  // a cached copy of the last trip, fetched again anyway: leave it if the link gets long
+    var p = location.pathname.replace(/^\/OOO-trip-companion/i, '') || '/';
+    var sq = new URLSearchParams(location.search); if (extra) sq.set(extra, '1');
+    var s = sq.toString();
+    return NEW + p + (s ? '?' + s : '') + '#jfmove=' + encodeURIComponent(JSON.stringify({ v: v, h: location.hash || '' }));
+  }
+  var standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (!standalone) { location.replace(target()); return; }
+  window.__jfMoved = true;
+  document.addEventListener('DOMContentLoaded', function () {
+    var b = document.createElement('div');
+    b.id = 'jf-move';
+    b.setAttribute('role', 'status');
+    b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:9998;background:#1B2340;color:#fff;border-radius:14px;padding:12px 14px;font:14px/1.4 Inter,system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+    b.innerHTML = '<b>Just Follow has a new home: justfollow.app</b><br>Open it there and add it to your Home Screen again. Your trips come with you. ' +
+      '<a id="jf-move-go" href="#" style="color:#F6B92B;font-weight:700">Open justfollow.app</a>';
+    document.body.appendChild(b);
+    document.getElementById('jf-move-go').addEventListener('click', function (e) { e.preventDefault(); window.open(target('setup'), '_blank'); });
+  });
+})();
+</script>
 <title>Just Follow Beta</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3126,7 +3167,7 @@ function startApp(DATA) {
   var SESSION = stQ || (/^[a-f0-9]{64}$/.test(store('jf-session') || '') ? store('jf-session') : '');
   if (stQ) store('jf-session', stQ);
   window.__jfSession = SESSION;
-  var POLICIES = 'https://thewanderingjay101-cmd.github.io/OOO-trip-companion/policies/';
+  var POLICIES = 'https://justfollow.app/policies/';
   window.__jfPolicies = POLICIES;
   // Trips this device has unlocked with a PIN before: __jfls 'trip-<key>-pin' holds 'k:<key>'. Only these are ever listed.
   function savedCreds() {
