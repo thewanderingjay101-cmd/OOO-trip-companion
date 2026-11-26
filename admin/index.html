@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Claude spend · Just Follow</title>
+<link rel="icon" type="image/png" href="/just-follow-512.png">
+<link rel="preconnect" href="https://script.google.com">
+<style>
+:root {
+  --bg: #FCFAF6; --surface: #FFFFFF; --surface-2: #F3EFE7; --ink: #1B2340; --ink-2: #4A5170; --ink-3: #7A8099;
+  --line: #E6E0D4; --accent: #F6B92B; --apply: #3A4470; --question: #E07A4F; --bad: #B23E1C; --good: #2E7D5B;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151A2E; --surface: #1E2440; --surface-2: #262D4D; --ink: #F3F1EC; --ink-2: #C5C8D6; --ink-3: #8D93AD;
+    --line: #333B5E; --apply: #8FA0E6; --question: #F09A74; --bad: #F08A6B; --good: #6CC49C; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 20px; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 4px; }
+.sub { color: var(--ink-3); font-size: 13px; margin: 0 0 12px; }
+.badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
+.badge.test { background: var(--bad); color: #fff; }
+.who { color: var(--ink-3); font-size: 13px; margin-left: auto; }
+.fx { font-size: 13px; color: var(--ink-2); }
+.fx input { width: 64px; font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.tile .k { font-size: 12px; color: var(--ink-3); font-weight: 600; }
+.tile .v { font-size: 26px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tile .n { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+section.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+svg text { fill: var(--ink-3); font-size: 10px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--ink-3); font-weight: 600; font-size: 12px; }
+td.r, th.r { text-align: right; }
+a { color: var(--apply); }
+.bar { display: inline-block; height: 8px; border-radius: 4px; background: var(--apply); vertical-align: middle; margin-left: 6px; opacity: .8; }
+.msg { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 520px; }
+.note { font-size: 13px; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 10px 12px; margin-bottom: 16px; }
+.tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 6px 8px; border-radius: 8px; display: none; z-index: 9; white-space: pre; }
+@media (max-width: 720px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .tile .v { font-size: 22px; } .who { margin-left: 0; width: 100%; } }
+</style>
+</head>
+<body>
+<main id="app"><p class="sub">Loading…</p></main>
+<div class="tip" id="tip"></div>
+<script>
+(function () {
+  'use strict';
+  var API = "https://script.google.com/macros/s/AKfycbwpoGwMWlE_InveJ3rCfw1H_9yewjGpVEWfT-dUrU4Cd0sDZ38SUswcaOFjjyUA1y16/exec";
+  var SKEY = "jf-session";
+  var APP = "/";
+  var app = document.getElementById('app');
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function usd(n, dp) { return n == null ? '–' : 'US$' + n.toFixed(dp == null ? 2 : dp); }
+  function sgd(n) { return n == null ? '–' : 'S$' + n.toFixed(2); }
+  function k(n) { return n == null ? '–' : n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n)); }
+  function sum(a, f) { return a.reduce(function (t, x) { var v = f(x); return t + (v || 0); }, 0); }
+  function median(a) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+  function tokens(r) { return r.input == null && r.output == null ? null : (r.input || 0) + (r.cacheWrite || 0) + (r.cacheRead || 0) + (r.output || 0); }
+  function day(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function short(d) { return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); }
+
+  var token = ls(SKEY);
+  if (!/^[a-f0-9]{64}$/.test(token || '')) { stop('Sign in first', 'Open <a href="' + APP + '">Just Follow</a> on this browser and sign in with your admin email, then come back here.'); return; }
+  if (!API) { stop('Not connected', 'This copy of the page has no backend link.'); return; }
+
+  fetch(API, { method: 'POST', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ fn: 'getSpend', args: [token] }) })
+    .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
+    .then(function (j) {
+      if (j && j.ok) { draw(JSON.parse(j.result)); return; }
+      var e = j && j.error;
+      if (e === 'signin') stop('Sign in again', 'Your sign-in has ended. Open <a href="' + APP + '">Just Follow</a>, sign in, then come back.');
+      else if (e === 'notadmin') stop('Admins only', 'This page is for the Just Follow team. Your email isn\'t on the admin list (script property ADMIN_EMAILS, or ADMIN_EMAIL).');
+      else stop('Couldn\'t load', 'The server said "' + esc(e || 'error') + '"' + (j && j.ref ? ' (Ref ' + esc(j.ref) + ')' : '') + '. Reload to try again.');
+    })
+    .catch(function () { stop('Couldn\'t load', 'Check the connection and reload.'); });
+
+  function stop(h, p) { app.innerHTML = '<div class="msg"><h2>' + esc(h) + '</h2><p>' + p + '</p></div>'; }
+
+  function draw(D) {
+    var fx = Number(ls('jf-admin-fx')) || 1.35;
+    var all = D.runs.concat(D.questions).map(function (r) { r.t = new Date(r.time); return r; }).filter(function (r) { return !isNaN(r.t); });
+    all.sort(function (a, b) { return a.t - b.t; });
+    var costed = all.filter(function (r) { return r.cost != null; });
+    var now = new Date(D.now), m0 = new Date(now.getFullYear(), now.getMonth(), 1);
+    var month = all.filter(function (r) { return r.t >= m0; }), mc = month.filter(function (r) { return r.cost != null; });
+    var applies = costed.filter(function (r) { return r.kind === 'apply'; }), asks = costed.filter(function (r) { return r.kind === 'question'; });
+    var waiting = all.filter(function (r) { return r.session && !r.collected; }).length;
+    var spend = sum(mc, function (r) { return r.cost; });
+    var perApply = applies.length ? sum(applies, function (r) { return r.cost; }) / applies.length : null;
+    var perAsk = asks.length ? sum(asks, function (r) { return r.cost; }) / asks.length : null;
+    // a credit pays for one Apply now, so cost per credit is the average Apply now
+    var per = (D.packs || []).filter(function (p) { return p.currency === 'SGD'; }).map(function (p) { return p.price / p.credits; });
+    var lo = per.length ? Math.min.apply(null, per) : null, hi = per.length ? Math.max.apply(null, per) : null;
+    var costS = perApply == null ? null : perApply * fx;
+    var credits = sum(month, function (r) { return r.credits; });
+
+    var h = '<header><h1>Claude spend</h1><span class="badge' + (D.env === 'test' ? ' test' : '') + '">' + (D.env === 'test' ? 'Test backend' : 'Live') + '</span>' +
+      '<label class="fx">US$1 = S$<input id="fx" type="number" step="0.01" min="0.5" max="3" value="' + fx + '"></label>' +
+      '<span class="who">' + esc(D.email) + ' · last ' + D.days + ' days</span></header>';
+    if (waiting) h += '<p class="note">' + waiting + (waiting === 1 ? ' run hasn\'t' : ' runs haven\'t') + ' had usage collected yet. The usage collector fills them in once a day, so recent runs show up tomorrow.</p>';
+    h += '<div class="tiles">' +
+      tile('Spend this month', usd(spend), sgd(spend * fx) + ' · ' + mc.length + ' of ' + month.length + ' runs measured') +
+      tile('Runs this month', String(month.filter(function (r) { return r.kind === 'apply'; }).length), 'Apply now · ' + month.filter(function (r) { return r.kind === 'question'; }).length + ' question starts') +
+      tile('Per Apply now', usd(perApply), applies.length + ' measured · ' + sgd(costS)) +
+      tile('Per question start', usd(perAsk, 3), asks.length + ' measured') +
+      tile('Margin per credit', lo == null || costS == null ? '–' : '<span class="' + (lo - costS >= 0 ? 'good' : 'bad') + '">' + sgd(lo - costS) + '</span>',
+        lo == null ? 'No prices on sale' : 'Credit sells for ' + sgd(lo) + (hi !== lo ? '–' + sgd(hi).slice(2) : '') + ', costs ' + sgd(costS)) +
+      tile('Credits charged this month', String(credits), credits ? usd(spend / credits) + ' of usage per credit' : 'None yet (credits are off on live)') +
+      '</div>';
+    h += '<section class="card"><h2>Spend by day</h2><p class="sub">Last 30 days, list-price cost of each run (US$). Hover a bar for the figures.</p>' +
+      '<div class="legend"><span><i style="background:var(--apply)"></i>Apply now</span><span><i style="background:var(--question)"></i>Questions</span></div>' + byDay(costed, now) + '</section>';
+    h += '<section class="card"><h2>By trip</h2><p class="sub">Usage cost counts measured runs only. Per message applied is Apply now cost divided by the requests those runs applied.</p><div class="scroll">' + byTrip(all, D.trips, fx) + '</div></section>';
+    h += '<section class="card"><h2>Most expensive runs</h2><p class="sub">The top 10, to spot runs that loop or re-read too much.</p><div class="scroll">' + top(costed, D.trips) + '</div></section>';
+    h += '<section class="card"><h2>Efficiency trend</h2><p class="sub">Apply now runs, week by week (weeks start Monday). Each optimisation should show as a step down.</p><div class="scroll">' + weekly(applies) + '</div></section>';
+    app.innerHTML = h;
+    document.getElementById('fx').addEventListener('change', function (e) { var v = Number(e.target.value); if (v > 0.5 && v < 3) { ls('jf-admin-fx', String(v)); draw(D); } });
+  }
+  function tile(k, v, n) { return '<div class="tile"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div><div class="n">' + esc(n) + '</div></div>'; }
+
+  function byDay(rows, now) {
+    var days = [], map = {};
+    for (var i = 29; i >= 0; i--) { var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i); var key = day(d); var o = { d: d, a: 0, q: 0, n: 0 }; days.push(o); map[key] = o; }
+    rows.forEach(function (r) { var o = map[day(r.t)]; if (o) { o[r.kind === 'apply' ? 'a' : 'q'] += r.cost; o.n++; } });
+    var max = Math.max.apply(null, days.map(function (o) { return o.a + o.q; }).concat([0.01]));
+    var nice = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50].filter(function (x) { return x >= max; })[0] || Math.ceil(max);
+    var W = 720, H = 180, L = 40, B = 22, bw = (W - L) / 30, s = '';
+    [0, 0.5, 1].forEach(function (f) { var y = H - B - f * (H - B - 8); s += '<line x1="' + L + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" stroke="var(--line)"/><text x="' + (L - 6) + '" y="' + (y + 3) + '" text-anchor="end">$' + (nice * f).toFixed(nice < 1 ? 2 : 0) + '</text>'; });
+    days.forEach(function (o, i) {
+      var x = L + i * bw + 2, w = bw - 4, ha = o.a / nice * (H - B - 8), hq = o.q / nice * (H - B - 8), y0 = H - B;
+      var tip = short(o.d) + '\nApply now ' + usd(o.a) + '\nQuestions ' + usd(o.q, 3) + '\n' + o.n + ' measured runs';
+      s += '<g data-tip="' + esc(tip) + '"><rect x="' + x + '" y="8" width="' + w + '" height="' + (H - B - 8) + '" fill="transparent"/>' +
+        (ha ? '<rect x="' + x + '" y="' + (y0 - ha) + '" width="' + w + '" height="' + ha + '" rx="2" fill="var(--apply)"/>' : '') +
+        (hq ? '<rect x="' + x + '" y="' + (y0 - ha - hq) + '" width="' + w + '" height="' + hq + '" rx="2" fill="var(--question)"/>' : '') + '</g>';
+      if (i % 5 === 4 || i === 0) s += '<text x="' + (i === 29 ? x + w : x + w / 2) + '" y="' + (H - 6) + '" text-anchor="' + (i === 29 ? 'end' : 'middle') + '">' + esc(short(o.d)) + '</text>';
+    });
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Spend by day, last 30 days">' + s + '</svg>';
+  }
+
+  function byTrip(rows, names, fx) {
+    var t = {};
+    rows.forEach(function (r) {
+      var o = t[r.trip] = t[r.trip] || { runs: 0, credits: 0, cost: 0, measured: 0, applyCost: 0, applied: 0 };
+      o.runs++; o.credits += r.credits;
+      if (r.cost != null) { o.cost += r.cost; o.measured++; if (r.kind === 'apply') { o.applyCost += r.cost; o.applied += r.rows; } }
+    });
+    var keys = Object.keys(t).sort(function (a, b) { return t[b].cost - t[a].cost; });
+    if (!keys.length) return '<p class="sub">No runs yet.</p>';
+    return '<table><tr><th>Trip</th><th class="r">Runs</th><th class="r">Measured</th><th class="r">Credits charged</th><th class="r">Usage cost</th><th class="r">Per message applied</th></tr>' +
+      keys.map(function (key) {
+        var o = t[key];
+        return '<tr><td>' + esc(names[key] || key) + '</td><td class="r">' + o.runs + '</td><td class="r">' + o.measured + '</td><td class="r">' + o.credits + '</td><td class="r">' + usd(o.cost) + ' <span class="sub">' + sgd(o.cost * fx) + '</span></td><td class="r">' + (o.applied ? usd(o.applyCost / o.applied) : '–') + '</td></tr>';
+      }).join('') + '</table>';
+  }
+
+  function top(rows, names) {
+    var t = rows.slice().sort(function (a, b) { return b.cost - a.cost; }).slice(0, 10);
+    if (!t.length) return '<p class="sub">No measured runs yet.</p>';
+    return '<table><tr><th>When</th><th>Type</th><th>Trip</th><th>Model</th><th class="r">Steps</th><th class="r">Tokens</th><th class="r">Cost</th><th>Session</th></tr>' +
+      t.map(function (r) {
+        return '<tr><td>' + esc(r.t.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + '</td><td>' + (r.kind === 'apply' ? 'Apply now' : 'Question') + '</td><td>' + esc(names[r.trip] || r.trip) +
+          '</td><td>' + esc(r.model || '–') + '</td><td class="r">' + (r.steps == null ? '–' : r.steps) + '</td><td class="r">' + k(tokens(r)) + '</td><td class="r">' + usd(r.cost) +
+          '</td><td>' + (r.session ? '<a href="' + esc(r.session) + '" target="_blank" rel="noopener">Open</a>' : '–') + '</td></tr>';
+      }).join('') + '</table>';
+  }
+
+  function weekly(rows) {
+    var w = {};
+    rows.forEach(function (r) {
+      var d = new Date(r.t.getFullYear(), r.t.getMonth(), r.t.getDate() - ((r.t.getDay() + 6) % 7));
+      var key = day(d); (w[key] = w[key] || { d: d, rows: [] }).rows.push(r);
+    });
+    var keys = Object.keys(w).sort().reverse().slice(0, 12);
+    if (!keys.length) return '<p class="sub">No measured Apply now runs yet.</p>';
+    var meds = keys.map(function (key) {
+      var a = w[key].rows;
+      return { d: w[key].d, n: a.length, steps: median(a.map(function (r) { return r.steps; }).filter(function (x) { return x != null; })),
+        tok: median(a.map(tokens).filter(function (x) { return x != null; })), cost: median(a.map(function (r) { return r.cost; })) };
+    });
+    var maxTok = Math.max.apply(null, meds.map(function (m) { return m.tok || 0; }).concat([1]));
+    return '<table><tr><th>Week of</th><th class="r">Runs</th><th class="r">Median steps</th><th>Median tokens</th><th class="r">Median cost</th></tr>' +
+      meds.map(function (m) {
+        return '<tr><td>' + esc(short(m.d)) + '</td><td class="r">' + m.n + '</td><td class="r">' + (m.steps == null ? '–' : m.steps) + '</td><td>' + k(m.tok) +
+          (m.tok ? '<span class="bar" style="width:' + Math.round(m.tok / maxTok * 120) + 'px"></span>' : '') + '</td><td class="r">' + usd(m.cost) + '</td></tr>';
+      }).join('') + '</table>';
+  }
+
+  var tipEl = document.getElementById('tip');
+  document.addEventListener('mousemove', function (e) {
+    var g = e.target.closest && e.target.closest('[data-tip]');
+    if (!g) { tipEl.style.display = 'none'; return; }
+    tipEl.textContent = g.getAttribute('data-tip'); tipEl.style.display = 'block';
+    tipEl.style.left = Math.min(e.clientX + 12, window.innerWidth - tipEl.offsetWidth - 8) + 'px'; tipEl.style.top = (e.clientY + 12) + 'px';
+  });
+})();
+</script>
+</body>
+</html>

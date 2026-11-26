@@ -226,6 +226,8 @@ var API_FNS = {
   openTrip: function (a) { return openTrip(a[0], a[1], a[2], a[3] === true); },  // never 'cache' from outside
   refreshTrip: function (a) { return refreshTrip(a[0], a[1]); },
   getInbox: function (a) { return getInbox(a[0], a[1], a[2]); },
+  // Claude spend page for admins (Spend.js, task 40)
+  getSpend: function (a) { return getSpend(a[0]); },
   postInbox: function (a) { return postInbox(a[0], a[1], a[2], a[3], a[4]); },
   getVotes: function (a) { return getVotes(a[0], a[1]); },
   startVote: function (a) { return startVote(a[0], a[1], a[2], a[3], a[4]); },
@@ -268,7 +270,7 @@ var API_FNS = {
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
-  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow'];
+  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin'];
 
 function doPost(e) {
   var out, req = null;
