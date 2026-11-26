@@ -898,6 +898,7 @@ function tripsSheet(world, withOrganiser) {
   const M = w.files[w.props.MEMBERS_SHEET].tabs;
   const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
   const res = r => (r.ok ? JSON.parse(r.result) : r);
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
   const A = w.ctx.newSession_('Admin@Example.com', 'x'), O = w.ctx.newSession_('ev@example.com', 'x');
   const now = new Date().toISOString(), old = new Date(Date.now() - 200 * 864e5).toISOString();
   const head = M.Runs[0];
@@ -923,7 +924,8 @@ function tripsSheet(world, withOrganiser) {
   check(d.runs.find(r => r.cost == null && !r.collected && r.rows === 1), 'a run not collected yet has no cost (not 0)');
   check(d.questions.length === 1 && d.questions[0].rows === 2 && d.questions[0].session === '', 'questions come too, and only claude.ai session links are passed on');
   check(d.trips['t-one'] && Array.isArray(d.packs) && d.packs.every(p => p.credits > 0), 'trip names and credit packs come with it');
-  check(!JSON.stringify(d.runs).includes('ev@example.com'), 'run rows don\'t carry members\' emails');
+  check(r1.email === 'ev@example.com' && d.runs.find(r => r.cost == null).email === '', 'each run says who started it (for spend by person)');
+  check(d.people['ev@example.com'] === 'KA', 'names come from the Members tab');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
