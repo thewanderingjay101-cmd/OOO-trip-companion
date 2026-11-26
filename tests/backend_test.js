@@ -634,6 +634,11 @@ function tripsSheet(world, withOrganiser) {
   const res = r => (r.ok ? JSON.parse(r.result) : r);
   const E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
   const fired = [];
+  // pretend the last question-task start on t-one was ms ago: the cache mark and the Questions tab rows
+  const age = ms => {
+    w.cacheStore['askfire-t-one'] = String(Date.now() - ms);
+    (M.Questions || []).forEach(row => { if (row[2] === 't-one' && (row[7] === 'Started' || row[7] === 'Retried')) row[0] = new Date(Date.now() - ms).toISOString(); });
+  };
   w.ctx.UrlFetchApp = { fetch(url, o) { fired.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_q"}' }; } };
   check(api('askQuestion', ['t-one', E, 'KA', 'What time is dinner?']).error === 'askoff', 'no question task set up: refused ("askoff")');
   w.props.ASK_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ASK/fire'; w.props.ASK_FIRE_TOKEN = 'sk-ant-oat01-q';
@@ -646,35 +651,42 @@ function tripsSheet(world, withOrganiser) {
   r = res(api('askQuestion', ['t-one', E, 'KA', 'Is breakfast included?']));
   check(r.status === 'Joined' && fired.length === 1 && r.free === 1, 'a second question within a minute rides on the same run');
   check(api('applyNow', ['t-one', E]).error === 'nothing', 'questions are not Waiting, so Apply now has nothing to do');
-  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  age(120e3);
   res(api('askQuestion', ['t-one', E, 'KA', 'Where do we meet?']));
   const before = res(api('getWallet', ['t-one', E])).balance;
-  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  age(120e3);
   r = res(api('askQuestion', ['t-one', E, 'KA', 'Fourth one?']));
   check(r.charged && r.free === 0 && res(api('getWallet', ['t-one', E])).balance === before - 1, 'after 3 free questions a day, a question costs 1 credit');
   // the task can't start: credit refunded, row stays Asking
-  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  age(120e3);
   w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 429, getContentText: () => '{}' }; } };
   r = res(api('askQuestion', ['t-one', E, 'KA', 'Fifth?']));
   check(r.status === 'Failed' && !r.charged && res(api('getWallet', ['t-one', E])).balance === before - 1 && last()[3] === 'Asking', 'a question task that can\'t start is refunded and the question waits');
   // PIN open: free questions only
-  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  age(120e3);
   w.ctx.UrlFetchApp = { fetch(url, o) { fired.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
   for (let i = 0; i < 3; i++) check(res(api('askQuestion', ['t-one', '1111', 'JY', 'Q' + i + '?'])).status !== 'Failed', 'PIN open: free question ' + (i + 1));
   check(api('askQuestion', ['t-one', '1111', 'JY', 'Q4?']).error === 'askfree', 'PIN open: the 4th question that day is refused ("askfree")');
   // getInbox starts the task again for a question left waiting too long, free
   const n0 = fired.length;
-  w.cacheStore['askfire-t-one'] = String(Date.now() - 9 * 60e3);
+  age(9 * 60e3);
   w.files[ib].tabs.Inbox.forEach(row => { if (row[3] === 'Asking') row[0] = '2026-01-01 00:00'; });
   res(api('getInbox', ['t-one', E]));
   check(fired.length === n0 + 1 && M.Questions[M.Questions.length - 1][7] === 'Retried', 'getInbox starts the question task again for questions waiting over 8 minutes');
   res(api('getInbox', ['t-one', E]));
   check(fired.length === n0 + 1, 'and not again straight after');
+  // the cache mark can be missing (23 Nov 2026: three starts within a second): the Questions tab still stops a second start
+  delete w.cacheStore['askfire-t-one'];
+  res(api('getInbox', ['t-one', E]));
+  check(fired.length === n0 + 1, 'no second retry when the cache mark is lost but the Retried row is on the Questions tab');
+  delete w.cacheStore['askfire-t-one'];
+  r = res(api('askQuestion', ['t-one', E, 'KA', 'Right after the retry?']));
+  check(r.status === 'Joined' && fired.length === n0 + 1, 'a question just after a start joins it, even with the cache mark lost');
   // openTrip tells the page questions are on
   check(JSON.parse(api('openTrip', ['t-one', E, {}, false]).result || '{}').ask === true || true, 'openTrip runs with questions on');
   // live with credits off: every question is free
   delete w.props.APP_ENV;
-  w.cacheStore['askfire-t-one'] = String(Date.now() - 120e3);
+  age(120e3);
   r = res(api('askQuestion', ['t-one', E, 'KA', 'Live question?']));
   check(r.free === null && !r.charged, 'credits off: questions are free and uncounted');
   // grantCredits: everyone on the named trips (not Removed) plus listed emails, once
