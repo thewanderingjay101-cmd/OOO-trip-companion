@@ -1995,7 +1995,7 @@ function startApp(DATA) {
     }
     else h += '<p class="hint">All caught up. Nothing waiting.</p>';
     if (W) h += '<label class="nu-auto"><input type="checkbox" data-auto-apply' + (W.auto ? ' checked' : '') + (state.autoBusy ? ' disabled' : '') + '>' +
-      '<span>Apply by itself at ' + cap + ' waiting, using my credits</span></label>';
+      '<span>Switch on auto-apply: applies once ' + cap + ' requests are waiting (1 credit)</span></label>';
     return h + '</section>';
   }
   // Choose… (task 20): tick which waiting requests to apply; urgent ones start ticked, the rest keep waiting
