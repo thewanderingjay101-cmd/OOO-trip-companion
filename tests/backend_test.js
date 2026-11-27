@@ -1436,6 +1436,13 @@ function tripsSheet(world, withOrganiser) {
   } };
   w.ctx.postInbox('t-one', '1111', 'MW', 'Here https://maps.app.goo.gl/noloc?g_st=ic', 0);
   check(/\nMaps link: Be Ni 2 \(16\.07110, 108\.24560\)$/.test(IB[IB.length - 1][2]), 'a 302 with no Location: the followed page names the place');
+  // the page Google really sent (live, 27 Nov 2026): the place is in the preview link's q=
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    if (o.followRedirects === false) return { getResponseCode: () => 302, getContentText: () => '', getHeaders: () => ({}) };
+    return { getResponseCode: () => 200, getHeaders: () => ({}), getContentText: () => '<!DOCTYPE html><html itemscope="" itemtype="http://schema.org/Place" lang="en"> <head> <link href="/maps/preview/place?authuser=0&amp;hl=en&amp;q=B%C3%A9+Ni+2%2C+228+V%C3%B5+Nguy%C3%AAn+Gi%C3%A1p%2C+An+H%E1%BA%A3i%2C+%C4%90%C3%A0+N%E1%BA%B5ng+550000%2C+Vietnam&amp;pb=%211m15%211s0x31421719573522c9%213d16.0711%214d108.2456" as="fetch">' };
+  } };
+  w.ctx.postInbox('t-one', '1111', 'MW', 'https://maps.app.goo.gl/U2Vn?g_st=ic', 0);
+  check(/\nMaps link: Bé Ni 2, 228 Võ Nguyên Giáp, An Hải, Đà Nẵng 550000, Vietnam/.test(IB[IB.length - 1][2]), 'the real page: the preview link names the place and address');
   check(w.ctx.mapsFromUrl_('https://www.google.com/maps/search/?api=1&query=B%C3%A9+Ni+2') === 'Bé Ni 2' &&
     w.ctx.mapsFromUrl_('https://www.google.com/maps/place/16.06,108.24/@16.06,108.24,17z') === '16.06000, 108.24000', 'long links: a search name, or just the spot');
 }
