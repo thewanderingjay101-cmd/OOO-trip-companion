@@ -1969,17 +1969,23 @@ function startApp(DATA) {
       '<div class="find-list">' + top.map(link).join('') + '</div>' +
       (more.length ? '<details class="more"><summary>More</summary><div class="find-list" style="margin-top:8px">' + more.map(link).join('') + '</div></details>' : '') +
       '<p class="hint">Once it\'s booked, forward the confirmation' + (state.bk && state.bk.address ? ' to ' + esc(state.bk.address) : ' to the trip') + ' or send a screenshot with +, and it goes into the plan.' +
-      (mine.length ? '' : ' Pick your usual sites on Me.') + '</p>' +
+      (mine.length ? '' : ' Pick your usual sites in Me > Settings.') + '</p>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
   }
-  function favHtml() {
+  // "Booking sites I use": a row under Me > Settings that opens this picker (JY 27 Nov 2026)
+  function favSheet() {
     var f = favs();
-    return '<section class="section"><h3>I usually book with…</h3><p class="hint">Find it on Bookings opens these first. Saved on this phone only.</p>' +
+    sheetOpen('<h3>Booking sites I use</h3><p class="hint">Find it on Bookings opens these first. Saved on this phone only.</p>' +
       FIND_ORDER.map(function (k) {
         return '<div class="fav-k">' + esc(FIND[k].label) + '</div><div class="fav-row">' + FIND[k].sites.map(function (x) {
           return '<button type="button" class="btn" data-fav="' + k + '|' + x[0] + '" aria-pressed="' + ((f[k] || []).indexOf(x[0]) > -1) + '">' + esc(x[1]) + '</button>';
         }).join('') + '</div>';
-      }).join('') + '</section>';
+      }).join('') + '<button type="button" class="btn primary" data-sheet-close style="justify-content:center;min-height:44px">Done</button>');
+  }
+  function favSummary() {
+    var f = favs(), names = [];
+    FIND_ORDER.forEach(function (k) { (f[k] || []).forEach(function (id) { FIND[k].sites.forEach(function (x) { if (x[0] === id && names.indexOf(x[1]) < 0) names.push(x[1]); }); }); });
+    return names.length ? snip(names.join(', '), 40) : 'None picked';
   }
   function findClick(e) {
     var el = e.target.closest('[data-find]');
@@ -1987,9 +1993,11 @@ function startApp(DATA) {
     if ((el = e.target.closest('[data-fav]'))) {
       var p = el.getAttribute('data-fav').split('|'), f = favs(), l = f[p[0]] || [], i = l.indexOf(p[1]);
       if (i > -1) l.splice(i, 1); else l.push(p[1]);
-      f[p[0]] = l; store('jf-fav', JSON.stringify(f)); render();
+      f[p[0]] = l; store('jf-fav', JSON.stringify(f));
+      if (el.closest('#sheet')) favSheet(); render();
       return true;
     }
+    if (e.target.closest('[data-fav-open]')) { favSheet(); return true; }
     return false;
   }
 
@@ -2483,9 +2491,10 @@ function startApp(DATA) {
           '<a class="btn primary" href="' + esc(B.launcher + '?setup=1' + ksq) + '"' + (B.pages ? '' : ' target="_blank" rel="noopener"') + ' style="justify-content:center">Set up the icon</a></section>';
       }
     }
-    if (DATA.trip && !isViewer()) h += favHtml();
     var thm = window.__getTheme ? window.__getTheme() : 'auto';
-    h += '<section class="section"><h3>Night mode</h3>' +
+    h += '<section class="section"><h3>Settings</h3>' +
+      (DATA.trip && !isViewer() ? '<div class="rows">' + rowBtn('data-fav-open', 'star', 'Booking sites I use', esc(favSummary())) + '</div>' : '') +
+      '<p class="st-l" style="margin:4px 0 0">Night mode</p>' +
       '<div class="seg" role="group" aria-label="Night mode">' + [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) {
         return '<button type="button" data-theme-set="' + o[0] + '" aria-pressed="' + (thm === o[0]) + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
