@@ -485,7 +485,7 @@ details.bk-mail > summary { list-style: none; display: flex; align-items: center
 details.bk-mail > summary::-webkit-details-marker { display: none; }
 details.bk-mail > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); transform: rotate(45deg); margin: 0 2px 3px 6px; transition: transform .15s; flex: none; }
 details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
-.bk-mail-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.bk-mail-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; margin-right: auto; }
 .bk-mail-s { margin-left: auto; font-size: 13px; color: var(--ink-2); }
 .bk-mail-b { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .bk-file { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -2101,22 +2101,13 @@ function startApp(DATA) {
     var B = state.bk;
     if (B === undefined) { loadBookings(); return ''; }
     if (!B) return '';
-    // pinned at the top of Bookings, folded to one line until tapped (JY 27 Nov 2026); stays open or shut while the page redraws
-    var n = B.files.length;
-    var h = '<details class="bk bk-mail"' + (state.bkOpen ? ' open' : '') + '><summary><span class="bk-mail-t">' + icon('mail', 16) + 'Send to Booking inbox</span>' +
-      '<span class="bk-mail-s">' + (n ? n + ' saved' : B.address && B.canSend ? 'Forward bookings here' : 'None yet') + '</span></summary><div class="bk-mail-b">';
-    if (B.address && B.canSend) h += '<div class="bk-ln">Forward booking confirmations to</div><div class="bk-addr">' + esc(B.address) + '</div>' +
+    // pinned at the top of Bookings, folded to one line until tapped (JY 27 Nov 2026); stays open or shut while the page redraws.
+    // It only gives the address: saved bookings show on the cards below (Show booking), not here (JY 27 Nov 2026).
+    if (!B.address || !B.canSend) return '';
+    var h = '<details class="bk bk-mail"' + (state.bkOpen ? ' open' : '') + '><summary><span class="bk-mail-t">' + icon('mail', 16) + 'Send to Booking inbox</span></summary><div class="bk-mail-b">' +
+      '<div class="bk-ln">Forward booking confirmations to</div><div class="bk-addr">' + esc(B.address) + '</div>' +
       '<div class="bk-acts"><button type="button" class="bk-btn" data-copy="' + esc(B.address) + '">' + icon('copy', 15) + 'Copy address</button></div>' +
       '<p class="hint" style="margin:0">From any email. We save the original and add it to the plan with the next Apply now.</p>';
-    h += B.files.map(function (f) {
-      return '<div class="bk-file"><span class="t">' + esc(f.subject) + '</span><span class="s">' + esc([f.from, fmtDay(f.time)].join(' · ')) +
-        (f.only ? ' · Only you and the organiser' : '') + '</span><div class="bk-acts">' +
-        f.files.map(function (x) {
-          return '<button type="button" class="bk-btn" data-bk-show="' + esc(f.ref) + '" data-bk-n="' + x.n + '">' + (x.n ? esc(snip(x.name, 28)) : 'Email') + '</button>';
-        }).join('') +
-        (f.mine ? '<button type="button" class="linkbtn" data-bk-only="' + esc(f.ref) + '" data-bk-to="' + (f.only ? '0' : '1') + '">' + (f.only ? 'Show everyone' : 'Only me') + '</button>' : '') +
-        '</div></div>';
-    }).join('');
     return h + '</div></details>';
   }
   var bkUrl = '';
