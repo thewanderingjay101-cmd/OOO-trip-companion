@@ -2088,7 +2088,7 @@ function startApp(DATA) {
     if (!B) return '';
     // pinned at the top of Bookings, folded to one line until tapped (JY 27 Nov 2026); stays open or shut while the page redraws
     var n = B.files.length;
-    var h = '<details class="bk bk-mail"' + (state.bkOpen ? ' open' : '') + '><summary><span class="bk-mail-t">' + icon('mail', 16) + 'Booking emails</span>' +
+    var h = '<details class="bk bk-mail"' + (state.bkOpen ? ' open' : '') + '><summary><span class="bk-mail-t">' + icon('mail', 16) + 'Send to Booking inbox</span>' +
       '<span class="bk-mail-s">' + (n ? n + ' saved' : B.address && B.canSend ? 'Forward bookings here' : 'None yet') + '</span></summary><div class="bk-mail-b">';
     if (B.address && B.canSend) h += '<div class="bk-ln">Forward booking confirmations to</div><div class="bk-addr">' + esc(B.address) + '</div>' +
       '<div class="bk-acts"><button type="button" class="bk-btn" data-copy="' + esc(B.address) + '">' + icon('copy', 15) + 'Copy address</button></div>' +
