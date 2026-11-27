@@ -548,6 +548,10 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .fav-k { font-size: 13px; color: var(--ink-2); margin: 6px 0 2px; }
 .fav-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .fav-row button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.fav-add { margin: 8px 0 4px; }
+.fav-add select, .fav-add input { font: inherit; min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.fav-add select { flex: 0 0 auto; width: auto; max-width: 40%; }
+.fav-add input { flex: 1 1 100px; min-width: 0; }
 .bk-todo .t { font-weight: 600; color: var(--persimmon); overflow-wrap: anywhere; }
 .bk-todo .r { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .bk .meta.ducks { align-self: flex-start; }
@@ -2033,31 +2037,51 @@ function startApp(DATA) {
   function findSheet(key) {
     var i = key.indexOf('|'), iso = key.slice(0, i), name = key.slice(i + 1);
     if (!iso) return;
-    var q = findQuery(iso, name), F = FIND[q.kind], mine = favs()[q.kind] || [];
-    var sites = F.sites.slice().sort(function (a, b) { return (mine.indexOf(a[0]) < 0) - (mine.indexOf(b[0]) < 0); });
+    var q = findQuery(iso, name), F = FIND[q.kind], fv = favs(), own = favOther(fv, q.kind).map(function (t) { return ['x:' + t, t, otherUrl(t, q)]; });
+    var mine = (fv[q.kind] || []).concat(own.map(function (x) { return x[0]; }));
+    var sites = own.concat(F.sites).slice().sort(function (a, b) { return (mine.indexOf(a[0]) < 0) - (mine.indexOf(b[0]) < 0); });
     var top = sites.filter(function (x, j) { return mine.length ? mine.indexOf(x[0]) > -1 : j < 2; }), more = sites.filter(function (x) { return top.indexOf(x) < 0; });
-    function link(x) { return '<a class="bk-btn" href="' + esc(x[2](q)) + '" target="_blank" rel="noopener">' + esc(x[1]) + '<span aria-hidden="true">↗</span></a>'; }
+    function link(x) { return '<a class="bk-btn" href="' + esc(typeof x[2] === 'function' ? x[2](q) : x[2]) + '" target="_blank" rel="noopener">' + esc(x[1]) + '<span aria-hidden="true">↗</span></a>'; }
     sheetOpen('<h3>Find ' + esc(snip(todoName({ name: name, date: (dayOf(iso) || {}).label }).replace(/^Book\s+/, ''), 50)) + '</h3><p class="hint">' + esc(F.label) + ' · ' + esc(fmtDay(iso)) + (q.kind === 'hotels' ? ' to ' + esc(fmtDay(q.out)) : '') +
       ' · ' + q.n + (q.kind === 'hotels' ? ' guest' : ' traveller') + (q.n === 1 ? '' : 's') + '. Opens with the search filled in, in the app if you have it.</p>' +
       '<div class="find-list">' + top.map(link).join('') + '</div>' +
       (more.length ? '<details class="more"><summary>More</summary><div class="find-list" style="margin-top:8px">' + more.map(link).join('') + '</div></details>' : '') +
       '<p class="hint">Once it\'s booked, forward the confirmation' + (state.bk && state.bk.address ? ' to ' + esc(state.bk.address) : ' to the trip') + ' or send a screenshot with +, and it goes into the plan.' +
-      (mine.length ? '' : ' Pick your usual sites in Me > Settings.') + '</p>' +
+      (mine.length ? '' : ' Set your booking site preferences in Me > Settings.') + '</p>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
   }
-  // "Booking sites I use": a row under Me > Settings that opens this picker (JY 27 Nov 2026)
+  // sites the person added themselves (not in the list), per kind: favs().other = {hotels: ['Hotels.com']}
+  function favOther(f, k) { var o = (f.other || {})[k]; return Array.isArray(o) ? o.filter(function (t) { return typeof t === 'string' && t; }) : []; }
+  // a site we have no link for: a web search on that site with the same details ("agoda.com" searches only that site)
+  function otherUrl(t, q) {
+    var dom = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(t) ? t : '';
+    var bits = q.kind === 'hotels' ? [(q.near ? 'hotels near ' : 'hotels ') + q.where, fmtDay(q.date) + ' to ' + fmtDay(q.out)]
+      : [q.what, q.kind === 'flights' ? '' : q.place, fmtDay(q.date)];
+    return 'https://www.google.com/search?q=' + enc((dom ? 'site:' + dom : t) + ' ' + bits.filter(Boolean).join(' '));
+  }
+  // "Booking site preferences": a row under Me > Settings that opens this picker (JY 27 Nov 2026).
+  // Pick as many as you like per kind, and add your own when a site isn't listed.
   function favSheet() {
     var f = favs();
-    sheetOpen('<h3>Booking sites I use</h3><p class="hint">Find it on Bookings opens these first. Saved on this phone only.</p>' +
+    sheetOpen('<h3>Booking site preferences</h3><p class="hint">Pick as many as you like. Find it on Bookings opens these first. Saved on this phone only.</p>' +
       FIND_ORDER.map(function (k) {
         return '<div class="fav-k">' + esc(FIND[k].label) + '</div><div class="fav-row">' + FIND[k].sites.map(function (x) {
           return '<button type="button" class="btn" data-fav="' + k + '|' + x[0] + '" aria-pressed="' + ((f[k] || []).indexOf(x[0]) > -1) + '">' + esc(x[1]) + '</button>';
+        }).join('') + favOther(f, k).map(function (t, i) {
+          return '<button type="button" class="btn" data-fav-del="' + k + '|' + i + '" aria-pressed="true" aria-label="Remove ' + esc(t) + '">' + esc(t) + ' <span aria-hidden="true">×</span></button>';
         }).join('') + '</div>';
-      }).join('') + '<button type="button" class="btn primary" data-sheet-close style="justify-content:center;min-height:44px">Done</button>');
+      }).join('') +
+      '<form id="fav-add" class="fav-add" autocomplete="off"><div class="fav-k">Not on the list? Add your own</div>' +
+      '<div class="fav-row"><select name="k" aria-label="Kind">' + FIND_ORDER.map(function (k) { return '<option value="' + k + '">' + esc(FIND[k].label.replace(' and tickets', '')) + '</option>'; }).join('') + '</select>' +
+      '<input name="t" maxlength="40" placeholder="Site or web address" aria-label="Site name or web address"><button type="submit" class="btn">Add</button></div></form>' +
+      '<button type="button" class="btn primary" data-sheet-close style="justify-content:center;min-height:44px">Done</button>');
   }
   function favSummary() {
     var f = favs(), names = [];
-    FIND_ORDER.forEach(function (k) { (f[k] || []).forEach(function (id) { FIND[k].sites.forEach(function (x) { if (x[0] === id && names.indexOf(x[1]) < 0) names.push(x[1]); }); }); });
+    FIND_ORDER.forEach(function (k) {
+      (f[k] || []).forEach(function (id) { FIND[k].sites.forEach(function (x) { if (x[0] === id && names.indexOf(x[1]) < 0) names.push(x[1]); }); });
+      favOther(f, k).forEach(function (t) { if (names.indexOf(t) < 0) names.push(t); });
+    });
     return names.length ? snip(names.join(', '), 40) : 'None picked';
   }
   function findClick(e) {
@@ -2069,6 +2093,11 @@ function startApp(DATA) {
       f[p[0]] = l; store('jf-fav', JSON.stringify(f));
       if (el.closest('#sheet')) favSheet(); render();
       return true;
+    }
+    if ((el = e.target.closest('[data-fav-del]'))) {
+      var d = el.getAttribute('data-fav-del').split('|'), g = favs(), o = favOther(g, d[0]);
+      o.splice(+d[1], 1); g.other = g.other || {}; g.other[d[0]] = o; store('jf-fav', JSON.stringify(g));
+      favSheet(); render(); return true;
     }
     if (e.target.closest('[data-fav-open]')) { favSheet(); return true; }
     return false;
@@ -2447,6 +2476,17 @@ function startApp(DATA) {
         function (err) { state.autoBusy = false; state.toast = walErr(err, 'Couldn\'t change that. Try again.'); render(); });
     }
   });
+  // Booking site preferences: add a site that isn't on the list
+  document.addEventListener('submit', function (e) {
+    if (!e.target || e.target.id !== 'fav-add') return;
+    e.preventDefault();
+    var k = e.target.k.value, t = String(e.target.t.value || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[\/?#].*$/, '').replace(/[<>"'`]/g, '').trim().slice(0, 40);
+    if (!t || !FIND[k]) return;
+    var f = favs(), o = favOther(f, k);
+    if (o.map(function (x) { return x.toLowerCase(); }).indexOf(t.toLowerCase()) < 0 && o.length < 8) o.push(t);
+    f.other = f.other || {}; f.other[k] = o; store('jf-fav', JSON.stringify(f));
+    favSheet(); render();
+  });
   document.addEventListener('submit', function (e) {
     if (e.target.id !== 'choose-f') return;
     e.preventDefault();
@@ -2566,7 +2606,7 @@ function startApp(DATA) {
     }
     var thm = window.__getTheme ? window.__getTheme() : 'auto';
     h += '<section class="section"><h3>Settings</h3>' +
-      (DATA.trip && !isViewer() ? '<div class="rows">' + rowBtn('data-fav-open', 'star', 'Booking sites I use', esc(favSummary())) + '</div>' : '') +
+      (DATA.trip && !isViewer() ? '<div class="rows">' + rowBtn('data-fav-open', 'star', 'Booking site preferences', esc(favSummary())) + '</div>' : '') +
       '<p class="st-l" style="margin:4px 0 0">Night mode</p>' +
       '<div class="seg" role="group" aria-label="Night mode">' + [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) {
         return '<button type="button" data-theme-set="' + o[0] + '" aria-pressed="' + (thm === o[0]) + '">' + o[1] + '</button>';
