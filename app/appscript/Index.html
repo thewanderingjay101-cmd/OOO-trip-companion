@@ -593,6 +593,8 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .gate input.em { letter-spacing: 0; font-size: 17px; }
 .gate input.code { letter-spacing: .5em; font-size: 24px; text-align: center; font-variant-numeric: tabular-nums; }
 .gate .btn.duck, .btn.duck { background: var(--duck); color: var(--on-duck); border-color: transparent; }
+/* .duck (the duck drawings) is inline-block; a duck-coloured button stays a centred flex box (JY 27 Nov 2026) */
+.btn.duck { display: inline-flex; align-items: center; justify-content: center; }
 .gate .alt { text-align: center; font-size: 14px; margin: 2px 0 0; }
 .alt.gate { text-align: center; font-size: 14px; margin: 2px auto 0; }
 .gate .alt .linkbtn, .gate .alt a, .alt.gate .linkbtn, .alt.gate a { font-size: 14px; }
@@ -2526,7 +2528,8 @@ function startApp(DATA) {
           (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
       }).join('') + '</div>' : '') +
         (state.canCreate ? '<a class="btn duck" href="' + esc(B.url + '?trips=1&new=1' + (B.st ? '&st=' + B.st : '')) + '" target="_top" style="align-self:flex-start">＋ Start a new trip</a>' : '') +
-        '<p class="hint"><a href="' + esc(B.url + '?add=1' + ksq) + '" target="_top">Open another trip with its PIN</a></p>' +
+        // still needed after an email sign-in: a friend can share a trip by its PIN only. Kept, but quieter (JY 27 Nov 2026)
+        '<p class="hint" style="font-size:13px;margin-top:4px">Got a PIN for someone else\'s trip? <a href="' + esc(B.url + '?add=1' + ksq) + '" target="_top">Open it</a></p>' +
         '</section>';
       if (B.launcher) {
         h += '<section class="section"><div class="hs-head">' + APP_ICON + '<div><h3>Add Just Follow to your Home Screen</h3><p>Open your trips from an app icon. Enter your PIN once.</p></div></div>' +
