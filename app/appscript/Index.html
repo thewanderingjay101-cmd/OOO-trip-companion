@@ -407,6 +407,14 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .up-pick .btn { justify-content: flex-start; min-height: 48px; }
 .up-prev { display: flex; align-items: center; gap: 10px; background: var(--surface-2); border-radius: 12px; padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
 .bk-addr { font-weight: 700; overflow-wrap: anywhere; user-select: all; }
+details.bk-mail { padding: 10px 14px; }
+details.bk-mail > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; min-height: 28px; }
+details.bk-mail > summary::-webkit-details-marker { display: none; }
+details.bk-mail > summary::after { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); transform: rotate(45deg); margin: 0 2px 3px 6px; transition: transform .15s; flex: none; }
+details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+.bk-mail-t { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.bk-mail-s { margin-left: auto; font-size: 13px; color: var(--ink-2); }
+.bk-mail-b { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .bk-file { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
 .bk-file:first-of-type { border-top: 0; }
 .bk-file .t { font-weight: 600; overflow-wrap: anywhere; }
@@ -956,6 +964,7 @@ function startApp(DATA) {
   function shortDate(d) { return d.weekday.slice(0, 3) + ' ' + d.label; }
 
   var I = {
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
     meal: '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M11 3v8"/><path d="M7 3h4"/><path d="M17 3c-1.7 0-3 2-3 5s1.3 4 3 4v9"/>',
     activity: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
     drive: '<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v2H3z"/><circle cx="7.5" cy="13" r="1"/><circle cx="16.5" cy="13" r="1"/>',
@@ -1794,7 +1803,7 @@ function startApp(DATA) {
         '</div>' + (notes.length ? '<details class="more"><summary>Notes</summary><ul class="notes">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></details>' : '') + '</section>';
     }
 
-    return bookingCards(T, ins, outs, hotelDates) + bkSaved() + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
+    return bkSaved() + bookingCards(T, ins, outs, hotelDates) + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
   }
 
   /* ---------- First draft (tasks 25b to 29) ----------
@@ -1865,7 +1874,7 @@ function startApp(DATA) {
       ['booking', 'Booking.com', function (q) { return 'https://www.booking.com/searchresults.html?ss=' + enc(q.where) + '&checkin=' + q.date + '&checkout=' + q.out + '&group_adults=' + q.n + '&no_rooms=1'; }],
       ['agoda', 'Agoda', function (q) { return 'https://www.agoda.com/search?textToSearch=' + enc(q.where) + '&checkIn=' + q.date + '&checkOut=' + q.out + '&adults=' + q.n + '&rooms=1'; }],
       ['airbnb', 'Airbnb', function (q) { return 'https://www.airbnb.com/s/' + enc(q.where) + '/homes?checkin=' + q.date + '&checkout=' + q.out + '&adults=' + q.n; }],
-      ['google', 'Google Hotels', function (q) { return 'https://www.google.com/travel/hotels?q=' + enc(q.where + ' ' + q.date + ' to ' + q.out + ' ' + q.n + ' guests'); }]
+      ['google', 'Google Hotels', function (q) { return 'https://www.google.com/travel/hotels?q=' + enc((q.near ? 'hotels near ' : '') + q.where + ' ' + q.date + ' to ' + q.out + ' ' + q.n + ' guests'); }]
     ] },
     cars: { label: 'Cars', sites: [
       ['klook', 'Klook', function (q) { return 'https://www.klook.com/search/result/?query=' + enc('car rental ' + q.place); }],
@@ -1897,26 +1906,57 @@ function startApp(DATA) {
   }
   function findQuery(iso, name) {
     var d = dayOf(iso), it = d ? d.items.filter(function (x) { return x.name === name; })[0] : null;
-    var kind = findKind(name, it), T = DATA.trip || {}, last = days.length ? days[days.length - 1].date : iso;
-    // a hotel stays until the next hotel in the plan, else the trip's last day (at least one night)
-    var out = last > iso ? last : isoPlus(iso, 1);
-    (T.hotels || []).forEach(function (h) { var hd = dateOf(h.date); if (hd && hd > iso && hd < out) out = hd; });
+    var kind = findKind(name, it), st = hotelStay(iso);
     var codes = String(name).match(/\b[A-Z]{3}\b/g) || [];
     var what = String(name).replace(/^(book|reserve)\s+/i, ''), where = '';
-    // "Check-in to hotel": search for the hotel the plan names that day; "Hotel TBC - Da Nang (My Khe Beach area)" searches the area
+    // "Check-in to hotel": the hotel the plan names that day; a hotel still to choose searches its area
     var ho = /^check-in to hotel/i.test(name) && hotelOn(iso);
     if (ho) {
-      var hn = String(ho.name).replace(/,\s*\d+\s+nights?\s*$/i, '').trim(), area = hn.replace(/^(hotel|accommodation|stay)\s+(tbc|tbd|to book)\s*[-–—:]?\s*/i, '');
-      if (area !== hn) { var am = /^(.+?)\s*\((.+)\)$/.exec(area); where = am ? am[2].replace(/\s+area$/i, '') + ', ' + am[1] : area || META.place || ''; }
-      else what = hn;
+      var hs = hotelBits(ho.name);
+      kind = 'hotels';
+      if (hs.hotel) { what = hs.hotel; where = hs.hotel + (hs.city || META.place ? ', ' + (hs.city || META.place) : ''); }
+      else where = [hs.near.replace(/^the\s+/i, ''), hs.city || META.place].filter(Boolean).join(', ');
     }
-    return { kind: kind, what: what, date: iso, out: out, n: Math.max(1, travellers().length || 1), place: META.place || '',
+    return { kind: kind, what: what, date: iso, out: st.out, near: !!(ho && !hotelBits(ho.name).hotel && hotelBits(ho.name).near), n: Math.max(1, travellers().length || 1), place: META.place || '',
       where: where || (kind === 'hotels' && !/^(hotel|stay|accommodation|check-in to hotel)s?$/i.test(what) ? what + (META.place ? ', ' + META.place : '') : META.place || what),
       from: codes[0] || '', to: codes[1] || '', maps: it && safeUrl(it.maps) };
   }
-  // the hotel the plan checks in to on that day (Bookings > Still to book shows its name instead of "Check-in to hotel")
+  // the hotel the plan checks in to on that day
   function hotelOn(iso) { return ((DATA.trip || {}).hotels || []).filter(function (h) { return dateOf(h.date) === iso; })[0] || null; }
-  function todoName(x) { var h = /^check-in to hotel/i.test(x.name) && hotelOn(dateOf(x.date)); return h ? String(h.name).replace(/,\s*\d+\s+nights?\s*$/i, '') : x.name; }
+  // a stay: "2 nights" in the hotel's name, else until the next hotel in the plan, else the trip's last day (at least one night)
+  function hotelStay(iso) {
+    var T = DATA.trip || {}, last = days.length ? days[days.length - 1].date : iso, h = hotelOn(iso);
+    var m = h && /(\d+)\s+nights?\b/i.exec(h.name), out;
+    if (m && +m[1] > 0) out = isoPlus(iso, +m[1]);
+    else {
+      out = last > iso ? last : isoPlus(iso, 1);
+      (T.hotels || []).forEach(function (x) { var hd = dateOf(x.date); if (hd && hd > iso && hd < out) out = hd; });
+    }
+    return { out: out, nights: Math.round((new Date(out) - new Date(iso)) / 864e5) };
+  }
+  // "Hotel TBC - Da Nang (My Khe Beach area), 2 nights" -> {hotel: '', city: 'Da Nang', near: 'My Khe Beach'};
+  // "Sample Harbour Hotel" -> {hotel: 'Sample Harbour Hotel'}
+  function hotelBits(name) {
+    var n = String(name || '').replace(/,\s*\d+\s+nights?\s*$/i, '').trim();
+    var rest = n.replace(/^(hotel|accommodation|stay)\s+(tbc|tbd|to book|to choose)\s*[-–—:]?\s*/i, '');
+    if (rest === n && !/^(hotel|accommodation|stay)s?$/i.test(n)) return { hotel: n, city: '', near: '' };
+    var m = /^(.*?)\s*\((.+)\)\s*$/.exec(rest);
+    return { hotel: '', city: (m ? m[1] : rest).trim(), near: m ? m[2].replace(/\s+area$/i, '').replace(/^near\s+/i, '').trim() : '' };
+  }
+  // Still to book: "Book hotel near My Khe Beach" with the stay's dates, instead of "Check-in to hotel"
+  function todoLabel(x) {
+    var iso = dateOf(x.date), h = /^check-in to hotel/i.test(x.name) && hotelOn(iso);
+    if (!h) return { t: x.name, r: x.weekday + ' ' + x.date + (x.time ? ' · ' + x.time : '') };
+    var b = hotelBits(h.name), st = hotelStay(iso);
+    return { t: b.hotel ? 'Book ' + b.hotel : 'Book hotel ' + (b.near ? 'near ' + b.near : 'in ' + (b.city || META.place || 'town')),
+      r: stayText(iso, st.out) + ' · ' + st.nights + (st.nights === 1 ? ' night' : ' nights') };
+  }
+  // "16–18 Jan", or "31 Jan – 2 Feb"
+  function stayText(a, b) {
+    var A = new Date(a + 'T12:00:00Z'), B = new Date(b + 'T12:00:00Z'), M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return A.getUTCMonth() === B.getUTCMonth() ? A.getUTCDate() + '–' + B.getUTCDate() + ' ' + M[B.getUTCMonth()] : A.getUTCDate() + ' ' + M[A.getUTCMonth()] + ' – ' + B.getUTCDate() + ' ' + M[B.getUTCMonth()];
+  }
+  function todoName(x) { return todoLabel(x).t; }
   function findSheet(key) {
     var i = key.indexOf('|'), iso = key.slice(0, i), name = key.slice(i + 1);
     if (!iso) return;
@@ -1924,7 +1964,7 @@ function startApp(DATA) {
     var sites = F.sites.slice().sort(function (a, b) { return (mine.indexOf(a[0]) < 0) - (mine.indexOf(b[0]) < 0); });
     var top = sites.filter(function (x, j) { return mine.length ? mine.indexOf(x[0]) > -1 : j < 2; }), more = sites.filter(function (x) { return top.indexOf(x) < 0; });
     function link(x) { return '<a class="bk-btn" href="' + esc(x[2](q)) + '" target="_blank" rel="noopener">' + esc(x[1]) + '<span aria-hidden="true">↗</span></a>'; }
-    sheetOpen('<h3>Find ' + esc(snip(todoName({ name: name, date: (dayOf(iso) || {}).label }), 50)) + '</h3><p class="hint">' + esc(F.label) + ' · ' + esc(fmtDay(iso)) + (q.kind === 'hotels' ? ' to ' + esc(fmtDay(q.out)) : '') +
+    sheetOpen('<h3>Find ' + esc(snip(todoName({ name: name, date: (dayOf(iso) || {}).label }).replace(/^Book\s+/, ''), 50)) + '</h3><p class="hint">' + esc(F.label) + ' · ' + esc(fmtDay(iso)) + (q.kind === 'hotels' ? ' to ' + esc(fmtDay(q.out)) : '') +
       ' · ' + q.n + (q.kind === 'hotels' ? ' guest' : ' traveller') + (q.n === 1 ? '' : 's') + '. Opens with the search filled in, in the app if you have it.</p>' +
       '<div class="find-list">' + top.map(link).join('') + '</div>' +
       (more.length ? '<details class="more"><summary>More</summary><div class="find-list" style="margin-top:8px">' + more.map(link).join('') + '</div></details>' : '') +
@@ -1988,7 +2028,10 @@ function startApp(DATA) {
     var B = state.bk;
     if (B === undefined) { loadBookings(); return ''; }
     if (!B) return '';
-    var h = '<section class="bk"><div class="bk-k"><span>Booking emails' + (B.files.length ? ' · ' + B.files.length : '') + '</span></div>';
+    // pinned at the top of Bookings, folded to one line until tapped (JY 27 Nov 2026); stays open or shut while the page redraws
+    var n = B.files.length;
+    var h = '<details class="bk bk-mail"' + (state.bkOpen ? ' open' : '') + '><summary><span class="bk-mail-t">' + icon('mail', 16) + 'Booking emails</span>' +
+      '<span class="bk-mail-s">' + (n ? n + ' saved' : B.address && B.canSend ? 'Forward bookings here' : 'None yet') + '</span></summary><div class="bk-mail-b">';
     if (B.address && B.canSend) h += '<div class="bk-ln">Forward booking confirmations to</div><div class="bk-addr">' + esc(B.address) + '</div>' +
       '<div class="bk-acts"><button type="button" class="bk-btn" data-copy="' + esc(B.address) + '">' + icon('copy', 15) + 'Copy address</button></div>' +
       '<p class="hint" style="margin:0">From any email. We save the original and add it to the plan with the next Apply now.</p>';
@@ -2001,7 +2044,7 @@ function startApp(DATA) {
         (f.mine ? '<button type="button" class="linkbtn" data-bk-only="' + esc(f.ref) + '" data-bk-to="' + (f.only ? '0' : '1') + '">' + (f.only ? 'Show everyone' : 'Only me') + '</button>' : '') +
         '</div></div>';
     }).join('');
-    return h + '</section>';
+    return h + '</div></details>';
   }
   var bkUrl = '';
   function bkShow(ref, n) {
@@ -2020,6 +2063,8 @@ function startApp(DATA) {
     }, function (err) { sheetClose(); state.toast = 'Couldn\'t open that booking. Check your connection and try again.' + refT(err); render(); });
   }
   function bkClick(e) {
+    var sm = e.target.closest('.bk-mail > summary');
+    if (sm) { state.bkOpen = !sm.parentNode.open; return false; }
     var el = e.target.closest('[data-bk-show]');
     if (el) { bkShow(el.getAttribute('data-bk-show'), Number(el.getAttribute('data-bk-n')) || 0); return true; }
     if ((el = e.target.closest('[data-bk-only]'))) {
@@ -2140,7 +2185,7 @@ function startApp(DATA) {
     // Still to book
     var tb = (T.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1 && (dateOf(x.date) || '') >= today; });
     h += '<section class="bk"><div class="bk-k"><span>Still to book' + (tb.length ? ' · ' + tb.length : '') + '</span></div>' + (tb.length ? '<div class="list">' + tb.map(function (x) {
-      return '<div class="bk-todo-w"><button type="button" class="bk-todo" data-goto="' + esc(dateOf(x.date) || '') + '"><span class="t">' + esc(todoName(x)) + '</span><span class="r">' + esc(x.weekday + ' ' + x.date) + (x.time ? ' · ' + esc(x.time) : '') + '</span></button>' +
+      return '<div class="bk-todo-w"><button type="button" class="bk-todo" data-goto="' + esc(dateOf(x.date) || '') + '"><span class="t">' + esc(todoLabel(x).t) + '</span><span class="r">' + esc(todoLabel(x).r) + '</span></button>' +
         '<button type="button" class="bk-btn find" data-find="' + esc((dateOf(x.date) || '') + '|' + x.name) + '">Find it</button></div>';
     }).join('') + '</div>' : '<span class="meta ducks">' + DUCKS('kids', 14) + 'All set</span>') + '</section>';
     return h;
