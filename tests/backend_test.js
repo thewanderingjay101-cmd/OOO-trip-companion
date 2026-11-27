@@ -1137,5 +1137,270 @@ function tripsSheet(world, withOrganiser) {
   check(Object.keys(st.runs).length === 5 && Object.keys(st.days).length === 1, 'SPEND_ALERTS remembers what was sent');
 }
 
+// 17. Photos and files in the chat bar (Upload.js, task 30): read first, shown back, sent only when the sender says
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  M.Members.push(['t-one', 'vo@example.com', 'View only', 'MW', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x'), V = 's:' + w.ctx.newSession_('vo@example.com', 'x');
+  // Drive: the trip doc sits in a trip folder; uploads go into its "Inbox uploads" folder
+  const made = [], folders = {};
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const folder = name => folders[name] || (folders[name] = { name, getId: () => 'f-' + name,
+    getFoldersByName: n => iter(folders[n] ? [folders[n]] : []), createFolder: n => folder(n),
+    createFile: b => { made.push(Object.assign({ folder: name }, b)); return { getId: () => 'file' + made.length }; } });
+  w.ctx.DriveApp.getFileById = () => ({ getParents: () => iter([folder('Trip One')]) });
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ bytes: bytes.length, mime, name });
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_r"}' }; } };
+  const jpg = Buffer.from('fake jpeg bytes').toString('base64');
+  check(api('uploadFile', ['t-one', E, 'KA', 'hotel.jpg', 'image/jpeg', jpg, '']).error === 'readoff', 'no reading task set up: refused ("readoff")');
+  w.props.ASK_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ASK/fire'; w.props.ASK_FIRE_TOKEN = 'sk-ant-oat01-q';
+  check(api('uploadFile', ['t-one', V, 'MW', 'x.jpg', 'image/jpeg', jpg, '']).error === 'viewonly', 'View only people can\'t send files');
+  check(api('uploadFile', ['t-one', E, 'KA', 'x.exe', 'application/x-msdownload', jpg, '']).error === 'badfile', 'only photos and PDFs ("badfile")');
+  check(api('uploadFile', ['t-one', E, 'KA', 'x.jpg', 'image/jpeg', 'not base64!', '']).error === 'badfile', 'data that isn\'t base64 is refused');
+  check(api('uploadFile', ['t-one', E, 'KA', 'big.pdf', 'application/pdf', 'A'.repeat(w.ctx.UPLOAD_DATA_MAX + 8), '']).error === 'toobig', 'a file over 5 MB is refused ("toobig")');
+  let r = res(api('uploadFile', ['t-one', E, 'someone', 'hotel/../conf.jpg', 'image/jpeg', jpg, 'Our hotel in Hoi An']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), ib = w.ctx.inboxId_(trip, false), IB = w.files[ib].tabs.Inbox;
+  const last = () => IB[IB.length - 1];
+  check(r.status === 'Started' && fired.length === 1 && made.length === 1 && made[0].folder === 'Inbox uploads' && /KA hotel/.test(made[0].name) && !/\//.test(made[0].name), 'the file is saved in the trip folder\'s Inbox uploads, under the sender\'s name');
+  check(IB[0][7] === 'Attachment' && last()[1] === 'KA' && last()[2] === 'Our hotel in Hoi An' && last()[3] === 'Reading' && /drive\.google\.com\/file\/d\/file1/.test(last()[7]), 'an inbox row is added as Reading, with the note and the file link in the new Attachment column');
+  check(/Reading rows \(.*\): 2\b/.test(fired[0]) && /Asking rows: none/.test(fired[0]) && /set Status to Read/.test(fired[0]), 'the question task is started for the Reading row, with how to read it');
+  const q = M.Questions[M.Questions.length - 1], qh = M.Questions[0];
+  check(q[qh.indexOf('Status')] === 'Started' && q[qh.indexOf('Row')] === '' && q[qh.indexOf('Credits')] === 0 && q[qh.indexOf('Session')] === 'https://claude.ai/code/session_r', 'the start is logged on Questions (free, no Row), so its cost shows on the spend page');
+  r = res(api('uploadFile', ['t-one', E, 'KA', 'ticket.pdf', 'application/pdf', jpg, '']));
+  check(r.status === 'Joined' && fired.length === 1 && last()[2] === 'File: ticket.pdf', 'a second file within a minute rides on the same run; no note gives "File: name"');
+  check(api('applyNow', ['t-one', E]).error === 'nothing', 'a file being read isn\'t Waiting, so Apply now has nothing to do');
+  // private to the sender until sent
+  let others = res(api('getInbox', ['t-one', '1111', 'JY']));
+  check(!others.some(m => m.file) && res(api('getInbox', ['t-one', E])).filter(m => m.file && m.q).length === 2, 'files being read are only shown to their sender');
+  check(api('confirmUpload', ['t-one', E, 'KA', 2, 'Add the hotel']).error === 'nothing', 'it can\'t be sent before it has been read ("nothing")');
+  // the task reads it
+  IB[1][3] = 'Read'; IB[1][4] = 'Here\'s what I read: Hotel Royal Hoi An, 16 to 19 Jan 2027, 3 nights, ref HR-88213.';
+  check(api('confirmUpload', ['t-one', '1111', 'JY', 2, 'x']).error === 'nothing', 'only its sender can send it');
+  r = res(api('confirmUpload', ['t-one', E, 'KA', 2, 'Add Hotel Royal Hoi An, 16 to 19 Jan, ref HR-88213, to Bookings']));
+  check(IB[1][2] === 'Add Hotel Royal Hoi An, 16 to 19 Jan, ref HR-88213, to Bookings' && IB[1][3] === 'Waiting' && IB[1][4] === '' && /file1/.test(IB[1][7]), 'Send makes it a Waiting request in the sender\'s words, keeping the file link');
+  others = res(api('getInbox', ['t-one', '1111', 'JY']));
+  check(others.some(m => m.row === 2 && m.file && !m.q), 'once sent it is a normal request everyone sees');
+  check(api('confirmUpload', ['t-one', E, 'KA', 2, 'again']).error === 'nothing', 'it can\'t be sent twice');
+  r = res(api('dropUpload', ['t-one', E, 'KA', 3]));
+  check(IB[2][3] === 'Cancelled' && r.find(m => m.row === 3).q, 'Cancel drops a file still being read, and it stays private');
+  // the task couldn't start: the row stays Reading and a later inbox read starts it again
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 9 * 60e3);
+  M.Questions.forEach(row => { if (row[2] === 't-one') row[0] = new Date(Date.now() - 9 * 60e3).toISOString(); });
+  res(api('uploadFile', ['t-one', E, 'KA', 'menu.png', 'image/png', jpg, 'Dinner here on day 2?']));
+  check(fired.length === 2 && /Reading rows \(.*\): 4\b/.test(fired[1]), 'a file after the batch window starts its own read');
+  last()[0] = '2026-01-01 00:00';
+  w.cacheStore['askfire-t-one'] = String(Date.now() - 9 * 60e3);
+  M.Questions.forEach(row => { if (row[2] === 't-one') row[0] = new Date(Date.now() - 9 * 60e3).toISOString(); });
+  res(api('getInbox', ['t-one', E]));
+  check(fired.length === 3 && /Reading rows \(.*\): 4\b/.test(fired[2]) && M.Questions[M.Questions.length - 1][7] === 'Retried', 'a file left Reading over 8 minutes gets the task started again');
+  // ten files a day each
+  for (let i = 0; i < 8; i++) res(api('uploadFile', ['t-one', E, 'KA', 'p' + i + '.jpg', 'image/jpeg', jpg, '']));
+  check(api('uploadFile', ['t-one', E, 'KA', 'p11.jpg', 'image/jpeg', jpg, '']).error === 'toomany', 'the 11th file in a day is refused ("toomany")');
+}
+
+// 18. Receipt photo to an expense row (task 32): read into one expense line, logged by the expense task once sent
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const fold = { getFoldersByName: () => iter([]), createFolder: () => fold, createFile: () => ({ getId: () => 'rcpt1' }) };
+  w.ctx.DriveApp.getFileById = () => ({ getParents: () => iter([fold]) });
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ bytes: bytes.length, mime, name });
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push({ url, text: JSON.parse(o.payload).text }); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_r"}' }; } };
+  w.props.ASK_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ASK/fire'; w.props.ASK_FIRE_TOKEN = 'sk-ant-oat01-q';
+  const jpg = Buffer.from('fake jpeg bytes').toString('base64');
+  res(api('uploadFile', ['t-one', E, 'KA', 'IMG_0042.jpg', 'image/jpeg', jpg, '', 'receipt']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), IB = w.files[w.ctx.inboxId_(trip, false)].tabs.Inbox;
+  check(IB[1][2] === 'Receipt: IMG_0042.jpg' && IB[1][3] === 'Reading', 'a receipt from the Expenses tab is saved as "Receipt: <file name>"');
+  check(/starts "Receipt:" is a receipt to log/.test(fired[0].text) && /paid by <payer>/.test(fired[0].text), 'the reading task is told to write a receipt as one expense line');
+  res(api('uploadFile', ['t-one', E, 'KA', 'b.jpg', 'image/jpeg', jpg, 'receipt: paid by MN', 'receipt']));
+  check(IB[2][2] === 'Receipt: paid by MN', 'the sender\'s note follows "Receipt: " once');
+  IB[1][3] = 'Read'; IB[1][4] = 'Here\'s what I read: Lunch at Ichiran Dotonbori, 3,200 JPY, paid by KA, 2026-11-25';
+  w.props.EXPENSE_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01EXP/fire'; w.props.EXPENSE_FIRE_TOKEN = 'sk-ant-oat01-e';
+  res(api('confirmUpload', ['t-one', E, 'KA', 2, 'Here\'s what I read: Lunch at Ichiran Dotonbori, 3,200 JPY, paid by KA, 2026-11-25']));
+  check(IB[1][2] === 'Receipt: Lunch at Ichiran Dotonbori, 3,200 JPY, paid by KA, 2026-11-25' && IB[1][3] === 'Waiting', 'Log it keeps the "Receipt: " mark and drops "Here\'s what I read"');
+  check(w.ctx.isExpense_(IB[1][2]) && w.ctx.isExpense_('Receipt: flight change fee 40 SGD') && w.ctx.isExpense_('Urgent: Receipt: taxi'), 'Apply now always sends a receipt to the expense task, even with plan words in it');
+  check(w.ctx.sortRows_([{ row: 2, text: IB[1][2] }, { row: 9, text: 'Move dinner to 8pm' }]).expenses.join() === '2', 'a receipt sorts with the expenses');
+}
+
+// 19. Bookings by email, Show booking and the booking settings (Bookings.js, task 41)
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'org@example.com', 'Organiser', 'JY', '', '', 'Active']);
+  M.Members.push(['t-one', 'ka@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  M.Members.push(['t-one', 'mw@example.com', 'Can edit', 'MW', '', '', 'Active']);
+  M.Members.push(['t-one', 'vw@example.com', 'Viewer', '', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const O = 's:' + w.ctx.newSession_('org@example.com', 'x'), K = 's:' + w.ctx.newSession_('ka@example.com', 'x');
+  const MW = 's:' + w.ctx.newSession_('mw@example.com', 'x'), VW = 's:' + w.ctx.newSession_('vw@example.com', 'x');
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const made = {}, trashed = [];
+  let n = 0;
+  const fold = { getFoldersByName: () => iter([]), createFolder: () => fold,
+    createFile: b => { const id = 'bk' + (++n); made[id] = b; return { getId: () => id }; } };
+  w.ctx.DriveApp.getFileById = id => made[id] ? { getBlob: () => ({ getBytes: () => Array.from(Buffer.from(made[id].body || 'pdf')) }), setTrashed: () => trashed.push(id) } : { getParents: () => iter([fold]) };
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ body: typeof bytes === 'string' ? bytes : 'bin', mime, name,
+    getAs: m => ({ mime: m, body: typeof bytes === 'string' ? bytes : '', setName(x) { this.name = x; return this; } }) });
+
+  // the address is made the first time someone opens Bookings
+  let L = res(api('listBookings', ['t-one', K, []]));
+  check(/^test-trip-one-[a-z2-9]{4}@justfollow\.app$/.test(L.address) && L.files.length === 0 && !L.organiser, 'each trip gets a private address (test- on the test backend)');
+  check(res(api('listBookings', ['t-one', MW, []])).address === L.address, 'the address stays the same');
+  check(api('listBookings', ['t-one', VW, []]).error === 'viewonly', 'viewers (not travelling) don\'t see bookings');
+  const addr = L.address;
+
+  // the Email Worker posts a booking
+  check(api('receiveBooking', ['nope', addr, 'ka@example.com', 'x', 'y', []]).error === 'badcall', 'without BOOKING_SECRET nothing is accepted');
+  w.props.BOOKING_SECRET = 'sekret-123';
+  check(api('receiveBooking', ['wrong-12345', addr, 'ka@example.com', 'x', 'y', []]).error === 'badcall', 'a wrong secret is refused');
+  check(api('receiveBooking', ['sekret-123', 'test-nobody-abcd@justfollow.app', 'ka@example.com', 'x', 'y', []]).error === 'nothing', 'an address no trip uses: "nothing"');
+  const pdf = Buffer.from('%PDF voucher').toString('base64');
+  let r = res(api('receiveBooking', ['sekret-123', addr.toUpperCase(), 'Ka <KA@example.com>', 'Booking confirmed: Hotel Royal', 'Hotel Royal Hoi An\nRef HR-88213\n16 to 19 Jan',
+    [{ name: 'voucher.pdf', mime: 'application/pdf', data: pdf }, { name: 'x.exe', mime: 'application/x-msdownload', data: pdf }]]));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), IB = w.files[w.ctx.inboxId_(trip, false)].tabs.Inbox, last = IB[IB.length - 1];
+  check(r.trip === 't-one' && last[1] === 'KA' && last[3] === 'Waiting' && /^Add this booking to the plan: "Booking confirmed: Hotel Royal" \(forwarded email, 1 attachment/.test(last[2]), 'it becomes a Waiting request from the sender\'s label');
+  check(last[7].split('\n').length === 2 && /drive\.google\.com\/file\/d\/bk1\/view/.test(last[7]), 'column H links the email (as a PDF) and the PDF attachment; other file types are dropped');
+  check(made.bk1.mime === 'application/pdf' && /Hotel Royal Hoi An/.test(made.bk1.body) && made.bk2.mime === 'application/pdf', 'the email is saved as a PDF in the trip\'s Bookings folder, the attachment as it is');
+  const B = M.Bookings, bh = B[0];
+  check(B.length === 2 && B[1][bh.indexOf('Visibility')] === 'Everyone' && B[1][bh.indexOf('Status')] === 'Saved' && B[1][bh.indexOf('Email')] === 'ka@example.com', 'the booking is recorded, seen by Everyone by default');
+  const mail = M['Email log'].filter(x => x[2] === 'booking-saved');
+  check(mail.length === 1 && mail[0][1] === 'ka@example.com', 'the sender gets "Saved to <trip>" from hello@');
+  r = res(api('receiveBooking', ['sekret-123', addr, 'stranger@else.com', 'Flight VN123', 'Booking ref ZX9Q7P', []]));
+  check(IB[IB.length - 1][1] === 'Booking email', 'a sender who isn\'t on the trip is saved as "Booking email"');
+
+  // Show booking
+  L = res(api('listBookings', ['t-one', MW, ['HR-88213', 'ZX9Q7P', 'AB']]));
+  check(L.files.length === 2 && L.files[1].codes.join() === 'HR-88213' && L.files[0].codes.join() === 'ZX9Q7P' && !L.files[1].mine, 'each booking says which of the plan\'s codes it mentions');
+  const ref = L.files[1].ref;
+  const g = res(api('getBooking', ['t-one', MW, ref, 1]));
+  check(g.mime === 'application/pdf' && g.name === 'voucher.pdf' && g.data, 'a file opens through the backend');
+  check(api('getBooking', ['t-one', MW, ref, 5]).error === 'nothing' && api('getBooking', ['t-one', VW, ref, 0]).error === 'nothing', 'no such file, or a viewer: "nothing"');
+  // Only me
+  check(api('setBookingVisibility', ['t-one', MW, ref, true]).error === 'notorganiser', 'someone else can\'t change who sees it');
+  L = res(api('setBookingVisibility', ['t-one', K, ref, true]));
+  check(L.files.find(f => f.ref === ref).only && res(api('listBookings', ['t-one', MW, []])).files.length === 1, 'the sender can make it Only me, and others stop seeing it');
+  check(res(api('listBookings', ['t-one', O, []])).files.length === 2 && api('getBooking', ['t-one', MW, ref, 0]).error === 'nothing', 'the organiser still sees it; others can\'t open it');
+  check(res(api('listBookings', ['t-one', '1111', []])).files.length === 1, 'a trip-PIN phone sees only Everyone bookings');
+
+  // settings
+  check(api('setBookingSettings', ['t-one', K, 'sender', 30, false]).error === 'notorganiser', 'only the organiser changes the settings');
+  check(api('setBookingSettings', ['t-one', O, '', 45, false]).error === 'badcall', 'keep is 30, 90 or 365 days');
+  L = res(api('setBookingSettings', ['t-one', O, 'sender', 30, true]));
+  check(L.who === 'sender' && L.keep === 30 && L.address !== addr && L.organiser, 'who sees new bookings, how long to keep, and a new address');
+  check(api('receiveBooking', ['sekret-123', addr, 'ka@example.com', 'x', 'y', []]).error === 'nothing', 'the old address stops working');
+  res(api('receiveBooking', ['sekret-123', L.address, 'mw@example.com', 'Car rental', 'Ref CAR-1', []]));
+  check(B[B.length - 1][bh.indexOf('Visibility')] === 'Only me', 'new bookings follow "Sender and organiser"');
+
+  // keeping files after the trip (trip ended 20 Nov 2026; keep 30 days -> removed 20 Dec 2026)
+  const realNow = Date.now;
+  Date.now = () => new Date('2026-12-15T00:00:00Z').getTime();
+  const RD = global.Date;
+  global.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [RD.now()])); } static now() { return Date.now(); } };
+  w.ctx.Date = global.Date;
+  let c = w.ctx.cleanBookings();
+  check(c.warned === 1 && c.removed === 0 && M['Email log'].some(x => x[2] === 'bookings-removal' && x[1] === 'org@example.com'), 'a week before, the organiser is told when the files go');
+  c = w.ctx.cleanBookings();
+  check(c.warned === 0, 'the warning is sent once');
+  global.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [new RD('2026-12-21T00:00:00Z').getTime()])); } static now() { return new RD('2026-12-21T00:00:00Z').getTime(); } };
+  w.ctx.Date = global.Date;
+  c = w.ctx.cleanBookings();
+  global.Date = RD; w.ctx.Date = RD; Date.now = realNow;
+  check(c.removed === 3 && trashed.length === 4 && B.slice(1).every(x => x[bh.indexOf('Status')] === 'Removed'), 'on the day, the files go to Drive\'s bin and the bookings are marked Removed');
+  check(res(api('listBookings', ['t-one', O, []])).files.length === 0, 'removed bookings no longer show');
+}
+
+// 20. Start a trip with a first draft (Draft.js, tasks 25b to 29): Plan it for me and Upload my plan
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  w.props.TEMPLATE_SHEET = 'tpl';
+  w.files.sx = { title: 'x', tabs: { Setup: [], Expenses: [[]] } };
+  const saved = [];
+  const fold = { getId: () => 'fold1', createFile: b => { saved.push(b); return { getId: () => 'plan' + saved.length }; } };
+  w.ctx.setupFolder_ = () => ({ createFolder: () => fold });
+  w.ctx.createDocFromHtml_ = () => 'docnew000000000000000000';
+  w.ctx.DriveApp.getFileById = () => ({ makeCopy: () => ({ getId: () => 'sx' }) });
+  w.ctx.DriveApp.getFolderById = () => fold;
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ mime, name, text: typeof bytes === 'string' ? bytes : '' });
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_d"}' }; } };
+  const tok = w.ctx.newSession_('organiser@example.com', 'x'), S = 's:' + tok;
+  const base = { name: 'Tokyo', place: 'Japan', start: '2027-03-01', end: '2027-03-04', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }, { name: 'Kat', email: 'kat@example.com' }] };
+  const plan = Object.assign({}, base, { draft: { mode: 'plan', brief: { pace: 'relaxed', likes: ['food', 'temples'], musts: 'teamLab', budget: '$$$' } } });
+  check(api('createTrip', [tok, JSON.stringify(plan)]).error === 'draftoff', 'no draft task set up: refused before anything is made ("draftoff")');
+  w.props.DRAFT_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01DRAFT/fire'; w.props.DRAFT_FIRE_TOKEN = 'sk-ant-oat01-d';
+  let made = res(api('createTrip', [tok, JSON.stringify(plan)]));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === made.key);
+  check(made.draft === 'Started' && made.sent === 0 && trip.draft === 'private', 'Plan it for me: the trip is a private draft and its invites wait');
+  const IB = w.files[w.ctx.inboxId_(trip, false)].tabs.Inbox, row = IB[IB.length - 1];
+  check(row[1] === 'JY' && row[3] === 'Drafting' && /^Write the first draft of the plan\. Pace: relaxed\. Likes: food, temples\. Must-dos: teamLab\. Food budget: \$\$\$/.test(row[2]), 'a Drafting row from the organiser carries the brief');
+  check(fired.length === 1 && /Door: Plan it for me/.test(fired[0]) && /Itinerary doc id: docnew/.test(fired[0]) && /Drafting row: 2/.test(fired[0]), 'the draft task is started with the trip, its files and the row');
+  const run = M.Runs[M.Runs.length - 1], rh = M.Runs[0];
+  check(/^DRAFT-/.test(run[rh.indexOf('Run')]) && run[rh.indexOf('Credits')] === 0 && run[rh.indexOf('Status')] === 'Started', 'it is logged on Runs (free), so its cost shows on the spend page');
+  // private until shared
+  const T = w.ctx.getTrips_(true).find(t => t.key === made.key);
+  w.ctx.ACCESS = { kind: 'session', role: 'Can edit', email: 'kat@example.com' };
+  let threw = null; try { w.ctx.accessInfo_({}, T); } catch (e) { threw = e.message; }
+  check(threw === 'draft', 'anyone but the organiser is refused while it is a private draft');
+  w.ctx.ACCESS = { kind: 'session', role: 'Organiser', email: 'organiser@example.com', name: 'JY' };
+  const d = {}; w.ctx.accessInfo_(d, T);
+  check(d.draft === 'private', 'the organiser opens it, marked as a draft');
+  M.Members.push([made.key, 'kat2@example.com', 'Can edit', 'KT', '', '', 'Active']);
+  check(!w.ctx.myTripsFor_('kat2@example.com').some(t => t.key === made.key) && w.ctx.myTripsFor_('organiser@example.com').some(t => t.key === made.key), 'a private draft isn\'t in anyone else\'s trip list');
+  const ib = res(api('getInbox', [made.key, S]));
+  check(ib.some(m => m.row === 2 && m.q), 'the Drafting row is private to the organiser');
+  // retry
+  check(api('retryDraft', [made.key, S]).error === 'busy', 'Try again waits 45 minutes while the task may still be writing');
+  // the task finishes, then Share with the group
+  row[3] = 'Done'; row[4] = 'What we found: nothing, it was a brief.\nTo fill in:\n- Flights\n- Hotel for 2 to 4 Mar';
+  check(api('shareDraft', [made.key, 's:' + w.ctx.newSession_('kat@example.com', 'x')]).error !== undefined, 'only the organiser shares it');
+  const sh = res(api('shareDraft', [made.key, S]));
+  check(sh.shared && sh.sent === 1 && M['Email log'].some(x => x[2] === 'invite' && x[1] === 'kat@example.com'), 'Share with the group sends the held invites');
+  check(w.ctx.getTrips_(true).find(t => t.key === made.key).draft === 'shared' && api('shareDraft', [made.key, S]).error === 'nothing', 'it is shared once');
+  // Upload my plan
+  check(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Osaka', draft: { mode: 'upload' } }))]).error === 'empty', 'Upload my plan needs a file or pasted text');
+  check(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Osaka', draft: { mode: 'upload' } })), { name: 'x.exe', mime: 'application/x-msdownload', data: 'QUJD' }]).error === 'badfile', 'only plan-like files');
+  made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Osaka', draft: { mode: 'upload', text: 'Day 1 Dotonbori, Day 2 Nara' } })),
+    { name: 'my plan.pdf', mime: 'application/pdf', data: Buffer.from('%PDF plan').toString('base64') }]));
+  const T2 = w.ctx.getTrips_(true).find(t => t.key === made.key), IB2 = w.files[w.ctx.inboxId_(T2, false)].tabs.Inbox, r2 = IB2[IB2.length - 1];
+  check(saved.some(b => b.name === 'Your plan - my plan.pdf' && b.mime === 'application/pdf') && saved.some(b => b.name === 'Your plan (pasted).txt' && /Dotonbori/.test(b.text)), 'the plan is saved in the new trip\'s folder (file and pasted text)');
+  check(/from my plan/.test(r2[2]) && r2[7].split('\n').length === 2 && /Door: I already have a plan/.test(fired[fired.length - 1]) && /\[Yours\]/.test(fired[fired.length - 1]), 'the row links both, and the task is told to tag [Yours] and [Added]');
+  // the task couldn't start: the row says so and Try again works at once
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 500, getContentText: () => 'down' }; } };
+  made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Nara', draft: { mode: 'plan', brief: {} } }))]));
+  const T3 = w.ctx.getTrips_(true).find(t => t.key === made.key), IB3 = w.files[w.ctx.inboxId_(T3, false)].tabs.Inbox;
+  check(made.draft === 'Failed' && /^Couldn't start writing/.test(IB3[IB3.length - 1][4]), 'a task that can\'t start says so on the row');
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  const rt = res(api('retryDraft', [made.key, S]));
+  check(rt.status === 'Retried' && IB3[IB3.length - 1][4] === '' && /Door: Plan it for me/.test(fired[fired.length - 1]), 'Try again starts it again');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

@@ -41,6 +41,8 @@ jobs:
         run: node tests/backend_test.js
       - name: Parser parity (Parser.js and build_data.py agree on a made-up doc)
         run: python3 -I tests/parser_parity_test.py
+      - name: Email Worker test (reading a forwarded booking, task 41)
+        run: node tests/worker_test.mjs
 
   # Each pull request from this repo updates the TEST backend (never the live one), so /beta/ runs the PR's code.
   test-backend:

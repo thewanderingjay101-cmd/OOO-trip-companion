@@ -155,6 +155,8 @@ function getTrips_(fresh) {
         if (t && String(r[1] || '').trim().toLowerCase() === 'access') t.access = String(r[2] || '').trim().toLowerCase();
         // a PIN the organiser changed in Manage people (setTripPin) wins over the one the trip was set up with
         if (t && String(r[1] || '').trim().toLowerCase() === 'pin' && /^\d{4}$/.test(String(r[2] || '').trim())) t.pin = String(r[2]).trim();
+        // a trip started with a first draft (Draft.js): 'private' until its organiser shares it
+        if (t && String(r[1] || '').trim().toLowerCase() === 'draft') t.draft = String(r[2] || '').trim().toLowerCase();
       });
     } catch (err) { console.error('Trip settings unreadable: ' + err.message); }
   }
@@ -259,7 +261,7 @@ var API_FNS = {
   setTripIcon: function (a) { return setTripIcon(a[0], a[1], a[2]); },
   // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
   sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
-  createTrip: function (a) { return createTrip(a[0], a[1]); },
+  createTrip: function (a) { return createTrip(a[0], a[1], a[2]); },
   // credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
   getWallet: function (a) { return getWallet(a[0], a[1]); },
   buyCredits: function (a) { return buyCredits(a[0], a[1], a[2]); },
@@ -267,13 +269,26 @@ var API_FNS = {
   applyNow: function (a) { return applyNow(a[0], a[1], a[2]); },
   setAutoApply: function (a) { return setAutoApply(a[0], a[1], a[2]); },
   // questions answered by Claude (Ask.js, task 12)
-  askQuestion: function (a) { return askQuestion(a[0], a[1], a[2], a[3]); }
+  askQuestion: function (a) { return askQuestion(a[0], a[1], a[2], a[3]); },
+  // photos and files in the chat bar (Upload.js, task 30)
+  uploadFile: function (a) { return uploadFile(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); },
+  confirmUpload: function (a) { return confirmUpload(a[0], a[1], a[2], a[3], a[4]); },
+  dropUpload: function (a) { return dropUpload(a[0], a[1], a[2], a[3]); },
+  // bookings by email and Show booking (Bookings.js, task 41); receiveBooking is for the Email Worker (shared secret)
+  receiveBooking: function (a) { return receiveBooking(a[0], a[1], a[2], a[3], a[4], a[5]); },
+  listBookings: function (a) { return listBookings(a[0], a[1], a[2]); },
+  getBooking: function (a) { return getBooking(a[0], a[1], a[2], a[3]); },
+  setBookingVisibility: function (a) { return setBookingVisibility(a[0], a[1], a[2], a[3]); },
+  setBookingSettings: function (a) { return setBookingSettings(a[0], a[1], a[2], a[3], a[4]); },
+  // a first draft (Draft.js, tasks 25b to 29)
+  shareDraft: function (a) { return shareDraft(a[0], a[1]); },
+  retryDraft: function (a) { return retryDraft(a[0], a[1]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
   'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
-  'giftfree', 'toolong', 'signupbusy', 'askbusy'];  // credit abuse review, 26 Nov 2026
+  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff'];  // credit abuse review, 26 Nov 2026
 
 function doPost(e) {
   var out, req = null;
@@ -281,7 +296,7 @@ function doPost(e) {
     req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var fn = API_FNS.hasOwnProperty(req.fn) ? API_FNS[req.fn] : null;
     if (!fn) throw new Error('badcall');
-    var args = Array.isArray(req.args) ? req.args.slice(0, 6) : [];
+    var args = Array.isArray(req.args) ? req.args.slice(0, 8) : [];
     args = args.map(function (v, i) {
       // saved keys object for openTrip (3rd arg); everything else is a short string or number
       if (req.fn === 'openTrip' && i === 2) return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -295,6 +310,20 @@ function doPost(e) {
       // Apply now's Choose… rows (3rd arg): up to 200 row numbers
       if (req.fn === 'applyNow' && i === 2) return Array.isArray(v) ? v.slice(0, 200).map(function (r) { return Math.floor(Number(r) || 0); }) : null;
       // the trip picture (setTripIcon, 3rd arg) is a small image data URL; one character over its cap and it is refused
+      // a photo or file sent to be read (uploadFile, 6th arg) is base64; one character over its cap and it is refused
+      if (req.fn === 'uploadFile' && i === 5) return String(v == null ? '' : v).slice(0, UPLOAD_DATA_MAX + 1);
+      // a forwarded booking (receiveBooking): the email text (5th arg) and up to 4 attachments (6th arg)
+      if (req.fn === 'receiveBooking' && i === 4) return String(v == null ? '' : v).slice(0, BOOKING_TEXT_MAX);
+      if (req.fn === 'receiveBooking' && i === 5) return Array.isArray(v) ? v.slice(0, BOOKING_FILES_MAX).map(function (f) {
+        f = f && typeof f === 'object' ? f : {};
+        return { name: String(f.name || '').slice(0, 200), mime: String(f.mime || '').slice(0, 100), data: String(f.data || '').slice(0, UPLOAD_DATA_MAX + 1) };
+      }) : [];
+      // Start a trip with a first draft: the spec (2nd arg) may carry a pasted plan, and the 3rd arg is the uploaded plan
+      if (req.fn === 'createTrip' && i === 1) return String(v == null ? '' : v).slice(0, DRAFT_TEXT_MAX + 6000);
+      if (req.fn === 'createTrip' && i === 2) return v && typeof v === 'object' && !Array.isArray(v) ?
+        { name: String(v.name || '').slice(0, 200), mime: String(v.mime || '').slice(0, 120), data: String(v.data || '').slice(0, UPLOAD_DATA_MAX + 1) } : null;
+      // the plan's booking codes for Show booking (listBookings, 3rd arg)
+      if (req.fn === 'listBookings' && i === 2) return Array.isArray(v) ? v.slice(0, 40).map(function (c) { return String(c == null ? '' : c).slice(0, 40); }) : [];
       return String(v == null ? '' : v).slice(0, req.fn === 'setTripIcon' && i === 2 ? TRIP_ICON_MAX + 1 : 2000);
     });
     out = { ok: true, result: fn(args) };
@@ -474,6 +503,11 @@ function unlock(key, pin) {
  */
 function accessInfo_(data, trip) {
   var a = ACCESS || {};
+  // a private first draft (Draft.js) is only for its organiser until they share it
+  if (tripDraft_(trip) === 'private') {
+    if (!(a.kind === 'session' && a.role === 'Organiser')) throw new Error('draft');
+    data.draft = 'private';
+  }
   if (a.kind === 'pin' || a.kind === 'key') data.deviceKey = deviceKey_(trip);
   if (a.kind === 'session' && !a.name && a.role !== 'Viewer') {
     try { a.name = autoName_(trip, a.email, travellerNames_(trip, data)); }
@@ -554,7 +588,7 @@ function getTripData_(trip, fresh, fast) {
  * Votes.js; the scheduled run leaves it alone), Asking (a question for Claude, Ask.js; only the question task takes it). Reply is left empty
  * unless a question is needed. Re holds the row number of the Pending message an answer replies to.
  */
-var INBOX_RANGE = 'Inbox!A1:G';
+var INBOX_RANGE = 'Inbox!A1:H';  // H: Attachment (a photo or file's Drive link, Upload.js)
 
 /** True on the test backend (script property APP_ENV = test). The live backend leaves APP_ENV unset. */
 function isTest_() {
@@ -593,7 +627,7 @@ function inboxRows_(id) {
   var res = Sheets.Spreadsheets.Values.get(id, INBOX_RANGE, { valueRenderOption: 'FORMATTED_VALUE' });
   var rows = (res.values || []).slice(1);
   return rows.map(function (r, i) {
-    return { row: i + 2, time: r[0] || '', from: r[1] || '', text: r[2] || '', status: r[3] || 'Waiting', reply: r[4] || '', done: r[5] || '', re: Number(r[6]) || 0 };
+    return { row: i + 2, time: r[0] || '', from: r[1] || '', text: r[2] || '', status: r[3] || 'Waiting', reply: r[4] || '', done: r[5] || '', re: Number(r[6]) || 0, file: r[7] || '' };
   }).filter(function (m) { return m.text; });
 }
 

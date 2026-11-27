@@ -368,6 +368,7 @@ var PLAN_WORD_RE = /\b(move|moved|reschedule|change the time|swap|replace|cancel
 /** True when an inbox message reads like an expense to log, and nothing in it asks to change the plan. */
 function isExpense_(text) {
   var t = String(text || '').replace(/^urgent:\s*/i, '');
+  if (/^receipt:/i.test(t)) return true;  // a receipt photo its sender checked and sent (task 32)
   if (!EXPENSE_MONEY_RE.test(t) && !(EXPENSE_WORD_RE.test(t) && /\d/.test(t))) return false;
   return !PLAN_WORD_RE.test(t);
 }

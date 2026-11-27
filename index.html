@@ -459,6 +459,21 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .chat-box textarea::placeholder { color: var(--ink-3); }
 .chat-go { flex: none; width: 36px; height: 36px; border-radius: 18px; border: 0; background: var(--duck); color: var(--on-duck); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .chat-go:disabled { opacity: .5; }
+.chat-add { flex: none; width: 36px; height: 36px; margin-left: -10px; border-radius: 18px; border: 0; background: transparent; color: var(--ink-2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.chat-add[hidden] { display: none; }
+.up-pick { display: flex; flex-direction: column; gap: 8px; }
+.up-pick .btn { justify-content: flex-start; min-height: 48px; }
+.up-prev { display: flex; align-items: center; gap: 10px; background: var(--surface-2); border-radius: 12px; padding: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.bk-addr { font-weight: 700; overflow-wrap: anywhere; user-select: all; }
+.bk-file { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--line); }
+.bk-file:first-of-type { border-top: 0; }
+.bk-file .t { font-weight: 600; overflow-wrap: anywhere; }
+.bk-file .s { font-size: 13px; color: var(--ink-2); }
+.bk-view { width: 100%; height: 62vh; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.bk-img { max-width: 100%; max-height: 62vh; object-fit: contain; border-radius: 12px; align-self: center; }
+.up-prev img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; flex: none; }
+.up-ta { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.req .clip { font-size: 12px; color: var(--ink-3); }
 .chat-re { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 6px 10px; }
 .chat-re span { overflow-wrap: anywhere; }
 .chat-toast { margin: 0; font-size: 13px; color: var(--ink-2); }
@@ -499,6 +514,17 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bk.tonight { background: #232B4E; border-color: #5F6B9B; } }
 .bk-todo { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: baseline; width: 100%; }
 .bk-todo:first-child { border-top: 0; padding-top: 2px; }
+.bk.draft { border: 2px dashed var(--accent); margin-bottom: 12px; }
+.bk.draft .notes { margin: 4px 0; padding-left: 18px; font-size: 14px; }
+.bk-todo-w { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
+.bk-todo-w:first-child { border-top: 0; }
+.bk-todo-w .bk-todo { border-top: 0; flex: 1; min-width: 0; }
+.bk-btn.find { min-height: 34px; padding: 0 10px; font-size: 13px; flex: none; }
+.find-list { display: flex; flex-direction: column; gap: 8px; }
+.find-list a { justify-content: space-between; }
+.fav-k { font-size: 13px; color: var(--ink-2); margin: 6px 0 2px; }
+.fav-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.fav-row button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
 .bk-todo .t { font-weight: 600; color: var(--persimmon); overflow-wrap: anywhere; }
 .bk-todo .r { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
 .bk .meta.ducks { align-self: flex-start; }
@@ -662,7 +688,7 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .person .pd { display: block; font-size: 13px; font-weight: 500; color: var(--ink-3); overflow-wrap: anywhere; }
 .person .pa { margin-left: auto; flex: none; }
 .person .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); }
-.mg-in textarea, .help-in textarea, .mg-in select, .newtrip input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
+.mg-in textarea, .help-in textarea, .mg-in select, .newtrip input, .newtrip textarea { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; }
 .mg-in textarea, .help-in textarea { min-height: 84px; resize: vertical; }
 .mg-tags { display: flex; flex-direction: column; gap: 8px; }
 .mg-tag { display: flex; align-items: center; gap: 10px; }
@@ -750,6 +776,8 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 .tv-f input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; min-width: 0; }
 .newtrip .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .gate.newtrip input { letter-spacing: 0; font-size: 16px; min-width: 0; }
+.newtrip textarea { resize: vertical; line-height: 1.4; }
+.newtrip input[type=file] { padding: 8px; font-size: 14px; }
 .errref { font-size: 13px; color: var(--ink-3); }
 </style>
 
@@ -777,12 +805,16 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
     <div class="chat-row">
       <button type="button" class="chat-hist" id="chat-hist" aria-label="Messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="badge" id="chat-badge" hidden></span></button>
       <label for="chat-text" class="sr">Message to the trip</label>
-      <div class="chat-box"><textarea id="chat-text" rows="1" maxlength="4000" placeholder="Suggest a change to the trip…" enterkeyhint="send"></textarea>
+      <div class="chat-box"><button type="button" class="chat-add" id="chat-add" aria-label="Send a photo or file" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><textarea id="chat-text" rows="1" maxlength="4000" placeholder="Suggest a change to the trip…" enterkeyhint="send"></textarea>
       <button type="submit" class="chat-go" id="chat-go" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
     </div>
   </div>
 </form>
 <div class="sheet" id="sheet" hidden></div>
+<!-- photos and files (task 30): the + sheet's three choices open one of these -->
+<input type="file" id="up-cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="up-lib" accept="image/*" hidden>
+<input type="file" id="up-file" accept="application/pdf,image/*" hidden>
 
 <nav class="tabbar" aria-label="Sections">
   <div class="in">
@@ -1418,7 +1450,7 @@ function startApp(DATA) {
     else if (d.items.length) meta.push('<span class="meta ducks">' + DUCKS('kids', 13) + 'All set</span>');
     var h = '<section class="dayhead"><h2>' + esc(d.weekday) + ', ' + esc(d.label) + '</h2>' +
       '<div class="daymeta"><span class="meta">Day ' + (idx + 1) + ' of ' + days.length + '</span>' + meta.join('') + '</div></section>';
-    h += changesCard(d);
+    h = draftCard() + h + changesCard(d);
     var vms = d.items.map(prepItem);
     // a drive row straight before a stop with first-choice parking routes to that parking
     vms.forEach(function (vm, k) {
@@ -1820,7 +1852,257 @@ function startApp(DATA) {
         '</div>' + (notes.length ? '<details class="more"><summary>Notes</summary><ul class="notes">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></details>' : '') + '</section>';
     }
 
-    return bookingCards(T, ins, outs, hotelDates) + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
+    return bookingCards(T, ins, outs, hotelDates) + bkSaved() + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
+  }
+
+  /* ---------- First draft (tasks 25b to 29) ----------
+     A trip started with Plan it for me or Upload my plan is a private draft until its organiser shares it. Plan shows
+     a Draft card: writing (with Try again if it stalls), then what we found, what's left to fill in, and Share. */
+  function draftRow() {
+    return (state.inbox || []).filter(function (m) { return /^write the first draft/i.test(m.text) && (rowStatus(m) === 'drafting' || rowStatus(m) === 'done'); }).pop() || null;
+  }
+  // the draft row just finished: read the plan again so the new days show
+  function draftCheck() {
+    var r = draftRow(), was = state.draftWas;
+    state.draftWas = r ? rowStatus(r) : '';
+    if (was === 'drafting' && state.draftWas === 'done' && CAN_RUN && window.__tripCred) {
+      callServer('refreshTrip', [window.__tripKey || META.key, window.__tripCred], function (json) { window.__tripApp.update(JSON.parse(json)); }, function () {});
+    }
+  }
+  function draftCard() {
+    if (DATA.draft !== 'private') return '';
+    var r = draftRow(), h = '<section class="bk draft"><div class="bk-k"><span>Draft · only you can see it</span></div>';
+    if (!r) return h + '<div class="bk-ln">Loading…</div></section>';
+    if (rowStatus(r) === 'drafting') {
+      var stuck = /^couldn't start/i.test(r.reply || '') || (Date.now() - new Date(String(r.time).replace(' ', 'T') + ':00').getTime() > 45 * 60e3);
+      return h + '<div class="bk-nm">Writing your plan…</div><div class="bk-ln">' + esc(r.reply || 'Usually 10 to 20 minutes. It shows here when it\'s ready, and you can close the app meanwhile.') + '</div>' +
+        (stuck ? '<div class="bk-acts"><button type="button" class="bk-btn" data-draft-retry>Try again</button></div>' : '') + '</section>';
+    }
+    var lines = String(r.reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim(); }).filter(Boolean);
+    var tb = (DATA.trip && DATA.trip.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1; }).length;
+    return h + '<div class="bk-nm">Your first draft is ready</div>' +
+      (lines.length ? '<ul class="notes">' + lines.slice(0, 14).map(function (l) { return /:$/.test(l) ? '<li><b>' + esc(l) + '</b></li>' : '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' : '') +
+      (tb ? '<div class="bk-ln">' + tb + ' still to book. Bookings has Find it for each.</div>' : '') +
+      '<div class="bk-ln">Items tagged Yours came from your plan; Added ones are our suggestions. Change anything with a request first, or share it now.</div>' +
+      '<div class="bk-acts"><button type="button" class="btn duck" data-draft-share>Share with the group</button></div></section>';
+  }
+  function draftClick(e) {
+    var el = e.target.closest('[data-draft-share]');
+    if (el) {
+      el.disabled = true;
+      callServer('shareDraft', [window.__tripKey || META.key, window.__tripCred], function (json) {
+        var r = JSON.parse(json); DATA.draft = '';
+        state.toast = r.sent ? 'Shared. Invites sent to ' + r.sent + (r.sent === 1 ? ' person.' : ' people.') : 'Shared with the group.'; render();
+      }, function (err) { el.disabled = false; state.toast = 'Couldn\'t share it. Try again.' + refT(err); render(); });
+      return true;
+    }
+    if ((el = e.target.closest('[data-draft-retry]'))) {
+      el.disabled = true;
+      callServer('retryDraft', [window.__tripKey || META.key, window.__tripCred], function (json) {
+        var r = JSON.parse(json); state.inbox = r.inbox; state.toast = r.status === 'Failed' ? 'Still couldn\'t start it. Try again later.' : 'Started again.'; render(); pollAsks();
+      }, function (err) { el.disabled = false; state.toast = (/busy/.test(String(err && err.message || err)) ? 'It\'s still writing. Give it a little longer.' : 'Couldn\'t start it again.') + refT(err); render(); });
+      return true;
+    }
+    return false;
+  }
+
+  /* ---------- Find it (task 42) ----------
+     Still to book items get Find it: the person's usual booking sites with the search filled in (what, where, dates,
+     how many). Plain links: they open the company's app when it's installed, the website when not. No fares here
+     (JY, 26 Nov 2026) and nothing is sent to us. Favourites ("I usually book with…") are kept on this phone (Me). */
+  function enc(t) { return encodeURIComponent(String(t || '')); }
+  function isoPlus(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  var FIND = {
+    flights: { label: 'Flights', sites: [
+      ['google', 'Google Flights', function (q) { return 'https://www.google.com/travel/flights?q=' + enc('Flights ' + q.what + ' on ' + q.date + ' for ' + q.n + ' adults'); }],
+      ['skyscanner', 'Skyscanner', function (q) { return q.from && q.to ? 'https://www.skyscanner.net/transport/flights/' + q.from.toLowerCase() + '/' + q.to.toLowerCase() + '/' + q.date.slice(2).replace(/-/g, '') + '/?adultsv2=' + q.n : 'https://www.skyscanner.net/'; }],
+      ['trip', 'Trip.com', function (q) { return q.from && q.to ? 'https://www.trip.com/flights/showfarefirst?dcity=' + q.from.toLowerCase() + '&acity=' + q.to.toLowerCase() + '&ddate=' + q.date + '&triptype=ow&quantity=' + q.n : 'https://www.trip.com/flights/'; }],
+      ['kayak', 'KAYAK', function (q) { return q.from && q.to ? 'https://www.kayak.com/flights/' + q.from + '-' + q.to + '/' + q.date + '/' + q.n + 'adults' : 'https://www.kayak.com/flights'; }]
+    ] },
+    hotels: { label: 'Hotels', sites: [
+      ['booking', 'Booking.com', function (q) { return 'https://www.booking.com/searchresults.html?ss=' + enc(q.where) + '&checkin=' + q.date + '&checkout=' + q.out + '&group_adults=' + q.n + '&no_rooms=1'; }],
+      ['agoda', 'Agoda', function (q) { return 'https://www.agoda.com/search?textToSearch=' + enc(q.where) + '&checkIn=' + q.date + '&checkOut=' + q.out + '&adults=' + q.n + '&rooms=1'; }],
+      ['airbnb', 'Airbnb', function (q) { return 'https://www.airbnb.com/s/' + enc(q.where) + '/homes?checkin=' + q.date + '&checkout=' + q.out + '&adults=' + q.n; }],
+      ['google', 'Google Hotels', function (q) { return 'https://www.google.com/travel/hotels?q=' + enc(q.where + ' ' + q.date + ' to ' + q.out + ' ' + q.n + ' guests'); }]
+    ] },
+    cars: { label: 'Cars', sites: [
+      ['klook', 'Klook', function (q) { return 'https://www.klook.com/search/result/?query=' + enc('car rental ' + q.place); }],
+      ['trip', 'Trip.com', function () { return 'https://www.trip.com/carhire/'; }],
+      ['rentalcars', 'Rentalcars.com', function () { return 'https://www.rentalcars.com/'; }],
+      ['google', 'Google', function (q) { return 'https://www.google.com/search?q=' + enc('car rental ' + q.place + ' ' + q.date); }]
+    ] },
+    activities: { label: 'Activities and tickets', sites: [
+      ['klook', 'Klook', function (q) { return 'https://www.klook.com/search/result/?query=' + enc(q.what); }],
+      ['kkday', 'KKday', function (q) { return 'https://www.kkday.com/en/product/productlist?keyword=' + enc(q.what); }],
+      ['gyg', 'GetYourGuide', function (q) { return 'https://www.getyourguide.com/s/?q=' + enc(q.what) + '&date_from=' + q.date; }],
+      ['google', 'Google', function (q) { return 'https://www.google.com/search?q=' + enc(q.what + ' ' + q.place + ' tickets ' + q.date); }]
+    ] },
+    food: { label: 'Restaurants', sites: [
+      ['maps', 'Google Maps', function (q) { return q.maps || 'https://www.google.com/maps/search/?api=1&query=' + enc(q.what + ' ' + q.place); }],
+      ['tabelog', 'Tabelog', function (q) { return 'https://tabelog.com/en/rstLst/?sw=' + enc(q.what); }],
+      ['google', 'Google', function (q) { return 'https://www.google.com/search?q=' + enc(q.what + ' ' + q.place + ' reservation'); }]
+    ] }
+  };
+  var FIND_ORDER = ['flights', 'hotels', 'cars', 'activities', 'food'];
+  function favs() { var f = {}; try { f = JSON.parse(store('jf-fav') || '{}') || {}; } catch (e) { f = {}; } return f; }
+  function findKind(name, it) {
+    var n = String(name || '').toLowerCase(), k = it && it.kind;
+    if (/\b(flight|fly|airline|airport)\b/.test(n) || k === 'Flight') return 'flights';
+    if (/\b(hotel|hostel|ryokan|inn|resort|stay|airbnb|villa|guesthouse|check-in)\b/.test(n) || k === 'Hotel') return 'hotels';
+    if (/\b(car|rental|hire)\b/.test(n) || k === 'Drive') return 'cars';
+    if (/\b(dinner|lunch|breakfast|restaurant|cafe|café|omakase|sushi|ramen|bar|izakaya)\b/.test(n) || k === 'Meal' || k === 'Snack') return 'food';
+    return 'activities';
+  }
+  function findQuery(iso, name) {
+    var d = dayOf(iso), it = d ? d.items.filter(function (x) { return x.name === name; })[0] : null;
+    var kind = findKind(name, it), T = DATA.trip || {}, last = days.length ? days[days.length - 1].date : iso;
+    // a hotel stays until the next hotel in the plan, else the trip's last day (at least one night)
+    var out = last > iso ? last : isoPlus(iso, 1);
+    (T.hotels || []).forEach(function (h) { var hd = dateOf(h.date); if (hd && hd > iso && hd < out) out = hd; });
+    var codes = String(name).match(/\b[A-Z]{3}\b/g) || [];
+    var what = String(name).replace(/^(book|reserve)\s+/i, '');
+    return { kind: kind, what: what, date: iso, out: out, n: Math.max(1, travellers().length || 1), place: META.place || '',
+      where: kind === 'hotels' && !/^(hotel|stay|accommodation)s?$/i.test(what) ? what + (META.place ? ', ' + META.place : '') : META.place || what,
+      from: codes[0] || '', to: codes[1] || '', maps: it && safeUrl(it.maps) };
+  }
+  function findSheet(key) {
+    var i = key.indexOf('|'), iso = key.slice(0, i), name = key.slice(i + 1);
+    if (!iso) return;
+    var q = findQuery(iso, name), F = FIND[q.kind], mine = favs()[q.kind] || [];
+    var sites = F.sites.slice().sort(function (a, b) { return (mine.indexOf(a[0]) < 0) - (mine.indexOf(b[0]) < 0); });
+    var top = sites.filter(function (x, j) { return mine.length ? mine.indexOf(x[0]) > -1 : j < 2; }), more = sites.filter(function (x) { return top.indexOf(x) < 0; });
+    function link(x) { return '<a class="bk-btn" href="' + esc(x[2](q)) + '" target="_blank" rel="noopener">' + esc(x[1]) + '<span aria-hidden="true">↗</span></a>'; }
+    sheetOpen('<h3>Find ' + esc(snip(name, 50)) + '</h3><p class="hint">' + esc(F.label) + ' · ' + esc(fmtDay(iso)) + (q.kind === 'hotels' ? ' to ' + esc(fmtDay(q.out)) : '') +
+      ' · ' + q.n + (q.kind === 'hotels' ? ' guest' : ' traveller') + (q.n === 1 ? '' : 's') + '. Opens with the search filled in, in the app if you have it.</p>' +
+      '<div class="find-list">' + top.map(link).join('') + '</div>' +
+      (more.length ? '<details class="more"><summary>More</summary><div class="find-list" style="margin-top:8px">' + more.map(link).join('') + '</div></details>' : '') +
+      '<p class="hint">Once it\'s booked, forward the confirmation' + (state.bk && state.bk.address ? ' to ' + esc(state.bk.address) : ' to the trip') + ' or send a screenshot with +, and it goes into the plan.' +
+      (mine.length ? '' : ' Pick your usual sites on Me.') + '</p>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+  }
+  function favHtml() {
+    var f = favs();
+    return '<section class="section"><h3>I usually book with…</h3><p class="hint">Find it on Bookings opens these first. Saved on this phone only.</p>' +
+      FIND_ORDER.map(function (k) {
+        return '<div class="fav-k">' + esc(FIND[k].label) + '</div><div class="fav-row">' + FIND[k].sites.map(function (x) {
+          return '<button type="button" class="btn" data-fav="' + k + '|' + x[0] + '" aria-pressed="' + ((f[k] || []).indexOf(x[0]) > -1) + '">' + esc(x[1]) + '</button>';
+        }).join('') + '</div>';
+      }).join('') + '</section>';
+  }
+  function findClick(e) {
+    var el = e.target.closest('[data-find]');
+    if (el) { findSheet(el.getAttribute('data-find')); return true; }
+    if ((el = e.target.closest('[data-fav]'))) {
+      var p = el.getAttribute('data-fav').split('|'), f = favs(), l = f[p[0]] || [], i = l.indexOf(p[1]);
+      if (i > -1) l.splice(i, 1); else l.push(p[1]);
+      f[p[0]] = l; store('jf-fav', JSON.stringify(f)); render();
+      return true;
+    }
+    return false;
+  }
+
+  /* ---------- Booking emails and Show booking (task 41) ----------
+     Each trip has a private address; bookings emailed to it are saved in the trip folder and wait as a request for
+     Apply now. Saved bookings open here through the backend (never a Drive link), for the people allowed to see them. */
+  function bkCodes() {
+    var T = DATA.trip || {}, out = [];
+    function add(b) { if (b && b.code && out.indexOf(String(b.code)) < 0) out.push(String(b.code)); }
+    (T.hotels || []).forEach(function (x) { add(x.book); });
+    (T.flights || []).forEach(function (x) { add(x.book); });
+    if (T.car) add(T.car.book);
+    return out.slice(0, 40);
+  }
+  var bkLoading = false;
+  function loadBookings() {
+    if (bkLoading || !CAN_RUN || !window.__tripCred || isViewer() || DATA.demo) return;
+    bkLoading = true;
+    callServer('listBookings', [window.__tripKey || META.key, window.__tripCred, bkCodes()],
+      function (json) { bkLoading = false; state.bk = JSON.parse(json); render(); },
+      function () { bkLoading = false; state.bk = false; });
+  }
+  // the saved booking whose email mentions this code: its attachment if it has one, else the email
+  function bkFor(code) {
+    var B = state.bk;
+    if (!code || !B || !B.files) return null;
+    var f = B.files.filter(function (x) { return x.codes && x.codes.indexOf(String(code)) > -1; })[0];
+    return f ? { ref: f.ref, n: f.files.length > 1 ? 1 : 0 } : null;
+  }
+  function bkShowBtn(code) {
+    var f = bkFor(code);
+    return f ? '<button type="button" class="bk-btn" data-bk-show="' + esc(f.ref) + '" data-bk-n="' + f.n + '">' + icon('copy', 15) + 'Show booking</button>' : '';
+  }
+  function bkSaved() {
+    if (!CAN_RUN || isViewer() || DATA.demo) return '';
+    var B = state.bk;
+    if (B === undefined) { loadBookings(); return ''; }
+    if (!B) return '';
+    var h = '<section class="bk"><div class="bk-k"><span>Booking emails' + (B.files.length ? ' · ' + B.files.length : '') + '</span></div>';
+    if (B.address && B.canSend) h += '<div class="bk-ln">Forward booking confirmations to</div><div class="bk-addr">' + esc(B.address) + '</div>' +
+      '<div class="bk-acts"><button type="button" class="bk-btn" data-copy="' + esc(B.address) + '">' + icon('copy', 15) + 'Copy address</button></div>' +
+      '<p class="hint" style="margin:0">From any email. We save the original and add it to the plan with the next Apply now.</p>';
+    h += B.files.map(function (f) {
+      return '<div class="bk-file"><span class="t">' + esc(f.subject) + '</span><span class="s">' + esc([f.from, fmtDay(f.time)].join(' · ')) +
+        (f.only ? ' · Only you and the organiser' : '') + '</span><div class="bk-acts">' +
+        f.files.map(function (x) {
+          return '<button type="button" class="bk-btn" data-bk-show="' + esc(f.ref) + '" data-bk-n="' + x.n + '">' + (x.n ? esc(snip(x.name, 28)) : 'Email') + '</button>';
+        }).join('') +
+        (f.mine ? '<button type="button" class="linkbtn" data-bk-only="' + esc(f.ref) + '" data-bk-to="' + (f.only ? '0' : '1') + '">' + (f.only ? 'Show everyone' : 'Only me') + '</button>' : '') +
+        '</div></div>';
+    }).join('');
+    return h + '</section>';
+  }
+  var bkUrl = '';
+  function bkShow(ref, n) {
+    sheetOpen('<h3>Booking</h3><p class="hint">Opening…</p>');
+    callServer('getBooking', [window.__tripKey || META.key, window.__tripCred, ref, n], function (json) {
+      var r = JSON.parse(json), bin = atob(r.data), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (bkUrl) URL.revokeObjectURL(bkUrl);
+      bkUrl = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
+      var img = /^image\//.test(r.mime);
+      sheetOpen('<h3>' + esc(snip(r.name, 60)) + '</h3>' +
+        (img ? '<img class="bk-img" src="' + bkUrl + '" alt="' + esc(r.name) + '">' : '<iframe class="bk-view" src="' + bkUrl + '" title="' + esc(r.name) + '"></iframe>') +
+        '<div class="bk-acts"><a class="bk-btn" href="' + bkUrl + '" target="_blank" rel="noopener">Open full screen</a>' +
+        '<a class="bk-btn" href="' + bkUrl + '" download="' + esc(r.name) + '">Save a copy</a></div>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+    }, function (err) { sheetClose(); state.toast = 'Couldn\'t open that booking. Check your connection and try again.' + refT(err); render(); });
+  }
+  function bkClick(e) {
+    var el = e.target.closest('[data-bk-show]');
+    if (el) { bkShow(el.getAttribute('data-bk-show'), Number(el.getAttribute('data-bk-n')) || 0); return true; }
+    if ((el = e.target.closest('[data-bk-only]'))) {
+      callServer('setBookingVisibility', [window.__tripKey || META.key, window.__tripCred, el.getAttribute('data-bk-only'), el.getAttribute('data-bk-to') === '1'],
+        function (json) { var c = state.bk && state.bk.files ? state.bk.files : []; state.bk = JSON.parse(json);
+          // keep the card matches from the last full read
+          state.bk.files.forEach(function (f) { var o = c.filter(function (x) { return x.ref === f.ref; })[0]; if (o) f.codes = o.codes; }); render(); },
+        function (err) { state.toast = 'Couldn\'t change that. Try again.' + refT(err); render(); });
+      return true;
+    }
+    if ((el = e.target.closest('[data-bk-set]'))) {
+      var who = (document.querySelector('input[name=bk-who]:checked') || {}).value || '', keep = Number((document.getElementById('bk-keep') || {}).value) || 0;
+      var fresh = el.getAttribute('data-bk-set') === 'new';
+      state.mgMsg = 'Saving…'; render();
+      callServer('setBookingSettings', [window.__tripKey || META.key, window.__tripCred, who, keep, fresh], function (json) {
+        state.bk = JSON.parse(json); state.mgMsg = fresh ? 'New address made. The old one no longer works.' : 'Booking settings saved.'; render();
+      }, function (err) { state.mgMsg = mgErr(err); render(); });
+      return true;
+    }
+    return false;
+  }
+  function bkManage() {
+    var B = state.bk;
+    if (B === undefined) { loadBookings(); return ''; }
+    if (!B || !B.organiser) return '';
+    var keepOpt = [30, 90, 365].map(function (d) { return '<option value="' + d + '"' + (B.keep === d ? ' selected' : '') + '>' + d + ' days</option>'; }).join('');
+    return '<section class="section"><h3>Bookings</h3>' +
+      (B.address ? '<p class="hint">Booking emails go to <b>' + esc(B.address) + '</b>. If it has been shared too widely, make a new one; the old one stops working.</p>' +
+        '<button type="button" class="btn" data-bk-set="new" style="align-self:flex-start">New address</button>' : '') +
+      '<p class="hint" style="margin-top:8px">Who sees new bookings</p>' +
+      '<label class="hint"><input type="radio" name="bk-who" value="everyone"' + (B.who !== 'sender' ? ' checked' : '') + '> Everyone on the trip</label>' +
+      '<label class="hint"><input type="radio" name="bk-who" value="sender"' + (B.who === 'sender' ? ' checked' : '') + '> The sender and the organiser</label>' +
+      '<label class="hint" for="bk-keep">Keep files after the trip</label><select id="bk-keep" style="align-self:flex-start;min-height:40px;border-radius:10px;font:inherit">' + keepOpt + '</select>' +
+      '<p class="hint">A week before files are removed, we email you so you can save copies.</p>' +
+      '<button type="button" class="btn duck" data-bk-set="save" style="align-self:flex-start">Save</button></section>';
   }
 
   /* Bookings cards (task 5): tonight's hotel, the car, the next flight and what's still to book, worked out from
@@ -1860,7 +2142,7 @@ function startApp(DATA) {
         '<div class="bk-nm">' + esc(x.name) + '</div>' +
         '<div class="bk-ln">' + (inT ? 'Check-in from ' + esc(inT) : 'Check-in ' + esc(x.weekday + ' ' + x.date)) + refChip(b.code, true) + '</div>' +
         (b.address ? '<div class="bk-ln jp">' + esc(b.address) + '</div>' : '') +
-        '<div class="bk-acts">' + acts.join('') + '</div></section>';
+        '<div class="bk-acts">' + acts.join('') + bkShowBtn(b.code) + '</div></section>';
     }
     // Car: before pick-up, picked up (return date), returned
     var C = T.car;
@@ -1899,12 +2181,15 @@ function startApp(DATA) {
       h += '<section class="bk"><div class="bk-k"><span>' + (ferry ? (isHome ? 'Ferry back' : 'Next ferry') : (isHome ? 'Flight home' : 'Next flight')) + '</span><span class="when">' + esc(whenText(dayDiff(today, nd))) + '</span></div>' +
         '<div class="bk-nm">' + (next.single ? esc(f.name) : esc(next.from) + ' → ' + esc(next.to)) + (next.code ? ' · ' + esc(next.code) : '') + '</div>' +
         '<div class="bk-ln">' + esc(f.weekday + ' ' + f.date) + ' · ' + esc(f.time) + (next.arr ? ' → ' + esc(next.arr.time) : '') + refChip(fb.code) + '</div>' +
-        (fb.checkin ? '<div class="bk-ln">Online check-in: ' + esc(fb.checkin) + '</div>' : '') + '</section>';
+        (fb.checkin ? '<div class="bk-ln">Online check-in: ' + esc(fb.checkin) + '</div>' : '') +
+        // the saved booking from 24 hours before departure (task 41)
+        (dayDiff(today, nd) <= 1 && bkShowBtn(fb.code) ? '<div class="bk-acts">' + bkShowBtn(fb.code) + '</div>' : '') + '</section>';
     }
     // Still to book
     var tb = (T.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1 && (dateOf(x.date) || '') >= today; });
     h += '<section class="bk"><div class="bk-k"><span>Still to book' + (tb.length ? ' · ' + tb.length : '') + '</span></div>' + (tb.length ? '<div class="list">' + tb.map(function (x) {
-      return '<button type="button" class="bk-todo" data-goto="' + esc(dateOf(x.date) || '') + '"><span class="t">' + esc(x.name) + '</span><span class="r">' + esc(x.weekday + ' ' + x.date) + (x.time ? ' · ' + esc(x.time) : '') + '</span></button>';
+      return '<div class="bk-todo-w"><button type="button" class="bk-todo" data-goto="' + esc(dateOf(x.date) || '') + '"><span class="t">' + esc(x.name) + '</span><span class="r">' + esc(x.weekday + ' ' + x.date) + (x.time ? ' · ' + esc(x.time) : '') + '</span></button>' +
+        '<button type="button" class="bk-btn find" data-find="' + esc((dateOf(x.date) || '') + '|' + x.name) + '">Find it</button></div>';
     }).join('') + '</div>' : '<span class="meta ducks">' + DUCKS('kids', 14) + 'All set</span>') + '</section>';
     return h;
   }
@@ -2210,6 +2495,7 @@ function startApp(DATA) {
           '<a class="btn primary" href="' + esc(B.launcher + '?setup=1' + ksq) + '"' + (B.pages ? '' : ' target="_blank" rel="noopener"') + ' style="justify-content:center">Set up the icon</a></section>';
       }
     }
+    if (DATA.trip && !isViewer()) h += favHtml();
     var thm = window.__getTheme ? window.__getTheme() : 'auto';
     h += '<section class="section"><h3>Night mode</h3>' +
       '<div class="seg" role="group" aria-label="Night mode">' + [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) {
@@ -2329,7 +2615,11 @@ function startApp(DATA) {
      Inbox Status -> shown as: Waiting, Voting, Pending ("Question for you", with Reply), Done, Skipped ("Not done"). */
   var REQ = {
     waiting: ['Waiting', 'wait'], voting: ['Voting', 'vote'], asking: ['Answering', 'asking'], pending: ['Question for you', 'ask'], 'needs jy': ['Question for you', 'ask'],
-    done: ['Done', 'done'], skipped: ['Not done', 'no'], 'not done': ['Not done', 'no']
+    done: ['Done', 'done'], skipped: ['Not done', 'no'], 'not done': ['Not done', 'no'],
+    // a photo or file sent to be read (task 30): Reading, then Read (check it and Send), or Cancelled
+    reading: ['Reading', 'asking'], read: ['Check and send', 'ask'], cancelled: ['Cancelled', 'no'],
+    // a trip started with a first draft (tasks 25b to 29): the organiser's row while the draft is written
+    drafting: ['Writing the draft', 'asking']
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
   // Urgent (task 20): the sender ticks Urgent and the message is saved starting "Urgent: ", so the run and Choose… see it
@@ -2346,7 +2636,9 @@ function startApp(DATA) {
     var orig = m.re ? inboxRow(m.re) : null, res = '';
     if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
-    else if (st[1] === 'asking') res = 'Claude is on it. Usually 2 to 5 minutes.';
+    else if (st[1] === 'asking' && rowStatus(m) === 'drafting') res = m.reply || 'Writing the first draft of your plan. Usually 10 to 20 minutes.';
+    else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
+    else if (isRead(m)) res = m.reply || 'Read.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
     else if (st[1] === 'vote' && tv && tv.status === 'Tie') res = 'The vote tied ' + tv.counts[0] + '–' + tv.counts[1] + '. The organiser decides.';
@@ -2356,10 +2648,12 @@ function startApp(DATA) {
     }
     return '<div class="req"><div class="req-h"><span>' + (others ? '<b>' + esc(m.from) + '</b> · ' : '') + esc(m.time) + (isUrgent(m.text) && st[1] === 'wait' ? ' · <b style="color:var(--persimmon)">Urgent</b>' : '') + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
       (orig ? '<div class="mq">↪ Re: ' + esc(snip(plainText(orig.text), 80)) + '</div>' : '') +
-      '<p>' + esc(plainText(m.text)) + '</p>' + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
-      (st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') +
+      '<p>' + esc(plainText(m.text)) + '</p>' + (m.file ? '<span class="clip">' + (isReceipt(m) ? '🧾 Receipt attached' : '📎 Photo or file attached') + '</span>' : '') + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
+      (isRead(m) && !others ? '<div class="mact"><button type="button" class="btn duck" data-up-ok="' + m.row + '">' + (isReceipt(m) ? 'Check and log' : 'Check and send') + '</button><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
+        isReading(m) && !others ? '<div class="mact"><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
+        st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') +
       // "Not right?" (JY, 26 Nov 2026): flag my own finished request or answer; the team sees it on the spend page
-      ((st[1] === 'done' || st[1] === 'no') && !others && m.from === state.me ? '<div class="mact">' + (m.flagged ? '<span class="hint" style="margin:0">Flagged. Thanks, we\'ll look at it.</span>' :
+      ((st[1] === 'done' || st[1] === 'no') && !isCancelled(m) && !others && m.from === state.me ? '<div class="mact">' + (m.flagged ? '<span class="hint" style="margin:0">Flagged. Thanks, we\'ll look at it.</span>' :
         '<button type="button" class="linkbtn" data-flag="' + m.row + '">Not right?</button>') + '</div>' : '') + '</div>';
   }
   function flagSheet(row) {
@@ -2419,7 +2713,7 @@ function startApp(DATA) {
     if (inboxLoading || !CAN_RUN || !window.__tripCred) return;
     inboxLoading = true;
     callServer('getInbox', [window.__tripKey || META.key, window.__tripCred, state.me || ''],
-      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); render(); pollAsks(); },
+      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); draftCheck(); render(); pollAsks(); },
       function () { inboxLoading = false; state.inbox = state.inbox || []; if (state.tab === 'requests') { state.toast = "Couldn't load messages. Pull down to try again."; } render(); });
   }
   // Ask Claude (task 12): while one of my questions is being answered, check every 20 seconds (only while the page is open)
@@ -2468,6 +2762,165 @@ function startApp(DATA) {
         state.toast = askErr(err);
         drawChat();
       });
+  }
+  /* ---------- Photos and files in the chat bar (task 30) ----------
+     + opens a sheet: take a photo, photo library, or a PDF / file. The file goes to the server (uploadFile), which
+     keeps it in the trip folder and has Claude read it. What was read comes back on My requests ("Check and send"),
+     and only becomes a request when the sender taps Send, in words they can edit. Nothing changes the plan before. */
+  function rowStatus(m) { return String(m.status || '').trim().toLowerCase(); }
+  function isReading(m) { return !!m.file && rowStatus(m) === 'reading'; }
+  function isRead(m) { return !!m.file && rowStatus(m) === 'read'; }
+  function isCancelled(m) { return rowStatus(m) === 'cancelled'; }
+  // a receipt (task 32): + on the Expenses tab. Saved as "Receipt: …", read into one expense line, logged once sent
+  var RECEIPT_RE = /^receipt:\s*/i;
+  function isReceipt(m) { return !!m.file && RECEIPT_RE.test(plainText(m.text)); }
+  var UP_MAX = 5 * 1024 * 1024, UP_SIDE = 1600, upFile = null, upKind = '';
+  function canUpload() { return !!(DATA.ask && CAN_RUN); }
+  function upPickSheet() {
+    if (DATA.demo) { state.toast = DEMO_MSG; drawChat(); return; }
+    if (!meOk()) { state.upNext = true; askWho(); return; }
+    upKind = state.tab === 'expenses' ? 'receipt' : '';
+    if (upKind) sheetOpen('<h3>Add a receipt</h3><p class="hint">We read the amount, currency and what it was for, and show you before it\'s logged.</p>' +
+      '<div class="up-pick"><button type="button" class="btn" data-up-src="up-cam">📷 Take a photo</button>' +
+      '<button type="button" class="btn" data-up-src="up-lib">🖼️ Photo library</button>' +
+      '<button type="button" class="btn" data-up-src="up-file">📄 PDF receipt</button></div>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+    else sheetOpen('<h3>Send a photo or file</h3><p class="hint">A booking, ticket, screenshot or a photo of a place. We read it and show you what we found before anything changes.</p>' +
+      '<div class="up-pick"><button type="button" class="btn" data-up-src="up-cam">📷 Take a photo</button>' +
+      '<button type="button" class="btn" data-up-src="up-lib">🖼️ Photo library</button>' +
+      '<button type="button" class="btn" data-up-src="up-file">📄 PDF or file</button></div>' +
+      '<p class="hint">For a voice note, use the microphone on your keyboard to dictate into the message box.</p>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+  }
+  function b64(buf) {
+    var bytes = new Uint8Array(buf), out = '', i;
+    for (i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(out);
+  }
+  // photos are shrunk to at most 1600 px on the long side as JPEG; PDFs (and photos the browser can't draw) go as they are
+  function upPrepare(file, done) {
+    var name = String(file.name || 'photo').slice(0, 80), type = String(file.type || '').toLowerCase();
+    function asIs() {
+      if (['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'].indexOf(type) < 0) { done(null, 'badfile'); return; }
+      if (file.size > UP_MAX) { done(null, 'toobig'); return; }
+      var fr = new FileReader();
+      fr.onload = function () { done({ name: name, mime: type, data: b64(fr.result), url: type === 'application/pdf' ? '' : URL.createObjectURL(file) }); };
+      fr.onerror = function () { done(null, 'badfile'); };
+      fr.readAsArrayBuffer(file);
+    }
+    if (!/^image\//.test(type)) { asIs(); return; }
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var k = Math.min(1, UP_SIDE / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      var data = c.toDataURL('image/jpeg', 0.82).split(',')[1] || '';
+      if (!data || data.length * 0.75 > UP_MAX) { asIs(); return; }
+      done({ name: name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', mime: 'image/jpeg', data: data, url: url });
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); asIs(); };
+    img.src = url;
+  }
+  function upErr(code) {
+    if (/toobig/.test(code)) return 'That file is too big. Send something under 5 MB, or a screenshot of it.';
+    if (/badfile/.test(code)) return 'Only photos and PDFs can be read.';
+    if (/toomany/.test(code)) return 'That\'s 10 files today. Try again tomorrow, or type it in.';
+    if (/readoff/.test(code)) return 'Photos aren\'t switched on for this trip yet. Type it in instead.';
+    if (/viewonly/.test(code)) return 'View only people can\'t send requests.';
+    if (/toolong/.test(code)) return TOOLONG;
+    if (/busy/.test(code)) return 'Too many messages just now. Try again in a few minutes.';
+    return 'Couldn\'t send that. Check your connection and try again.';
+  }
+  function upChosen(input) {
+    var file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    var rc = upKind === 'receipt', title = rc ? 'Add a receipt' : 'Send a photo or file';
+    sheetOpen('<h3>' + title + '</h3><p class="hint">Getting it ready…</p>');
+    upPrepare(file, function (f, err) {
+      if (!f) { sheetClose(); state.toast = upErr(err); drawChat(); return; }
+      f.kind = upKind;
+      upFile = f;
+      sheetOpen('<form class="wal-f" id="up-f"><h3>' + title + '</h3>' +
+        '<div class="up-prev">' + (f.url ? '<img src="' + esc(f.url) + '" alt="">' : '<span style="font-size:28px" aria-hidden="true">📄</span>') + '<span>' + esc(f.name) + '</span></div>' +
+        '<label class="hint" for="up-note">' + (rc ? 'Anything to add? (optional)' : 'What should we do with it? (optional)') + '</label>' +
+        '<textarea id="up-note" class="up-ta" rows="2" maxlength="' + (MSG_MAX - (rc ? 9 : 0)) + '" placeholder="' +
+          (rc ? 'For example: paid by MN, split with JY only' : 'For example: add this hotel to Bookings, or dinner here on day 2') + '"></textarea>' +
+        '<p class="hint">' + (rc ? 'We read it and show you the expense in My requests, usually in 2 to 5 minutes. Nothing is logged until you check it and tap Log it.' :
+          'We read it and show you what we found in My requests, usually in 2 to 5 minutes. Nothing changes until you check it and tap Send.') + '</p>' +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Read it</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+    });
+  }
+  ['up-cam', 'up-lib', 'up-file'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener('change', function () { upChosen(el); });
+  });
+  document.addEventListener('submit', function (e) {
+    if (e.target.id === 'up-f') {
+      e.preventDefault();
+      if (!upFile) { sheetClose(); return; }
+      var note = ((document.getElementById('up-note') || {}).value || '').trim(), f = upFile;
+      var b = e.target.querySelector('[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Sending…'; }
+      callServer('uploadFile', [window.__tripKey || META.key, window.__tripCred, state.me, f.name, f.mime, f.data, note, f.kind || ''],
+        function (json) {
+          var r = JSON.parse(json);
+          upFile = null; if (f.url) URL.revokeObjectURL(f.url);
+          sheetClose(); state.inbox = r.inbox;
+          state.toast = r.status === 'Later' ? 'Saved. Lots going on, so reading it may take a little longer.' : 'Reading it. Check what we found in My requests in 2 to 5 minutes.';
+          render(); pollAsks();
+        },
+        function (err) { sheetClose(); state.toast = upErr(String(err && err.message || err)) + refT(err); drawChat(); });
+      return;
+    }
+    if (e.target.id === 'up-ok-f') {
+      e.preventDefault();
+      var row = Number(e.target.getAttribute('data-row')), text = ((document.getElementById('up-text') || {}).value || '').trim();
+      var rc = e.target.getAttribute('data-receipt') === '1';
+      if (!text) return;
+      if (text.length > MSG_MAX) { state.toast = TOOLONG; sheetClose(); drawChat(); return; }
+      var sb = e.target.querySelector('[type=submit]'); if (sb) { sb.disabled = true; sb.textContent = 'Sending…'; }
+      callServer('confirmUpload', [window.__tripKey || META.key, window.__tripCred, state.me, row, text],
+        function (json) {
+          sheetClose(); state.inbox = JSON.parse(json);
+          state.toast = DATA.credits ? (rc ? 'Sent. It\'s logged with the next Apply.' : 'Sent. Quack. It\'s waiting for Apply.') :
+            (rc ? 'Sent. It\'s logged when your organiser runs the updates.' : 'Sent. It\'ll be applied when your organiser runs the updates.');
+          if (DATA.credits) { state.offerApply = Date.now(); state.wallet = undefined; }
+          render();
+        },
+        function (err) { sheetClose(); state.toast = upErr(String(err && err.message || err)) + refT(err); render(); });
+    }
+  });
+  // Check and send: what was read (plus the sender's note) in a box they can edit, then Send
+  function upOkSheet(row) {
+    var m = inboxRow(row);
+    if (!m) return;
+    var rc = isReceipt(m);
+    var note = /^(Photo|File): /.test(m.text) || rc ? '' : plainText(m.text);
+    var read = String(m.reply || '').replace(/^here'?s what i read:\s*/i, '');
+    // a receipt's reading already includes the sender's note (payer, split); the server keeps the "Receipt: " mark
+    var text = rc ? read || plainText(m.text).replace(RECEIPT_RE, '') : (note ? note + '\n' : '') + read;
+    sheetOpen('<form class="wal-f" id="up-ok-f" data-row="' + row + '"' + (rc ? ' data-receipt="1"' : '') + '><h3>' + (rc ? 'Check and log' : 'Check and send') + '</h3>' +
+      '<p class="hint">' + (rc ? 'This is the expense we read. Fix the amount, payer or split if anything is wrong, then log it.' :
+        'This is what we read. Fix anything that\'s wrong, then send it as your request.') + '</p>' +
+      '<textarea id="up-text" class="up-ta" rows="5" maxlength="' + (MSG_MAX - (rc ? 9 : 0)) + '">' + esc(text.slice(0, MSG_MAX - (rc ? 9 : 0))) + '</textarea>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">' + (rc ? 'Log it' : 'Send') + '</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Not now</button></form>');
+  }
+  function upDrop(row) {
+    callServer('dropUpload', [window.__tripKey || META.key, window.__tripCred, state.me, row],
+      function (json) { state.inbox = JSON.parse(json); state.toast = 'Cancelled. Nothing was sent.'; render(); },
+      function (err) { state.toast = upErr(String(err && err.message || err)) + refT(err); render(); });
+  }
+  function upClick(e) {
+    if (e.target.closest('#chat-add')) { upPickSheet(); return true; }
+    var src = e.target.closest('[data-up-src]');
+    if (src) { sheetClose(); var inp = document.getElementById(src.getAttribute('data-up-src')); if (inp) inp.click(); return true; }
+    var ok = e.target.closest('[data-up-ok]');
+    if (ok) { upOkSheet(Number(ok.getAttribute('data-up-ok'))); return true; }
+    var dr = e.target.closest('[data-up-drop]');
+    if (dr) { upDrop(Number(dr.getAttribute('data-up-drop'))); return true; }
+    return false;
   }
   // "Who are you?" sheet: shown when someone sends before picking their name on this phone
   function sheetOpen(html) { var sh = document.getElementById('sheet'); sh.innerHTML = '<div class="sheet-in" role="dialog" aria-modal="true">' + html + '</div>'; sh.hidden = false; }
@@ -2529,9 +2982,11 @@ function startApp(DATA) {
     document.getElementById('chat-badge').hidden = !n;
     hb.setAttribute('aria-label', 'My requests' + (n ? ', ' + n + ' still open' : ''));
     var ta = document.getElementById('chat-text');
-    ta.placeholder = state.tab === 'expenses' ? 'Log an expense…' : 'Suggest a change to the trip…';
+    ta.placeholder = state.tab === 'expenses' ? 'Log an expense…' : canUpload() ? 'Suggest a change…' : 'Suggest a change to the trip…';
     if (ta.value !== (state.draft || '') && document.activeElement !== ta) ta.value = state.draft || '';
     var go = document.getElementById('chat-go'); go.disabled = !!state.sending;
+    document.getElementById('chat-add').hidden = !canUpload();
+    document.getElementById('chat-add').setAttribute('aria-label', state.tab === 'expenses' ? 'Add a receipt' : 'Send a photo or file');
     drawAsk();
     drawApply();
     var re = state.replyTo && inboxRow(state.replyTo), rb = document.getElementById('chat-re');
@@ -2815,6 +3270,7 @@ function startApp(DATA) {
       '<button type="button" class="btn" data-mg-access="signin" style="align-self:flex-start">Move to sign-in only</button>' :
       '<p class="hint">Sign-in only. Only the people above can open the trip, each with their own email.</p>' +
       (P.hasPin ? '<button type="button" class="btn" data-mg-access="pin" style="align-self:flex-start">Turn the PIN back on</button>' : '')) + '</section>';
+    h += bkManage();
     if (removed.length) h += '<section class="section"><h3>Removed</h3><p class="hint">' + removed.map(function (p) { return esc(p.name || p.email); }).join(', ') +
       '. Their past expenses and votes stay. Invite them again to bring them back.</p></section>';
     return h;
@@ -3123,12 +3579,13 @@ function startApp(DATA) {
           function (err) { if (/taken/.test(String(err && err.message))) { state.me = null; store(SK + 'me', ''); state.toast = 'Someone else on this trip already has that name. Ask your organiser.'; render(); } });
       }
       sheetClose(); render();
+      if (state.upNext) { state.upNext = false; upPickSheet(); return; }
       if (mo.hasAttribute('data-me-send')) sendDraft();
       return;
     }
-    if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { sheetClose(); return; }
+    if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || mgClick(e) || walletClick(e)) return;
+    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
@@ -3572,7 +4029,7 @@ function startApp(DATA) {
   // limits from the current expense template: 7 travellers and 3 groups (classic) or none (open, 25 Nov 2026); groups 0 = no limit
   function stLim() { var l = st && st.r && st.r.limits; return { max: l && l.max || 7, groups: l ? (l.groups || 0) : 3 }; }
   function newTrip(r) {
-    st = { r: r, step: 0, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
+    st = { r: r, step: 0, door: 'blank', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' }, plan: '', file: null, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
       people: [{ name: '', label: '', email: r.email, g: -1, auto: true }] };
     stDraw();
   }
@@ -3582,6 +4039,8 @@ function startApp(DATA) {
     if (!f) return;
     ['name', 'country', 'local', 'tz', 'start', 'end'].forEach(function (k) { if (f.elements[k]) st[k] = f.elements[k].value.trim(); });
     if (f.elements.invite) st.invite = f.elements.invite.checked;
+    ['musts', 'food', 'notes'].forEach(function (k) { if (f.elements[k]) st.brief[k] = f.elements[k].value.trim(); });
+    if (f.elements.plan) st.plan = f.elements.plan.value;
     var acc = f.querySelector('[name="access"]:checked'); if (acc) st.access = acc.value;
     if (f.elements.pin) st.pin = f.elements.pin.value.replace(/\D/g, '').slice(0, 4);
     if (st.access === 'pin' && !st.pin && !f.elements.pin) st.pin = stNewPin();
@@ -3597,6 +4056,8 @@ function startApp(DATA) {
       if (p.auto || !p.label) { p.label = stLabel(p.name); p.auto = true; }
     });
   }
+  var ST_LIKES = ['Food', 'Temples and shrines', 'Museums', 'Nature', 'Shopping', 'Nightlife', 'Theme parks', 'Hot springs', 'Kids', 'Photo spots'];
+  function stLast() { return st && st.door !== 'blank' ? 5 : 4; }
   function stWeakPin(p) { return /^(\d)\1{3}$/.test(p) || '0123456789'.indexOf(p) >= 0 || '9876543210'.indexOf(p) >= 0; }
   function stNewPin() { var p; do { p = String(1000 + Math.floor(Math.random() * 9000)); } while (stWeakPin(p)); return p; }
   function stPeople() { return st.people.filter(function (p) { return p.name; }); }
@@ -3626,6 +4087,7 @@ function startApp(DATA) {
       });
       if (bad) return bad;
     }
+    if (st.step === 5 && st.door === 'upload' && !st.file && !String(st.plan || '').trim()) return 'Add a file or paste your plan.';
     if (st.step === 4 && st.access === 'pin') {
       if (!/^\d{4}$/.test(st.pin)) return 'The trip PIN needs 4 digits.';
       if (stWeakPin(st.pin)) return 'That PIN is easy to guess. Try another.';
@@ -3653,11 +4115,14 @@ function startApp(DATA) {
     if (st.step === 0) {
       h += '<section class="gate st-hero"><div class="st-duck" aria-hidden="true">🦆</div><h2>Where are we flying?</h2>' +
         '<p class="hint">Set up the trip, its plan and the shared expenses in about a minute. Then invite the flock.</p>' +
-        '<button type="button" class="btn duck" data-st-next style="justify-content:center;min-height:48px">Start a trip</button>' +
+        (r.draft ? '<button type="button" class="btn duck" data-st-door="plan" style="justify-content:center;min-height:48px">Plan it for me</button>' +
+          '<button type="button" class="btn" data-st-door="upload" style="justify-content:center;min-height:48px">I already have a plan</button>' +
+          '<button type="button" class="linkbtn" data-st-door="blank" style="align-self:center">Start with a blank plan</button>' :
+          '<button type="button" class="btn duck" data-st-next style="justify-content:center;min-height:48px">Start a trip</button>') +
         '<p class="alt">Got a link or PIN from your organiser? <a href="' + esc(location.pathname + '?add=1') + '">Join a trip</a></p></section>';
       if (!(r.trips && r.trips.length)) h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
     } else {
-      h += '<form class="section gate newtrip" id="st" novalidate><p class="st-step">Step ' + st.step + ' of 4</p>';
+      h += '<form class="section gate newtrip" id="st" novalidate><p class="st-step">Step ' + st.step + ' of ' + stLast() + '</p>';
       if (st.step === 1) {
         h += '<h3>The trip</h3>' +
           '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="40" value="' + esc(st.name) + '">' +
@@ -3692,6 +4157,23 @@ function startApp(DATA) {
               }).join('') + '</div></div>';
           }).join('') +
           (!stLim().groups || st.groups.length < stLim().groups ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
+      } else if (st.step === 5 && st.door === 'plan') {
+        var B = st.brief;
+        h += '<h3>What should we plan?</h3><p class="hint">A few words is enough. We write the days, vetted food picks and placeholders for flights and hotels.</p>' +
+          '<p class="st-l">Pace</p><div class="st-chips" role="group" aria-label="Pace">' + [['relaxed', 'Relaxed'], ['balanced', 'Balanced'], ['packed', 'Packed']].map(function (o) {
+            return '<button type="button" class="st-chip' + (B.pace === o[0] ? ' on' : '') + '" data-st-pace="' + o[0] + '" aria-pressed="' + (B.pace === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+          '<p class="st-l">You like</p><div class="st-chips" role="group" aria-label="You like">' + ST_LIKES.map(function (o) {
+            var on = B.likes.indexOf(o) > -1; return '<button type="button" class="st-chip' + (on ? ' on' : '') + '" data-st-like="' + esc(o) + '" aria-pressed="' + on + '">' + esc(o) + '</button>'; }).join('') + '</div>' +
+          '<label class="st-l" for="st-mu">Must-dos (optional)</label><textarea id="st-mu" name="musts" rows="2" maxlength="600" placeholder="e.g. teamLab, a day in Nara, one fancy dinner">' + esc(B.musts) + '</textarea>' +
+          '<p class="st-l">Food budget per person</p><div class="st-chips" role="group" aria-label="Food budget">' + ['$', '$$', '$$$', '$$$$'].map(function (o) {
+            return '<button type="button" class="st-chip' + (B.budget === o ? ' on' : '') + '" data-st-budget="' + o + '" aria-pressed="' + (B.budget === o) + '">' + o + '</button>'; }).join('') + '</div>' +
+          '<label class="st-l" for="st-fo">Food notes (optional)</label><input id="st-fo" name="food" maxlength="300" placeholder="e.g. no raw fish, one vegetarian" value="' + esc(B.food) + '">' +
+          '<label class="st-l" for="st-no">Anything else (optional)</label><textarea id="st-no" name="notes" rows="2" maxlength="600" placeholder="e.g. travelling with a toddler, no early starts">' + esc(B.notes) + '</textarea>';
+      } else if (st.step === 5) {
+        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps.</p>' +
+          '<label class="st-l" for="st-up">File (optional)</label><input id="st-up" name="file" type="file" accept=".pdf,.docx,.txt,image/*,application/pdf,text/plain">' +
+          (st.file ? '<p class="hint" style="margin:0">' + esc(st.file.name) + ' is ready.</p>' : '') +
+          '<label class="st-l" for="st-pl">Or paste it (optional)</label><textarea id="st-pl" name="plan" rows="7" maxlength="20000" placeholder="Day 1: land 3pm, check in near Shinjuku…">' + esc(st.plan) + '</textarea>';
       } else {
         var ppl = stPeople(), inv = ppl.slice(1).filter(function (p) { return p.email; });
         var pin = st.access === 'pin', yes = '<td class="st-y" aria-label="Yes">✓</td>', no = '<td class="st-n" aria-label="No">✕</td>';
@@ -3717,7 +4199,7 @@ function startApp(DATA) {
       }
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
-        (st.step === 4 ? (st.busy ? 'Getting our ducks in a row…' : 'Set up the trip') : st.step === 3 && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
+        (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : st.step === 3 && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
     }
     yourtrips.innerHTML = h;
     screen('trips');
@@ -3729,6 +4211,21 @@ function startApp(DATA) {
       form.addEventListener('submit', function (e) { e.preventDefault(); stNext(); });
       var cs = form.elements.country;
       if (cs) cs.addEventListener('change', function () { stRead(); stDraw(); });
+      var up = document.getElementById('st-up');
+      if (up) up.addEventListener('change', function () {
+        var f = up.files && up.files[0];
+        stRead();
+        if (!f) { st.file = null; stDraw(); return; }
+        if (f.size > 5 * 1024 * 1024) { st.file = null; st.msg = 'That file is too big. Send something under 5 MB, or paste the text.'; stDraw(); return; }
+        var ext = (f.name.match(/\.([a-z0-9]+)$/i) || ['', ''])[1].toLowerCase();
+        var mime = f.type || ({ pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain',
+          jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic' })[ext] || '';
+        if (mime === 'image/jpg') mime = 'image/jpeg';
+        var fr = new FileReader();
+        fr.onload = function () { st.file = { name: f.name.slice(0, 80), mime: mime, data: String(fr.result).replace(/^data:[^,]*,/, '') }; st.msg = ''; stDraw(); };
+        fr.onerror = function () { st.file = null; st.msg = 'That file can\'t be read. Send a PDF, Word file, photo or text.'; stDraw(); };
+        fr.readAsDataURL(f);
+      });
       Array.prototype.forEach.call(form.querySelectorAll('[name="access"]'), function (rb) { rb.addEventListener('change', function () { stRead(); stDraw(); }); });
       Array.prototype.forEach.call(form.querySelectorAll('[name="pn"]'), function (inp) {
         inp.addEventListener('input', function () {
@@ -3744,28 +4241,39 @@ function startApp(DATA) {
     var bad = stCheck();
     if (bad) { st.msg = bad; stDraw(); return; }
     st.msg = '';
-    if (st.step < 4) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
+    if (st.step < stLast()) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if (st.busy) return;
     var c = stCountry(), ppl = st.people.filter(function (p) { return p.name; });
     var spec = { name: st.name, place: st.country === 'Other' ? '' : st.country.replace(/ \(.*\)$/, ''), start: st.start, end: st.end,
       local: (c ? c[0] : st.local).toUpperCase(), currency: 'SGD', tz: c ? c[1] : (st.tz || 'Asia/Singapore'), invite: st.invite, access: st.access, pin: st.access === 'pin' ? st.pin : '',
       people: ppl.map(function (p) { return { name: p.name, label: p.label, email: p.email, group: stGroupOf(p) }; }) };
+    if (st.door !== 'blank') spec.draft = { mode: st.door, brief: st.brief, text: st.door === 'upload' ? st.plan : '' };
     st.busy = true; st.msg = 'Setting it up. This takes about half a minute.'; stDraw();
-    callServer('createTrip', [SESSION, JSON.stringify(spec)], function (json) { location.href = tripLink(JSON.parse(json).key); },
+    callServer('createTrip', [SESSION, JSON.stringify(spec), st.door === 'upload' ? st.file : null], function (json) { location.href = tripLink(JSON.parse(json).key); },
       function (err) {
         var code = String(err && err.message || err);
         st.busy = false;
         st.msg = ({ badtrip: 'Check the dates, currency and time zone.', badpeople: 'Check the names and labels: each label can only be used once.',
           toomanygroups: 'The expense sheet splits between up to 3 groups.', pintaken: 'Another trip already uses that PIN. Try another.', badpin: 'Pick a 4-digit PIN that isn\'t easy to guess.', notemplate: 'Trip setup isn\'t switched on yet.',
-          notallowed: 'Starting trips isn\'t open to this email yet.', toomany: 'That\'s a lot of new trips today. Try again tomorrow.' })[code] ||
+          notallowed: 'Starting trips isn\'t open to this email yet.', toomany: 'That\'s a lot of new trips today. Try again tomorrow.',
+          draftoff: 'Writing drafts isn\'t switched on yet. Go back and start with a blank plan.', badfile: 'That file can\'t be read. Send a PDF, Word file, photo or text.',
+          toobig: 'That file is too big. Send something under 5 MB, or paste the text.', empty: 'Add a file or paste your plan.' })[code] ||
           'Couldn\'t set up the trip.' + refText(err);
         stDraw();
       });
   }
   yourtrips.addEventListener('click', function (e) {
-    if (!st || !document.getElementById('st') && !e.target.closest('[data-st-next]')) return;
+    if (!st || !document.getElementById('st') && !e.target.closest('[data-st-next],[data-st-door]')) return;
     var el;
+    if ((el = e.target.closest('[data-st-door]'))) { st.door = el.getAttribute('data-st-door'); st.step = 1; st.msg = ''; stDraw(); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-st-next]')) { stNext(); return; }
+    if ((el = e.target.closest('[data-st-pace]'))) { stRead(); st.brief.pace = el.getAttribute('data-st-pace'); stDraw(); return; }
+    if ((el = e.target.closest('[data-st-budget]'))) { stRead(); st.brief.budget = el.getAttribute('data-st-budget'); stDraw(); return; }
+    if ((el = e.target.closest('[data-st-like]'))) {
+      stRead(); var lk = el.getAttribute('data-st-like'), li = st.brief.likes.indexOf(lk);
+      if (li > -1) st.brief.likes.splice(li, 1); else st.brief.likes.push(lk);
+      stDraw(); var lb = document.querySelector('[data-st-like="' + lk + '"]'); if (lb) lb.focus(); return;
+    }
     if (e.target.closest('[data-st-back]')) { stRead(); st.step--; st.msg = ''; stDraw(); return; }
     if (e.target.closest('[data-st-add]')) { stRead(); st.people.push({ name: '', label: '', email: '', g: -1, auto: true }); stDraw(); return; }
     if ((el = e.target.closest('[data-st-del]'))) { stRead(); st.people.splice(Number(el.getAttribute('data-st-del')), 1); stDraw(); return; }
