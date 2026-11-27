@@ -1902,11 +1902,21 @@ function startApp(DATA) {
     var out = last > iso ? last : isoPlus(iso, 1);
     (T.hotels || []).forEach(function (h) { var hd = dateOf(h.date); if (hd && hd > iso && hd < out) out = hd; });
     var codes = String(name).match(/\b[A-Z]{3}\b/g) || [];
-    var what = String(name).replace(/^(book|reserve)\s+/i, '');
+    var what = String(name).replace(/^(book|reserve)\s+/i, ''), where = '';
+    // "Check-in to hotel": search for the hotel the plan names that day; "Hotel TBC - Da Nang (My Khe Beach area)" searches the area
+    var ho = /^check-in to hotel/i.test(name) && hotelOn(iso);
+    if (ho) {
+      var hn = String(ho.name).replace(/,\s*\d+\s+nights?\s*$/i, '').trim(), area = hn.replace(/^(hotel|accommodation|stay)\s+(tbc|tbd|to book)\s*[-–—:]?\s*/i, '');
+      if (area !== hn) { var am = /^(.+?)\s*\((.+)\)$/.exec(area); where = am ? am[2].replace(/\s+area$/i, '') + ', ' + am[1] : area || META.place || ''; }
+      else what = hn;
+    }
     return { kind: kind, what: what, date: iso, out: out, n: Math.max(1, travellers().length || 1), place: META.place || '',
-      where: kind === 'hotels' && !/^(hotel|stay|accommodation)s?$/i.test(what) ? what + (META.place ? ', ' + META.place : '') : META.place || what,
+      where: where || (kind === 'hotels' && !/^(hotel|stay|accommodation|check-in to hotel)s?$/i.test(what) ? what + (META.place ? ', ' + META.place : '') : META.place || what),
       from: codes[0] || '', to: codes[1] || '', maps: it && safeUrl(it.maps) };
   }
+  // the hotel the plan checks in to on that day (Bookings > Still to book shows its name instead of "Check-in to hotel")
+  function hotelOn(iso) { return ((DATA.trip || {}).hotels || []).filter(function (h) { return dateOf(h.date) === iso; })[0] || null; }
+  function todoName(x) { var h = /^check-in to hotel/i.test(x.name) && hotelOn(dateOf(x.date)); return h ? String(h.name).replace(/,\s*\d+\s+nights?\s*$/i, '') : x.name; }
   function findSheet(key) {
     var i = key.indexOf('|'), iso = key.slice(0, i), name = key.slice(i + 1);
     if (!iso) return;
@@ -1914,7 +1924,7 @@ function startApp(DATA) {
     var sites = F.sites.slice().sort(function (a, b) { return (mine.indexOf(a[0]) < 0) - (mine.indexOf(b[0]) < 0); });
     var top = sites.filter(function (x, j) { return mine.length ? mine.indexOf(x[0]) > -1 : j < 2; }), more = sites.filter(function (x) { return top.indexOf(x) < 0; });
     function link(x) { return '<a class="bk-btn" href="' + esc(x[2](q)) + '" target="_blank" rel="noopener">' + esc(x[1]) + '<span aria-hidden="true">↗</span></a>'; }
-    sheetOpen('<h3>Find ' + esc(snip(name, 50)) + '</h3><p class="hint">' + esc(F.label) + ' · ' + esc(fmtDay(iso)) + (q.kind === 'hotels' ? ' to ' + esc(fmtDay(q.out)) : '') +
+    sheetOpen('<h3>Find ' + esc(snip(todoName({ name: name, date: (dayOf(iso) || {}).label }), 50)) + '</h3><p class="hint">' + esc(F.label) + ' · ' + esc(fmtDay(iso)) + (q.kind === 'hotels' ? ' to ' + esc(fmtDay(q.out)) : '') +
       ' · ' + q.n + (q.kind === 'hotels' ? ' guest' : ' traveller') + (q.n === 1 ? '' : 's') + '. Opens with the search filled in, in the app if you have it.</p>' +
       '<div class="find-list">' + top.map(link).join('') + '</div>' +
       (more.length ? '<details class="more"><summary>More</summary><div class="find-list" style="margin-top:8px">' + more.map(link).join('') + '</div></details>' : '') +
@@ -2130,7 +2140,7 @@ function startApp(DATA) {
     // Still to book
     var tb = (T.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1 && (dateOf(x.date) || '') >= today; });
     h += '<section class="bk"><div class="bk-k"><span>Still to book' + (tb.length ? ' · ' + tb.length : '') + '</span></div>' + (tb.length ? '<div class="list">' + tb.map(function (x) {
-      return '<div class="bk-todo-w"><button type="button" class="bk-todo" data-goto="' + esc(dateOf(x.date) || '') + '"><span class="t">' + esc(x.name) + '</span><span class="r">' + esc(x.weekday + ' ' + x.date) + (x.time ? ' · ' + esc(x.time) : '') + '</span></button>' +
+      return '<div class="bk-todo-w"><button type="button" class="bk-todo" data-goto="' + esc(dateOf(x.date) || '') + '"><span class="t">' + esc(todoName(x)) + '</span><span class="r">' + esc(x.weekday + ' ' + x.date) + (x.time ? ' · ' + esc(x.time) : '') + '</span></button>' +
         '<button type="button" class="bk-btn find" data-find="' + esc((dateOf(x.date) || '') + '|' + x.name) + '">Find it</button></div>';
     }).join('') + '</div>' : '<span class="meta ducks">' + DUCKS('kids', 14) + 'All set</span>') + '</section>';
     return h;
