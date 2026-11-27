@@ -718,7 +718,10 @@ function mapsPlace_(text, trip) {
 /** The place and spot from a Google Maps page: og:title / itemprop name ("Bé Ni 2 · 228 Võ Nguyên Giáp, …") and the
  * map centre (center=lat%2Clng in og:image, or @lat,lng). */
 function mapsFromHtml_(html) {
-  html = String(html || '').slice(0, 400000);
+  html = String(html || '').slice(0, 400000).replace(/&amp;/g, '&');
+  // the page's preview link carries the place as q= ("Bé Ni 2, 228 Võ Nguyên Giáp, …", seen on live 27 Nov 2026)
+  var pv = /\/maps\/preview\/place\?[^"'\s<>]+/i.exec(html);
+  if (pv) { var fromPv = mapsFromUrl_('https://www.google.com' + pv[0]); if (fromPv && !/^-?\d/.test(fromPv)) return fromPv; }
   var t = /<meta[^>]+(?:property="og:title"|itemprop="name")[^>]*content="([^"]+)"/i.exec(html) || /<meta[^>]+content="([^"]+)"[^>]*(?:property="og:title"|itemprop="name")/i.exec(html);
   var name = t ? t[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').split(' · ')[0].trim() : '';
   if (/^google maps$/i.test(name)) name = '';
