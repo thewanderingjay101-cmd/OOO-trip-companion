@@ -695,11 +695,21 @@ function mapsPlace_(text, trip) {
         url = loc;
         continue;
       }
+      if (code >= 300 && code < 400) seen.push('no Location; headers: ' + Object.keys(h).join(', ').slice(0, 300));
       // no redirect: the page itself names the place (og:title "Name · Address") and its spot
       if (code === 200) { got = mapsFromHtml_(res.getContentText()); if (got) return got; }
       break;
     }
   } catch (e) { seen.push('error ' + e.message); }
+  // last try: let Apps Script follow the redirects itself and read the page it lands on (seen 27 Nov 2026: a 302 from
+  // maps.app.goo.gl came back to Apps Script with no Location header)
+  try {
+    var page = UrlFetchApp.fetch(m[0].replace(/[).,!?;:]+$/, ''), { muteHttpExceptions: true, headers: { 'Accept-Language': 'en' } });
+    var html = page.getContentText(), got2 = mapsFromHtml_(html);
+    if (!got2) { var inner = /https:\/\/www\.google\.[a-z.]+\/maps\/place\/[^"'\s\\<>]+/i.exec(html); got2 = inner ? mapsFromUrl_(inner[0]) : ''; }
+    if (got2) return got2;
+    seen.push('followed: ' + page.getResponseCode() + ' ' + html.slice(0, 300).replace(/\s+/g, ' '));
+  } catch (e3) { seen.push('followed error ' + e3.message); }
   // nothing found: note what Google answered, so a link that doesn't work can be looked into (Error log)
   try { logError_(new Error('Maps link not resolved'), { fn: 'mapsPlace', trip: trip && trip.key, detail: seen.concat(['last ' + url.slice(0, 300)]).join('\n') }); } catch (e2) {}
   return '';

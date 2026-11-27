@@ -1429,6 +1429,13 @@ function tripsSheet(world, withOrganiser) {
   } };
   w.ctx.postInbox('t-one', '1111', 'MW', 'Hours? https://maps.app.goo.gl/cid1?g_st=ic', 0);
   check(/\nMaps link: Bé Ni 2 \(16\.07110, 108\.24560\)$/.test(IB[IB.length - 1][2]) && seen2.length === 2, 'a ?cid= page: the place comes from the page title and map centre');
+  // a 302 that reaches Apps Script without a Location header: let Apps Script follow it and read the page
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    if (o.followRedirects === false) return { getResponseCode: () => 302, getContentText: () => '', getHeaders: () => ({ 'Content-Type': 'text/html' }) };
+    return { getResponseCode: () => 200, getHeaders: () => ({}), getContentText: () => '<html><meta content="Google Maps" property="og:title"><script>window.x="https://www.google.com/maps/place/Be+Ni+2/@16.0711,108.2456,17z"</script>' };
+  } };
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Here https://maps.app.goo.gl/noloc?g_st=ic', 0);
+  check(/\nMaps link: Be Ni 2 \(16\.07110, 108\.24560\)$/.test(IB[IB.length - 1][2]), 'a 302 with no Location: the followed page names the place');
   check(w.ctx.mapsFromUrl_('https://www.google.com/maps/search/?api=1&query=B%C3%A9+Ni+2') === 'Bé Ni 2' &&
     w.ctx.mapsFromUrl_('https://www.google.com/maps/place/16.06,108.24/@16.06,108.24,17z') === '16.06000, 108.24000', 'long links: a search name, or just the spot');
 }
