@@ -1695,9 +1695,42 @@ function startApp(DATA) {
     else if (hi >= 31) t += ' Sunscreen and water.';
     return t;
   }
+  /* The country's official weather service, linked under the tiles for local warnings in plain words (JY 27 Nov 2026).
+     Matched on Place and the trip name like PLUGS, else on the time zone (TZ_CUR's keys). A link only: nothing is fetched. */
+  var WX_OFFICIAL = [
+    [/japan|kansai|osaka|kyoto|tokyo|hokkaido|okinawa|sapporo|fukuoka|nagoya/, 'JMA', 'https://www.jma.go.jp/jma/indexe.html', 'Asia/Tokyo'],
+    [/korea|seoul|busan|jeju/, 'KMA', 'https://www.weather.go.kr/', 'Asia/Seoul'],
+    [/taiwan|taipei/, 'CWA', 'https://www.cwa.gov.tw/eng/', 'Asia/Taipei'],
+    [/hong kong/, 'Hong Kong Observatory', 'https://www.hko.gov.hk/en/', 'Asia/Hong_Kong'],
+    [/macau/, 'SMG', 'https://www.smg.gov.mo/en', ''],
+    [/china|beijing|shanghai|chengdu|guangzhou|shenzhen/, 'CMA', 'https://weather.cma.cn/', 'Asia/Shanghai'],
+    [/vietnam|danang|da nang|hoi an|hanoi|saigon|ho chi minh|nha trang|phu quoc/, 'NCHMF', 'https://nchmf.gov.vn/', 'Asia/Ho_Chi_Minh'],
+    [/thailand|bangkok|phuket|chiang|krabi|samui/, 'TMD', 'https://www.tmd.go.th/en', 'Asia/Bangkok'],
+    [/indonesia|bali|batam|bintan|jakarta|lombok/, 'BMKG', 'https://www.bmkg.go.id/', 'Asia/Jakarta'],
+    [/malaysia|kuala lumpur|penang|langkawi|malacca|melaka|johor|sabah/, 'MetMalaysia', 'https://www.met.gov.my/en/', 'Asia/Kuala_Lumpur'],
+    [/singapore/, 'NEA', 'https://www.weather.gov.sg/', 'Asia/Singapore'],
+    [/philippines|manila|cebu|boracay|palawan/, 'PAGASA', 'https://www.pagasa.dost.gov.ph/', 'Asia/Manila'],
+    [/maldives/, 'Maldives Meteorological Service', 'https://www.meteorology.gov.mv/', 'Indian/Maldives'],
+    [/india|delhi|mumbai|goa/, 'IMD', 'https://mausam.imd.gov.in/', 'Asia/Kolkata'],
+    [/australia|sydney|melbourne|perth|brisbane/, 'Bureau of Meteorology', 'https://www.bom.gov.au/', 'Australia/'],
+    [/new zealand|auckland|queenstown/, 'MetService', 'https://www.metservice.com/', 'Pacific/Auckland'],
+    [/ireland|dublin/, 'Met Éireann', 'https://www.met.ie/', 'Europe/Dublin'],
+    [/united kingdom|\buk\b|england|london|scotland/, 'Met Office', 'https://www.metoffice.gov.uk/', 'Europe/London'],
+    [/switzerland|zurich|geneva/, 'MeteoSwiss', 'https://www.meteoswiss.admin.ch/', 'Europe/Zurich'],
+    [/iceland/, 'Icelandic Met Office', 'https://en.vedur.is/', 'Atlantic/Reykjavik'],
+    [/france|paris|italy|rome|spain|portugal|germany|austria|netherlands|belgium|finland|greece|norway|oslo|sweden|stockholm|denmark|copenhagen|turkey|istanbul|europe/, 'Meteoalarm', 'https://www.meteoalarm.org/en/', 'Europe/'],
+    [/canada|vancouver|toronto/, 'Environment Canada', 'https://weather.gc.ca/', 'America/Toronto|America/Vancouver'],
+    [/usa|united states|america|new york|california|hawaii/, 'National Weather Service', 'https://www.weather.gov/', 'America/|Pacific/Honolulu']
+  ];
+  function officialWx() {
+    var txt = ((META.place || '') + ' ' + (META.name || '')).toLowerCase(), i;
+    for (i = 0; i < WX_OFFICIAL.length; i++) if (WX_OFFICIAL[i][0].test(txt)) return WX_OFFICIAL[i];
+    for (i = 0; i < WX_OFFICIAL.length; i++) if (WX_OFFICIAL[i][3] && WX_OFFICIAL[i][3].split('|').some(function (z) { return z.slice(-1) === '/' ? TZ.indexOf(z) === 0 : TZ === z; })) return WX_OFFICIAL[i];
+    return null;
+  }
   function weatherHtml() {
     if (state.wx === undefined) loadWeather();
-    var W = state.wx, today = tokyoToday();
+    var W = state.wx, today = tokyoToday(), OW = officialWx();
     if (!W || !W.days) return '';
     var ds = W.past ? W.days : W.days.filter(function (x) { return x.d >= today; });
     if (!ds.length) return '';
@@ -1710,7 +1743,8 @@ function startApp(DATA) {
           '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
       }).join('') + '</div>' +
       '<p class="wx-tip">' + esc(W.past ? wxPastTip(ds) : wxTip(ds)) + '</p>' +
-      '<p class="wx-src">' + (W.past ? 'The weather each day actually had.' : W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') + '</p></section>';
+      '<p class="wx-src">' + (W.past ? 'The weather each day actually had.' : (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') +
+        (OW ? ' Official forecast and warnings: <a href="' + esc(OW[2]) + '" target="_blank" rel="noopener">' + esc(OW[1]) + '</a>.' : '')) + '</p></section>';
   }
 
   /* ---------- Good to know: time difference (from this phone), the group's exchange rate, plugs ---------- */
