@@ -192,6 +192,8 @@ function findTrip_(key) {
 function doGet(e) {
   // No trip names or list here: the page learns about a trip only after its PIN (or a saved key) checks out.
   var p = (e && e.parameter) || {};
+  // the draft task's Google lookup for food stops (Draft.js): JSON, not the page
+  if (p.pass) return ContentService.createTextOutput(JSON.stringify(placeLookup_(p))).setMimeType(ContentService.MimeType.JSON);
   var props = PropertiesService.getScriptProperties().getProperties();
   var boot = {
     url: ScriptApp.getService().getUrl(),

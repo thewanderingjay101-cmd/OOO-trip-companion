@@ -95,7 +95,7 @@ function fireDraft_(trip, id, row, draft, label, email, status) {
       'Trip: ' + trip.name + ' (key ' + trip.key + ', ' + trip.start + ' to ' + trip.end + ', time zone ' + trip.tz + (trip.place ? ', ' + trip.place : '') + '). ' +
       'Itinerary doc id: ' + trip.doc + '. Expense sheet id: ' + trip.sheet + '. Inbox spreadsheet id: ' + id + '. Drafting row: ' + row + '. ' +
       'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their plan is the file or files linked in column H of that row; keep what they planned and tag it [Yours], tag what you add [Added])'
-        : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. Write the draft now, whatever the time.');
+        : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + placePassText_(trip) + 'Write the draft now, whatever the time.');
     if (!session) throw new Error('DRAFT_FIRE_URL is not set');
   } catch (err) {
     status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
@@ -146,4 +146,37 @@ function retryDraft(key, cred) {
   if (!upload) draft.brief.notes = String(m.text).replace(/^write the first draft of the plan\.\s*/i, '');
   var status = fireDraft_(trip, id, m.row, draft, m.from, ACCESS.email, 'Retried');
   return JSON.stringify({ status: status, inbox: inboxFor_(trip, inboxRows_(id), m.from) });
+}
+
+/** A short-lived pass for the draft task to look up its food picks on Google (JY 27 Nov 2026): rating, hours and address
+ * through placeFacts_, so the same cache and daily cap apply, plus at most PLACE_PASS_MAX lookups per pass. The pass
+ * lasts 6 hours and is tied to this trip. '' when PLACES_API_KEY isn't set or the web app has no address. */
+var PLACE_PASS_MAX = 12;
+function placePassText_(trip) {
+  try {
+    if (!String(PropertiesService.getScriptProperties().getProperty('PLACES_API_KEY') || '').trim()) return '';
+    var url = ScriptApp.getService().getUrl();
+    if (!url) return '';
+    var pass = Utilities.getUuid().replace(/-/g, '');
+    CacheService.getScriptCache().put('placepass-' + pass, JSON.stringify({ trip: trip.key, tz: trip.tz, n: 0 }), 21600);
+    return 'Google lookup for food stops (up to ' + PLACE_PASS_MAX + ' in this run): fetch ' + url + '?pass=' + pass +
+      '&place=<place name and area, URL-encoded>, optionally with &near=<latitude,longitude>. ';
+  } catch (e) { return ''; }
+}
+/** doGet ?pass=&place=&near= : one Google lookup for the draft task. Returns JSON {ok, google} or {ok: false, error}. */
+function placeLookup_(p) {
+  var cache = CacheService.getScriptCache(), key = 'placepass-' + String(p.pass || '').replace(/[^a-f0-9]/gi, '').slice(0, 40);
+  var lock = LockService.getScriptLock(), st;
+  try {
+    lock.waitLock(5000);
+    st = JSON.parse(cache.get(key) || 'null');
+    if (!st) return { ok: false, error: 'nopass' };
+    if (st.n >= PLACE_PASS_MAX) return { ok: false, error: 'cap' };
+    st.n++; cache.put(key, JSON.stringify(st), 21600);
+  } catch (e) { return { ok: false, error: 'busy' }; } finally { try { lock.releaseLock(); } catch (e2) {} }
+  var name = String(p.place || '').replace(/[\r\n<>()]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  var near = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(String(p.near || ''));
+  if (!name) return { ok: false, error: 'noplace' };
+  var g = placeFacts_(name + (near ? ' (' + (+near[1]).toFixed(5) + ', ' + (+near[2]).toFixed(5) + ')' : ''), st.tz);
+  return g ? { ok: true, google: g } : { ok: false, error: 'notfound' };
 }

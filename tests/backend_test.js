@@ -1449,6 +1449,19 @@ function tripsSheet(world, withOrganiser) {
   w2.ctx.UrlFetchApp = { fetch(url) { if (!/goo\.gl/.test(url)) n2++; return { getResponseCode: () => 302, getContentText: () => '', getHeaders: () => ({ Location: 'https://www.google.com/maps/place/X/@1.1,2.2,17z' }) }; } };
   w2.ctx.postInbox('t-one', '1111', 'MW', 'https://maps.app.goo.gl/x', 0);
   check(n2 === 0, 'no PLACES_API_KEY: no Google lookup');
+  check(w2.ctx.placePassText_({ key: 't-one', tz: 'Asia/Singapore' }) === '', 'no key: the draft task gets no lookup pass');
+  // the draft task's pass: tied to a run, at most 12 lookups, same cache and daily cap
+  w.props.PLACES_DAILY_MAX = '50';
+  w.ctx.ScriptApp.getService = () => ({ getUrl: () => 'https://script.google.com/macros/s/x/exec' });
+  const txt = w.ctx.placePassText_({ key: 't-one', tz: 'Asia/Singapore' }), pass = (/pass=([a-f0-9]+)/.exec(txt) || [])[1];
+  check(pass && /Google lookup for food stops \(up to 12/.test(txt), 'the draft task is given a lookup link with a pass');
+  const get = q => JSON.parse(w.ctx.doGet({ parameter: q }).text);
+  const r1 = get({ pass, place: 'Bánh Mì Phượng, Hoi An', near: '15.88,108.33' });
+  const lastCall = JSON.parse(calls[calls.length - 1].o.payload);
+  check(r1.ok && /^4\.8 \(14,980 reviews\)/.test(r1.google) && lastCall.textQuery === 'Bánh Mì Phượng, Hoi An' && lastCall.locationBias.circle.center.longitude === 108.33, 'a lookup returns Google\'s rating and hours as JSON');
+  check(get({ pass: 'nope', place: 'X' }).error === 'nopass', 'a wrong pass gets nothing');
+  for (let i = 0; i < 11; i++) get({ pass, place: 'Stop ' + i });
+  check(get({ pass, place: 'One too many' }).error === 'cap', 'at most 12 lookups per draft');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
