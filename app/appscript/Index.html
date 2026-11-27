@@ -487,6 +487,7 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .req:first-child { border-top: 0; padding-top: 0; }
 .req-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-3); }
 .req p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.req p a { color: var(--accent); text-decoration: underline; }
 .req-r { font-size: 13px; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 7px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .st { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .st.wait { background: var(--amber-soft); color: var(--amber); }
@@ -2664,6 +2665,15 @@ function startApp(DATA) {
   var URGENT_RE = /^urgent:\s*/i;
   function isUrgent(t) { return URGENT_RE.test(String(t || '')); }
   function plainText(t) { return String(t || '').replace(URGENT_RE, ''); }
+  // links people paste into a message (a Google Maps pin, a booking page) open in a new tab; everything else stays plain text
+  function linkText(t) {
+    return String(t || '').split(/(https:\/\/[^\s<>"']+)/).map(function (bit, i) {
+      if (!(i % 2)) return esc(bit);
+      var u = bit.replace(/[).,!?;:]+$/, ''), tail = bit.slice(u.length);
+      var label = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?google\.[a-z.]+\/maps)\b/i.test(u) ? 'Google Maps link' : u.replace(/^https:\/\/(www\.)?/i, '').replace(/[?#].*$/, '');
+      return '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(snip(label, 40)) + '</a>' + esc(tail);
+    }).join('');
+  }
   function isOpen(m) { var c = reqState(m)[1]; return c === 'wait' || c === 'vote' || c === 'ask' || c === 'asking'; }
   // no scheduled runs any more (JY, 22 Nov 2026): requests wait until someone taps Apply (or the organiser applies them)
 
@@ -2686,7 +2696,7 @@ function startApp(DATA) {
     }
     return '<div class="req"><div class="req-h"><span>' + (others ? '<b>' + esc(m.from) + '</b> · ' : '') + esc(m.time) + (isUrgent(m.text) && st[1] === 'wait' ? ' · <b style="color:var(--persimmon)">Urgent</b>' : '') + '</span><span class="st ' + st[1] + '">' + esc(st[0]) + '</span></div>' +
       (orig ? '<div class="mq">↪ Re: ' + esc(snip(plainText(orig.text), 80)) + '</div>' : '') +
-      '<p>' + esc(plainText(m.text)) + '</p>' + (m.file ? '<span class="clip">' + (isReceipt(m) ? '🧾 Receipt attached' : '📎 Photo or file attached') + '</span>' : '') + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
+      '<p>' + linkText(plainText(m.text)) + '</p>' + (m.file ? '<span class="clip">' + (isReceipt(m) ? '🧾 Receipt attached' : '📎 Photo or file attached') + '</span>' : '') + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
       (isRead(m) && !others ? '<div class="mact"><button type="button" class="btn duck" data-up-ok="' + m.row + '">' + (isReceipt(m) ? 'Check and log' : 'Check and send') + '</button><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
         isReading(m) && !others ? '<div class="mact"><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
         st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') +
