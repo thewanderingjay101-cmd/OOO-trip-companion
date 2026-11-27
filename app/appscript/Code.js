@@ -663,7 +663,7 @@ function postInbox(key, cred, from, text, re) {
   re = Math.floor(Number(re) || 0);
   if (re < 2 || re > 100000) re = '';
   // a Google Maps link can't be opened by the planning task, so name the place it points to (JY 27 Nov 2026)
-  var place = mapsPlace_(text);
+  var place = mapsPlace_(text, trip);
   if (place) text += '\nMaps link: ' + place;
   var g = place && placeFacts_(place, trip.tz);  // rating, hours and address from Google, when PLACES_API_KEY is set
   if (g) text += '\nGoogle: ' + g;
@@ -679,19 +679,42 @@ function postInbox(key, cred, from, text, re) {
  * worked out. Short links (maps.app.goo.gl) are followed, a few hops at most and only to Google, without opening the
  * page itself; the place's name and spot are in the long link's path. Never fails the send. */
 var MAPS_RE = /https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.|maps\.)?google\.[a-z.]+\/maps)[^\s<>"']*/i;
-function mapsPlace_(text) {
+function mapsPlace_(text, trip) {
   var m = MAPS_RE.exec(String(text || ''));
   if (!m) return '';
-  var url = m[0].replace(/[).,!?;:]+$/, '');
+  var url = m[0].replace(/[).,!?;:]+$/, ''), seen = [];
   try {
-    for (var hop = 0; hop < 4 && /^https:\/\/(maps\.app\.goo\.gl|goo\.gl)\//i.test(url); hop++) {
-      var res = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true });
-      var h = res.getHeaders() || {}, loc = h.Location || h.location || '';
-      if (!loc || !/^https:\/\/([a-z0-9-]+\.)*(google\.[a-z.]+|goo\.gl)\//i.test(loc)) return '';
-      url = loc;
+    for (var hop = 0; hop < 5; hop++) {
+      var short = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl)\//i.test(url), got = mapsFromUrl_(url);
+      if (got && !short) return got;
+      var res = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true, headers: { 'Accept-Language': 'en' } });
+      var code = res.getResponseCode(), h = res.getHeaders() || {}, loc = h.Location || h.location || '';
+      seen.push(code + ' ' + url.slice(0, 200));
+      if (code >= 300 && code < 400 && loc) {
+        if (!/^https:\/\/([a-z0-9-]+\.)*(google\.[a-z.]+|goo\.gl)\//i.test(loc)) break;
+        url = loc;
+        continue;
+      }
+      // no redirect: the page itself names the place (og:title "Name · Address") and its spot
+      if (code === 200) { got = mapsFromHtml_(res.getContentText()); if (got) return got; }
+      break;
     }
-  } catch (e) { return ''; }
-  return mapsFromUrl_(url);
+  } catch (e) { seen.push('error ' + e.message); }
+  // nothing found: note what Google answered, so a link that doesn't work can be looked into (Error log)
+  try { logError_(new Error('Maps link not resolved'), { fn: 'mapsPlace', trip: trip && trip.key, detail: seen.concat(['last ' + url.slice(0, 300)]).join('\n') }); } catch (e2) {}
+  return '';
+}
+/** The place and spot from a Google Maps page: og:title / itemprop name ("Bé Ni 2 · 228 Võ Nguyên Giáp, …") and the
+ * map centre (center=lat%2Clng in og:image, or @lat,lng). */
+function mapsFromHtml_(html) {
+  html = String(html || '').slice(0, 400000);
+  var t = /<meta[^>]+(?:property="og:title"|itemprop="name")[^>]*content="([^"]+)"/i.exec(html) || /<meta[^>]+content="([^"]+)"[^>]*(?:property="og:title"|itemprop="name")/i.exec(html);
+  var name = t ? t[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').split(' · ')[0].trim() : '';
+  if (/^google maps$/i.test(name)) name = '';
+  var at = /center=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/i.exec(html) || /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(html);
+  name = name.replace(/[\r\n<>]/g, ' ').slice(0, 120);
+  var spot = at ? (+at[1]).toFixed(5) + ', ' + (+at[2]).toFixed(5) : '';
+  return name ? name + (spot ? ' (' + spot + ')' : '') : '';
 }
 function mapsFromUrl_(url) {
   var name = '', q = /[?&](?:q|query)=([^&#]+)/.exec(url), p = /\/maps\/(?:place|search)\/([^\/?#@]+)/.exec(url);

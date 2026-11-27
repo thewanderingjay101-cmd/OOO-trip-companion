@@ -1420,6 +1420,15 @@ function tripsSheet(world, withOrganiser) {
   w.ctx.UrlFetchApp = { fetch() { throw new Error('timeout'); } };
   w.ctx.postInbox('t-one', '1111', 'MW', 'Try https://maps.app.goo.gl/yyy', 0);
   check(IB[IB.length - 1][2] === 'Try https://maps.app.goo.gl/yyy', 'a link that can\'t be followed still sends the message as is');
+  // a short link that leads to a page with no place in its address (?cid=…): the page's own title names it
+  const seen2 = [];
+  w.ctx.UrlFetchApp = { fetch(url) {
+    seen2.push(url);
+    if (/goo\.gl/.test(url)) return { getResponseCode: () => 302, getContentText: () => '', getHeaders: () => ({ Location: 'https://maps.google.com/?cid=123&entry=gps' }) };
+    return { getResponseCode: () => 200, getHeaders: () => ({}), getContentText: () => '<html><meta content="B&eacute; x" property="og:description"><meta content="Bé Ni 2 · 228 Võ Nguyên Giáp, Đà Nẵng" property="og:title"><meta content="https://maps.google.com/maps/api/staticmap?center=16.0711%2C108.2456&amp;zoom=15" property="og:image">' };
+  } };
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Hours? https://maps.app.goo.gl/cid1?g_st=ic', 0);
+  check(/\nMaps link: Bé Ni 2 \(16\.07110, 108\.24560\)$/.test(IB[IB.length - 1][2]) && seen2.length === 2, 'a ?cid= page: the place comes from the page title and map centre');
   check(w.ctx.mapsFromUrl_('https://www.google.com/maps/search/?api=1&query=B%C3%A9+Ni+2') === 'Bé Ni 2' &&
     w.ctx.mapsFromUrl_('https://www.google.com/maps/place/16.06,108.24/@16.06,108.24,17z') === '16.06000, 108.24000', 'long links: a search name, or just the spot');
 }
