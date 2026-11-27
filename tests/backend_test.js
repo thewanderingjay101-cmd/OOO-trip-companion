@@ -1458,6 +1458,11 @@ function tripsSheet(world, withOrganiser) {
   const out = JSON.parse(w.ctx.cancelRequests('t-one', '1111', 'MW', [2, 3, 4, 5]));
   check(IB[1][3] === 'Cancelled' && IB[2][3] === 'Cancelled' && IB[3][3] === 'Done' && IB[4][3] === 'Waiting' && out.find(m => m.row === 2).status === 'Cancelled',
     'my Waiting and Pending rows are cancelled; finished rows and other people\'s stay');
+  // through the web API, as the page sends it (a list of rows must stay a list)
+  IB[4][3] = 'Waiting'; IB[4][1] = 'MW'; w.ctx.postInbox('t-one', '1111', 'MW', 'Fourth', 0);
+  const viaApi = JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn: 'cancelRequests', args: ['t-one', '1111', 'MW', [5, 6]] }) } }).text);
+  check(viaApi.ok && IB[4][3] === 'Cancelled' && IB[5][3] === 'Cancelled', 'Cancel all through the web API cancels every row in the list');
+  IB[4][1] = 'KA';
   let err = ''; try { w.ctx.cancelRequests('t-one', '1111', 'MW', [5]); } catch (e) { err = e.message; }
   check(err === 'nothing', 'someone else\'s request can\'t be cancelled');
 }
