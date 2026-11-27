@@ -283,7 +283,7 @@ function parseDoc(doc) {
         var allText = act.map(function (x) { return x.text; });
         var mainTexts = [item.name].concat(item.info.filter(function (i) {
           var l = (i.label || '').toLowerCase();
-          return l.indexOf('booking') === 0 || l.indexOf('online') === 0;
+          return l.indexOf('booking') === 0 || l.indexOf('online') === 0 || l.indexOf('reservation') === 0;
         }).map(function (i) { return i.value; }));
         var kind = kv_inferKind(item.name || item.type_word || '', item.type_word);
         var meal = MEAL_LABEL[(item.type_word || '').toLowerCase()] || null;

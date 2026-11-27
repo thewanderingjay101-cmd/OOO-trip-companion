@@ -342,7 +342,7 @@ def parse_doc(doc):
                 tm = re.match(r'(\d{2})(\d{2})', time_t.replace(':', ''))
                 hhmm = f'{tm.group(1)}:{tm.group(2)}' if tm else ''
                 all_text = [x['text'] for x in act]
-                main_texts = [item['name']] + [i['value'] for i in item['info'] if (i['label'] or '').lower().startswith('booking') or (i['label'] or '').lower().startswith('online')]
+                main_texts = [item['name']] + [i['value'] for i in item['info'] if (i['label'] or '').lower().startswith(('booking', 'online', 'reservation'))]
                 kind = infer_kind(item['name'] or (item['type_word'] or ''), item['type_word'])
                 meal = MEAL_LABEL.get((item['type_word'] or '').lower())
                 if not meal and kind == 'Meal':
