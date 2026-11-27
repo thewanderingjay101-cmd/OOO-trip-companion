@@ -2753,6 +2753,26 @@ function startApp(DATA) {
   // no scheduled runs any more (JY, 22 Nov 2026): requests wait until someone taps Apply (or the organiser applies them)
 
   // others: true in the organiser's Everyone list, which names the sender and has no Reply (that's the sender's to answer)
+  // my own Waiting request, or a question back to me, that I can take back (JY 27 Nov 2026)
+  function canCancel(m) { return m.from === state.me && ['waiting', 'pending', 'needs jy'].indexOf(rowStatus(m)) > -1; }
+  function reqCancel(rows, all) {
+    callServer('cancelRequests', [window.__tripKey || META.key, window.__tripCred, state.me, rows],
+      function (json) { state.inbox = JSON.parse(json); sheetClose(); state.toast = all ? 'Cancelled ' + rows.length + (rows.length === 1 ? ' request.' : ' requests.') : 'Cancelled. It won\'t be applied.'; render(); },
+      function (err) { sheetClose(); state.toast = 'Couldn\'t cancel that. Try again.' + refT(err); render(); });
+  }
+  function reqCancelClick(e) {
+    var el = e.target.closest('[data-req-cancel]');
+    if (el) { reqCancel([Number(el.getAttribute('data-req-cancel'))], false); return true; }
+    if (e.target.closest('[data-req-cancel-all]')) {
+      var rows = (state.inbox || []).filter(canCancel).map(function (m) { return m.row; });
+      sheetOpen('<h3>Cancel ' + rows.length + ' open request' + (rows.length === 1 ? '' : 's') + '?</h3><p class="hint">Everything you sent that is still waiting or has a question for you. They won\'t be applied. Requests being worked on or voted on stay as they are.</p>' +
+        '<button type="button" class="btn primary" data-req-cancel-go style="justify-content:center;min-height:44px">Cancel them</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Keep them</button>');
+      return true;
+    }
+    if (e.target.closest('[data-req-cancel-go]')) { reqCancel((state.inbox || []).filter(canCancel).map(function (m) { return m.row; }), true); return true; }
+    return false;
+  }
   function reqHtml(m, others) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
@@ -2774,7 +2794,8 @@ function startApp(DATA) {
       '<p>' + linkText(plainText(m.text)) + '</p>' + (m.file ? '<span class="clip">' + (isReceipt(m) ? '🧾 Receipt attached' : '📎 Photo or file attached') + '</span>' : '') + (res ? '<div class="req-r">' + esc(res) + '</div>' : '') +
       (isRead(m) && !others ? '<div class="mact"><button type="button" class="btn duck" data-up-ok="' + m.row + '">' + (isReceipt(m) ? 'Check and log' : 'Check and send') + '</button><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
         isReading(m) && !others ? '<div class="mact"><button type="button" class="linkbtn" data-up-drop="' + m.row + '">Cancel</button></div>' :
-        st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button></div>' : '') +
+        st[1] === 'ask' && !others ? '<div class="mact"><button type="button" class="linkbtn" data-ibx-re="' + m.row + '">Reply</button>' + (canCancel(m) ? '<button type="button" class="linkbtn" data-req-cancel="' + m.row + '">Cancel</button>' : '') + '</div>' :
+        st[1] === 'wait' && !others && canCancel(m) ? '<div class="mact"><button type="button" class="linkbtn" data-req-cancel="' + m.row + '">Cancel</button></div>' : '') +
       // "Not right?" (JY, 26 Nov 2026): flag my own finished request or answer; the team sees it on the spend page
       ((st[1] === 'done' || st[1] === 'no') && !isCancelled(m) && !others && m.from === state.me ? '<div class="mact">' + (m.flagged ? '<span class="hint" style="margin:0">Flagged. Thanks, we\'ll look at it.</span>' :
         '<button type="button" class="linkbtn" data-flag="' + m.row + '">Not right?</button>') + '</div>' : '') + '</div>';
@@ -2826,6 +2847,8 @@ function startApp(DATA) {
       return '<button type="button" data-req="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + ' · ' + o[2] + '</button>';
     }).join('') + '</div>';
     if (f === 'everyone') h += '<p class="hint" style="margin:0 0 8px">Every request on the trip, newest first. Questions to Claude stay private to whoever asked.</p>';
+    var nc = f === 'everyone' || f === 'done' ? 0 : state.inbox.filter(canCancel).length;
+    if (nc > 1) h += '<div style="display:flex;justify-content:flex-end;margin:0 0 6px"><button type="button" class="linkbtn" data-req-cancel-all>Cancel all open (' + nc + ')</button></div>';
     h += '<section class="section">' + (list.length ? '<div>' + list.map(function (m) { return reqHtml(m, f === 'everyone' && m.from !== state.me); }).join('') + '</div>' :
       '<div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' + (mine.length ? 'Nothing here.' : 'Nothing sent yet. Type below to suggest a change or log an expense.') + '</p></div>') + '</section>';
     h += '<p class="hint" style="margin:0;font-size:13px;color:var(--ink-3)">' + (DATA.credits ? 'Requests wait here until someone taps Apply.' : 'Requests wait here until your organiser applies them.') + ' Tap Finished to see the ones already done.</p>';
@@ -3042,7 +3065,7 @@ function startApp(DATA) {
     if (ok) { upOkSheet(Number(ok.getAttribute('data-up-ok'))); return true; }
     var dr = e.target.closest('[data-up-drop]');
     if (dr) { upDrop(Number(dr.getAttribute('data-up-drop'))); return true; }
-    return false;
+    return reqCancelClick(e);
   }
   // "Who are you?" sheet: shown when someone sends before picking their name on this phone
   function sheetOpen(html) { var sh = document.getElementById('sheet'); sh.innerHTML = '<div class="sheet-in" role="dialog" aria-modal="true">' + html + '</div>'; sh.hidden = false; }

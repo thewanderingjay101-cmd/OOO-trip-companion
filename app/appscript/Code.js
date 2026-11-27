@@ -276,6 +276,7 @@ var API_FNS = {
   uploadFile: function (a) { return uploadFile(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); },
   confirmUpload: function (a) { return confirmUpload(a[0], a[1], a[2], a[3], a[4]); },
   dropUpload: function (a) { return dropUpload(a[0], a[1], a[2], a[3]); },
+  cancelRequests: function (a) { return cancelRequests(a[0], a[1], a[2], a[3]); },
   // bookings by email and Show booking (Bookings.js, task 41); receiveBooking is for the Email Worker (shared secret)
   receiveBooking: function (a) { return receiveBooking(a[0], a[1], a[2], a[3], a[4], a[5]); },
   listBookings: function (a) { return listBookings(a[0], a[1], a[2]); },
@@ -717,7 +718,10 @@ function mapsPlace_(text, trip) {
 /** The place and spot from a Google Maps page: og:title / itemprop name ("Bé Ni 2 · 228 Võ Nguyên Giáp, …") and the
  * map centre (center=lat%2Clng in og:image, or @lat,lng). */
 function mapsFromHtml_(html) {
-  html = String(html || '').slice(0, 400000);
+  html = String(html || '').slice(0, 400000).replace(/&amp;/g, '&');
+  // the page's preview link carries the place as q= ("Bé Ni 2, 228 Võ Nguyên Giáp, …", seen on live 27 Nov 2026)
+  var pv = /\/maps\/preview\/place\?[^"'\s<>]+/i.exec(html);
+  if (pv) { var fromPv = mapsFromUrl_('https://www.google.com' + pv[0]); if (fromPv && !/^-?\d/.test(fromPv)) return fromPv; }
   var t = /<meta[^>]+(?:property="og:title"|itemprop="name")[^>]*content="([^"]+)"/i.exec(html) || /<meta[^>]+content="([^"]+)"[^>]*(?:property="og:title"|itemprop="name")/i.exec(html);
   var name = t ? t[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').split(' · ')[0].trim() : '';
   if (/^google maps$/i.test(name)) name = '';

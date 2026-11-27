@@ -164,3 +164,28 @@ function dropUpload(key, cred, from, row) {
   } finally { lock.releaseLock(); }
   return JSON.stringify(inboxFor_(trip, inboxRows_(id), from));
 }
+
+/** Cancels the sender's own open requests (JY 27 Nov 2026: old ones that no longer apply). rows: up to 50 row numbers.
+ * Only Waiting and Pending (a question back to them) rows the sender wrote; Apply now leaves Cancelled rows alone.
+ * Rows that are already being worked on, voted on or finished are skipped. */
+var CANCELLABLE = ['waiting', 'pending', 'needs jy'];
+function cancelRequests(key, cred, from, rows) {
+  var trip = checkAccess_(key, cred);
+  from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  var id = inboxId_(trip, false);
+  if (!id || !from) throw new Error('nothing');
+  var want = {};
+  (Array.isArray(rows) ? rows : [rows]).slice(0, 50).forEach(function (r) { r = Math.floor(Number(r) || 0); if (r >= 2) want[r] = true; });
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var n = 0;
+  try {
+    inboxRows_(id).forEach(function (m) {
+      if (!want[m.row] || m.from !== from || CANCELLABLE.indexOf(String(m.status).trim().toLowerCase()) < 0) return;
+      Sheets.Spreadsheets.Values.update({ values: [['Cancelled']] }, id, 'Inbox!D' + m.row, { valueInputOption: 'RAW' });
+      n++;
+    });
+  } finally { lock.releaseLock(); }
+  if (!n) throw new Error('nothing');
+  return JSON.stringify(inboxFor_(trip, inboxRows_(id), from));
+}
