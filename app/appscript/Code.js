@@ -310,6 +310,8 @@ function doPost(e) {
         if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).slice(0, 20).forEach(function (k) { t[String(k).slice(0, 200)] = String(v[k] == null ? '' : v[k]).slice(0, 40); });
         return t;
       }
+      // Cancel all open (cancelRequests, 4th arg): up to 50 row numbers
+      if (req.fn === 'cancelRequests' && i === 3) return (Array.isArray(v) ? v : [v]).slice(0, 50).map(function (r) { return Math.floor(Number(r) || 0); });
       // Apply now's Choose… rows (3rd arg): up to 200 row numbers
       if (req.fn === 'applyNow' && i === 2) return Array.isArray(v) ? v.slice(0, 200).map(function (r) { return Math.floor(Number(r) || 0); }) : null;
       // the trip picture (setTripIcon, 3rd arg) is a small image data URL; one character over its cap and it is refused
