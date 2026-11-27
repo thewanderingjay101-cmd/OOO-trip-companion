@@ -1424,5 +1424,32 @@ function tripsSheet(world, withOrganiser) {
     w.ctx.mapsFromUrl_('https://www.google.com/maps/place/16.06,108.24/@16.06,108.24,17z') === '16.06000, 108.24000', 'long links: a search name, or just the spot');
 }
 
+// 31. Google rating, hours and address for a Maps link (Places API), with a daily cap and a cache
+{
+  const w = makeWorld({ APP_ENV: 'test', PLACES_API_KEY: 'k-test', PLACES_DAILY_MAX: '2' });
+  tripsSheet(w, false);
+  const calls = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    if (/maps\.app\.goo\.gl/.test(url)) return { getResponseCode: () => 302, getContentText: () => '', getHeaders: () => ({ Location: 'https://www.google.com/maps/place/' + url.split('/').pop() + '+Seafood/@16.06,108.24,17z' }) };
+    calls.push({ url, o });
+    return { getResponseCode: () => 200, getHeaders: () => ({}), getContentText: () => JSON.stringify({ places: [{ displayName: { text: 'Be Ni 2' }, rating: 4.8, userRatingCount: 14980,
+      regularOpeningHours: { weekdayDescriptions: ['Monday: 10:00\u202fAM – 10:00\u202fPM', 'Tuesday: 10:00\u202fAM – 10:00\u202fPM'] }, formattedAddress: '228 Vo Nguyen Giap, Da Nang' }] }) };
+  } };
+  const IB = () => w.files[w.props['INBOX_t-one']].tabs.Inbox, last = () => IB()[IB().length - 1][2];
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Hours please https://maps.app.goo.gl/BeNi', 0);
+  const c0 = calls[0], b0 = c0 && JSON.parse(c0.o.payload);
+  check(/\nGoogle: 4\.8 \(14,980 reviews\)\. Hours: daily 10:00 AM – 10:00 PM\. Address: 228 Vo Nguyen Giap, Da Nang$/.test(last()), 'rating, hours and address go under the message');
+  check(c0 && /places:searchText/.test(c0.url) && c0.o.headers['X-Goog-Api-Key'] === 'k-test' && b0.maxResultCount === 1 && b0.locationBias.circle.center.latitude === 16.06 && /rating/.test(c0.o.headers['X-Goog-FieldMask']), 'one Text Search near the pin, only the fields we need');
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Again https://maps.app.goo.gl/BeNi', 0);
+  check(calls.length === 1 && /Google: 4\.8/.test(last()), 'the same place comes from the cache');
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Another https://maps.app.goo.gl/Two', 0);
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Third https://maps.app.goo.gl/Three', 0);
+  check(calls.length === 2 && /Maps link: Three Seafood/.test(last()) && !/Google:/.test(last()), 'over the daily cap: still named, no Google lookup');
+  const w2 = makeWorld({ APP_ENV: 'test' }); tripsSheet(w2, false); let n2 = 0;
+  w2.ctx.UrlFetchApp = { fetch(url) { if (!/goo\.gl/.test(url)) n2++; return { getResponseCode: () => 302, getContentText: () => '', getHeaders: () => ({ Location: 'https://www.google.com/maps/place/X/@1.1,2.2,17z' }) }; } };
+  w2.ctx.postInbox('t-one', '1111', 'MW', 'https://maps.app.goo.gl/x', 0);
+  check(n2 === 0, 'no PLACES_API_KEY: no Google lookup');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

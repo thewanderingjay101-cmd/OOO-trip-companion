@@ -663,6 +663,8 @@ function postInbox(key, cred, from, text, re) {
   // a Google Maps link can't be opened by the planning task, so name the place it points to (JY 27 Nov 2026)
   var place = mapsPlace_(text);
   if (place) text += '\nMaps link: ' + place;
+  var g = place && placeFacts_(place, trip.tz);  // rating, hours and address from Google, when PLACES_API_KEY is set
+  if (g) text += '\nGoogle: ' + g;
   var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
   // a leading = + - @ would be read as a formula; RAW input keeps it as text anyway
   Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Waiting', '', '', re]] }, id, 'Inbox!A:G',
@@ -697,6 +699,56 @@ function mapsFromUrl_(url) {
   name = name.replace(/[\r\n<>]/g, ' ').slice(0, 120);
   var spot = at ? (+at[1]).toFixed(5) + ', ' + (+at[2]).toFixed(5) : '';
   return name ? name + (spot ? ' (' + spot + ')' : '') : spot;
+}
+
+/** Google's rating, opening hours and address for the place a Maps link names ("Name (lat, lng)"), from the Places API
+ * (Text Search, one place). Off unless the PLACES_API_KEY script property is set. Guardrails against over-use (JY 27 Nov
+ * 2026): only for messages with a Maps link, one call per message, the same place is reused from cache for 6 hours, and
+ * at most PLACES_DAILY_MAX calls a day across all trips (default 30), counted in script properties. The key should also
+ * be limited to the Places API with a daily quota in Google Cloud. Never fails the send: '' when off, over the cap or
+ * anything goes wrong. */
+function placeFacts_(place, tz) {
+  var props = PropertiesService.getScriptProperties(), key = String(props.getProperty('PLACES_API_KEY') || '').trim();
+  if (!key) return '';
+  var m = /^(.*?)\s*\((-?\d+\.\d+), (-?\d+\.\d+)\)$/.exec(place), name = m ? m[1] : place;
+  if (!name || /^-?\d+\.\d+, -?\d+\.\d+$/.test(name)) return '';
+  var cache = CacheService.getScriptCache(), ck = 'place-' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, place));
+  var hit = cache.get(ck);
+  if (hit !== null) return hit;
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(5000);
+    var day = Utilities.formatDate(new Date(), tz || 'Asia/Singapore', 'yyyy-MM-dd'), c = String(props.getProperty('PLACES_COUNT') || '').split('|');
+    var n = c[0] === day ? Number(c[1]) || 0 : 0, max = Number(props.getProperty('PLACES_DAILY_MAX')) || 30;
+    if (n >= max) return '';
+    props.setProperty('PLACES_COUNT', day + '|' + (n + 1));
+  } catch (e) { return ''; } finally { try { lock.releaseLock(); } catch (e2) {} }
+  var out = '';
+  try {
+    var body = { textQuery: name, maxResultCount: 1 };
+    if (m) body.locationBias = { circle: { center: { latitude: +m[2], longitude: +m[3] }, radius: 300 } };
+    var res = UrlFetchApp.fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true,
+      headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours.weekdayDescriptions,places.formattedAddress' }
+    });
+    if (res.getResponseCode() !== 200) { console.error('Places ' + res.getResponseCode()); return ''; }
+    var pl = ((JSON.parse(res.getContentText()) || {}).places || [])[0];
+    if (pl) out = placeText_(pl);
+  } catch (e) { console.error('Places: ' + e.message); return ''; }
+  cache.put(ck, out, 21600);
+  return out;
+}
+/** "4.8 (14,980 reviews). Hours: daily 10:00 AM – 10:00 PM. Address: …", at most 400 characters */
+function placeText_(pl) {
+  var bits = [];
+  if (pl.rating) bits.push(pl.rating + (pl.userRatingCount ? ' (' + Number(pl.userRatingCount).toLocaleString('en-US') + ' reviews)' : ''));
+  var wd = ((pl.regularOpeningHours || {}).weekdayDescriptions || []).map(String);
+  if (wd.length) {
+    var times = wd.map(function (d) { return d.replace(/^[^:]+:\s*/, ''); });
+    bits.push('Hours: ' + (times.every(function (t) { return t === times[0]; }) ? 'daily ' + times[0] : wd.join('; ')));
+  }
+  if (pl.formattedAddress) bits.push('Address: ' + pl.formattedAddress);
+  return bits.join('. ').replace(/[\r\n<>]/g, ' ').replace(/[\u202f\u2009]/g, ' ').slice(0, 400);
 }
 
 /** Creates the trip's inbox the first time the trip is opened, so new trips need no setup step. Never fails the open. */
