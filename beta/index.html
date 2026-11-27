@@ -1760,9 +1760,66 @@ function startApp(DATA) {
     var local = Object.keys(fx).sort(function (a, b) { return fx[b].n - fx[a].n; })[0] || null;
     return { base: base, local: local, rate: local ? fx[local].a / fx[local].b : 1 };
   }
-  function money(cur, n) {
-    try { return new Intl.NumberFormat('en-SG', { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', maximumFractionDigits: n >= 100 ? 0 : 2 }).format(n); }
-    catch (e) { return cur + ' ' + n.toFixed(2); }
+  /* The trip's local currency for the spot rate before any foreign-currency expenses exist (JY 27 Nov 2026):
+     matched on Place and the trip name like PLUGS, else on the trip's time zone. Same for every trip, no setup. */
+  var CURRENCIES = [
+    [/japan|kansai|osaka|kyoto|tokyo|hokkaido|okinawa|sapporo|fukuoka|nagoya/, 'JPY'],
+    [/korea|seoul|busan|jeju/, 'KRW'], [/taiwan|taipei/, 'TWD'], [/hong kong/, 'HKD'], [/macau/, 'MOP'],
+    [/china|beijing|shanghai|chengdu|guangzhou|shenzhen/, 'CNY'],
+    [/vietnam|danang|da nang|hoi an|hanoi|saigon|ho chi minh|nha trang|phu quoc/, 'VND'],
+    [/thailand|bangkok|phuket|chiang|krabi|samui/, 'THB'], [/cambodia|siem reap|phnom penh/, 'USD'], [/laos|luang prabang|vientiane/, 'LAK'],
+    [/indonesia|bali|batam|bintan|jakarta|lombok/, 'IDR'],
+    [/malaysia|kuala lumpur|penang|langkawi|malacca|melaka|johor|sabah/, 'MYR'], [/singapore/, 'SGD'],
+    [/philippines|manila|cebu|boracay|palawan/, 'PHP'], [/maldives/, 'MVR'], [/india|delhi|mumbai|goa/, 'INR'],
+    [/sri lanka/, 'LKR'], [/nepal/, 'NPR'], [/australia|sydney|melbourne|perth|brisbane/, 'AUD'], [/new zealand|auckland|queenstown/, 'NZD'],
+    [/united kingdom|\buk\b|england|london|scotland/, 'GBP'], [/dubai|uae|abu dhabi/, 'AED'], [/switzerland|zurich|geneva/, 'CHF'],
+    [/turkey|istanbul/, 'TRY'], [/iceland/, 'ISK'], [/norway|oslo/, 'NOK'], [/sweden|stockholm/, 'SEK'], [/denmark|copenhagen/, 'DKK'],
+    [/ireland|dublin|france|paris|italy|rome|spain|portugal|germany|austria|netherlands|belgium|finland|greece|europe/, 'EUR'],
+    [/canada|vancouver|toronto/, 'CAD'], [/usa|united states|america|new york|california|hawaii/, 'USD']
+  ];
+  var TZ_CUR = { 'Asia/Tokyo': 'JPY', 'Asia/Seoul': 'KRW', 'Asia/Taipei': 'TWD', 'Asia/Hong_Kong': 'HKD', 'Asia/Shanghai': 'CNY',
+    'Asia/Bangkok': 'THB', 'Asia/Ho_Chi_Minh': 'VND', 'Asia/Saigon': 'VND', 'Asia/Kuala_Lumpur': 'MYR', 'Asia/Makassar': 'IDR', 'Asia/Jakarta': 'IDR',
+    'Asia/Manila': 'PHP', 'Asia/Phnom_Penh': 'USD', 'Asia/Singapore': 'SGD', 'Asia/Kolkata': 'INR', 'Indian/Maldives': 'MVR',
+    'Australia/Sydney': 'AUD', 'Australia/Melbourne': 'AUD', 'Australia/Perth': 'AUD', 'Australia/Brisbane': 'AUD', 'Pacific/Auckland': 'NZD',
+    'Europe/London': 'GBP', 'Europe/Paris': 'EUR', 'Europe/Rome': 'EUR', 'Europe/Madrid': 'EUR', 'Europe/Berlin': 'EUR', 'Europe/Zurich': 'CHF',
+    'Europe/Istanbul': 'TRY', 'America/Los_Angeles': 'USD', 'America/New_York': 'USD' };
+  function tripCurrency() {
+    var txt = ((META.place || '') + ' ' + (META.name || '')).toLowerCase();
+    for (var i = 0; i < CURRENCIES.length; i++) if (CURRENCIES[i][0].test(txt)) return CURRENCIES[i][1];
+    return TZ_CUR[TZ] || null;
+  }
+  /* Today's mid-market rate from the free currency-api (fawazahmed0, no key, daily, called from the phone; only the two
+     currency codes are sent). Kept on the phone for 12 hours (`trip-<key>-fx`). Nothing shows if it can't be reached. */
+  var fxLoading = false;
+  function loadSpot(base, cur) {
+    if (fxLoading || !window.fetch || Date.now() - (state.fxFail || 0) < 10 * 6e4) return;
+    var b = base.toLowerCase(), c = cur.toLowerCase(), path = '/v1/currencies/' + b + '.json';
+    fxLoading = true;
+    getJSON('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest' + path).catch(function () {
+      return getJSON('https://latest.currency-api.pages.dev' + path);
+    }).then(function (r) {
+      var rate = r && r[b] && +r[b][c];
+      fxLoading = false;
+      if (!(rate > 0)) { state.fxFail = Date.now(); return; }
+      state.fx = { base: base, cur: cur, rate: rate, date: String(r.date || ''), at: Date.now() };
+      store(SK + 'fx', JSON.stringify(state.fx));
+      if (state.tab === 'group') render();
+    }, function () { fxLoading = false; state.fxFail = Date.now(); });
+  }
+  function spotFx(base, cur) {
+    var S = state.fx;
+    if (S === undefined) { try { S = state.fx = JSON.parse(store(SK + 'fx') || 'null') || undefined; } catch (e) { S = undefined; } }
+    var ok = S && S.base === base && S.cur === cur;
+    if (!ok || Date.now() - S.at > 12 * 36e5) loadSpot(base, cur);
+    return ok ? S : null;
+  }
+  // named apart from money(p) (credit prices, further down in the same scope), which used to win and gave "undefined NaN"
+  function fxMoney(cur, n) {
+    // "S$1 ≈ ¥116": whole numbers without decimals, and S$ / US$ so the two dollars can't be mixed up
+    try {
+      var t = new Intl.NumberFormat('en-SG', { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', minimumFractionDigits: n % 1 ? (n >= 100 ? 0 : 2) : 0, maximumFractionDigits: n >= 100 ? 0 : 2 }).format(n);
+      return cur === 'SGD' || cur === 'USD' ? t.replace('$', cur === 'SGD' ? 'S$' : 'US$') : t;
+    } catch (e) { return cur + ' ' + n.toFixed(2); }
   }
   function goodToKnowHtml() {
     var rows = [];
@@ -1776,7 +1833,12 @@ function startApp(DATA) {
         '<b>Same time</b> as your phone. Now ' + clock + '.']);
     } catch (e) {}
     var F = localFx();
-    if (F.local) rows.push(['💱', '<b>' + esc(money(F.base, 1)) + ' ≈ ' + esc(money(F.local, F.rate)) + '</b>, from the group\'s expenses.']);
+    if (F.local) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(F.local, F.rate)) + '</b>, from the group\'s expenses.']);
+    else {
+      // no foreign-currency expenses yet (before the trip, or early on): today's rate for the trip's local currency
+      var cur = tripCurrency(), S = cur && cur !== F.base ? spotFx(F.base, cur) : null;
+      if (S) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(cur, S.rate)) + '</b>, today\'s rate.']);
+    }
     var txt = ((META.place || '') + ' ' + (META.name || '')).toLowerCase();
     for (var i = 0; i < PLUGS.length; i++) if (PLUGS[i][0].test(txt)) {
       var p = PLUGS[i];
