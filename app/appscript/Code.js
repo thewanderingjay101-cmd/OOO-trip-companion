@@ -660,12 +660,43 @@ function postInbox(key, cred, from, text, re) {
   var id = inboxId_(trip, true);
   re = Math.floor(Number(re) || 0);
   if (re < 2 || re > 100000) re = '';
+  // a Google Maps link can't be opened by the planning task, so name the place it points to (JY 27 Nov 2026)
+  var place = mapsPlace_(text);
+  if (place) text += '\nMaps link: ' + place;
   var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
   // a leading = + - @ would be read as a formula; RAW input keeps it as text anyway
   Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Waiting', '', '', re]] }, id, 'Inbox!A:G',
     { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
   autoApply_(trip, id);  // the 15th waiting request starts a run for whoever switched auto-apply on (Credits.js)
   return JSON.stringify(inboxFor_(trip, inboxRows_(id), from));
+}
+
+/** The place a Google Maps link in a message points to, as "Name (lat, lng)", or '' when there is none or it can't be
+ * worked out. Short links (maps.app.goo.gl) are followed, a few hops at most and only to Google, without opening the
+ * page itself; the place's name and spot are in the long link's path. Never fails the send. */
+var MAPS_RE = /https:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.|maps\.)?google\.[a-z.]+\/maps)[^\s<>"']*/i;
+function mapsPlace_(text) {
+  var m = MAPS_RE.exec(String(text || ''));
+  if (!m) return '';
+  var url = m[0].replace(/[).,!?;:]+$/, '');
+  try {
+    for (var hop = 0; hop < 4 && /^https:\/\/(maps\.app\.goo\.gl|goo\.gl)\//i.test(url); hop++) {
+      var res = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true });
+      var h = res.getHeaders() || {}, loc = h.Location || h.location || '';
+      if (!loc || !/^https:\/\/([a-z0-9-]+\.)*(google\.[a-z.]+|goo\.gl)\//i.test(loc)) return '';
+      url = loc;
+    }
+  } catch (e) { return ''; }
+  return mapsFromUrl_(url);
+}
+function mapsFromUrl_(url) {
+  var name = '', q = /[?&](?:q|query)=([^&#]+)/.exec(url), p = /\/maps\/(?:place|search)\/([^\/?#@]+)/.exec(url);
+  try { name = decodeURIComponent(((p && p[1]) || (q && q[1]) || '').replace(/\+/g, ' ')).trim(); } catch (e) { name = ''; }
+  var at = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(url) || /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(url);
+  if (/^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(name)) { if (!at) at = [0].concat(name.split(/,\s*/)); name = ''; }
+  name = name.replace(/[\r\n<>]/g, ' ').slice(0, 120);
+  var spot = at ? (+at[1]).toFixed(5) + ', ' + (+at[2]).toFixed(5) : '';
+  return name ? name + (spot ? ' (' + spot + ')' : '') : spot;
 }
 
 /** Creates the trip's inbox the first time the trip is opened, so new trips need no setup step. Never fails the open. */

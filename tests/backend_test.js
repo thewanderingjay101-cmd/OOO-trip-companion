@@ -1402,5 +1402,27 @@ function tripsSheet(world, withOrganiser) {
   check(rt.status === 'Retried' && IB3[IB3.length - 1][4] === '' && /Door: Plan it for me/.test(fired[fired.length - 1]), 'Try again starts it again');
 }
 
+// 30. A Google Maps link in a message gets a "Maps link:" line naming the place (the planning task can't open the link)
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, false);
+  const hops = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    hops.push({ url, o });
+    return { getResponseCode: () => 302, getContentText: () => '', getHeaders: () => ({ Location: 'https://www.google.com/maps/place/MOC+Quan+Seafood/@16.0612345,108.2452345,17z/data=!3m1' }) };
+  } };
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Add this for seafood dinner https://maps.app.goo.gl/AbC123?g_st=it', 0);
+  const IB = w.files[w.props['INBOX_t-one']].tabs.Inbox, last = IB[IB.length - 1][2];
+  check(/\nMaps link: MOC Quan Seafood \(16\.06123, 108\.24523\)$/.test(last) && hops.length === 1 && hops[0].o.followRedirects === false, 'a short Maps link is followed once and the place is named under the message');
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 302, getContentText: () => '', getHeaders: () => ({ Location: 'https://evil.example/x' }) }; } };
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Here https://maps.app.goo.gl/zzz', 0);
+  check(!/Maps link/.test(IB[IB.length - 1][2]), 'a link that leads away from Google adds nothing');
+  w.ctx.UrlFetchApp = { fetch() { throw new Error('timeout'); } };
+  w.ctx.postInbox('t-one', '1111', 'MW', 'Try https://maps.app.goo.gl/yyy', 0);
+  check(IB[IB.length - 1][2] === 'Try https://maps.app.goo.gl/yyy', 'a link that can\'t be followed still sends the message as is');
+  check(w.ctx.mapsFromUrl_('https://www.google.com/maps/search/?api=1&query=B%C3%A9+Ni+2') === 'Bé Ni 2' &&
+    w.ctx.mapsFromUrl_('https://www.google.com/maps/place/16.06,108.24/@16.06,108.24,17z') === '16.06000, 108.24000', 'long links: a search name, or just the spot');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
