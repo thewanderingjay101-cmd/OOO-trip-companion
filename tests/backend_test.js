@@ -1440,6 +1440,21 @@ function tripsSheet(world, withOrganiser) {
     w.ctx.mapsFromUrl_('https://www.google.com/maps/place/16.06,108.24/@16.06,108.24,17z') === '16.06000, 108.24000', 'long links: a search name, or just the spot');
 }
 
+// 32. Cancel my old open requests (one, or all at once): only my own Waiting or Pending rows
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, false);
+  ['First', 'Second', 'Third'].forEach(t => w.ctx.postInbox('t-one', '1111', 'MW', t, 0));
+  w.ctx.postInbox('t-one', '1111', 'KA', 'Not mine', 0);
+  const IB = w.files[w.props['INBOX_t-one']].tabs.Inbox;
+  IB[2][3] = 'Pending'; IB[3][3] = 'Done';
+  const out = JSON.parse(w.ctx.cancelRequests('t-one', '1111', 'MW', [2, 3, 4, 5]));
+  check(IB[1][3] === 'Cancelled' && IB[2][3] === 'Cancelled' && IB[3][3] === 'Done' && IB[4][3] === 'Waiting' && out.find(m => m.row === 2).status === 'Cancelled',
+    'my Waiting and Pending rows are cancelled; finished rows and other people\'s stay');
+  let err = ''; try { w.ctx.cancelRequests('t-one', '1111', 'MW', [5]); } catch (e) { err = e.message; }
+  check(err === 'nothing', 'someone else\'s request can\'t be cancelled');
+}
+
 // 31. Google rating, hours and address for a Maps link (Places API), with a daily cap and a cache
 {
   const w = makeWorld({ APP_ENV: 'test', PLACES_API_KEY: 'k-test', PLACES_DAILY_MAX: '2' });

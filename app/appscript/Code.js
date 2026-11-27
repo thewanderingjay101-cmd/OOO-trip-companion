@@ -276,6 +276,7 @@ var API_FNS = {
   uploadFile: function (a) { return uploadFile(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); },
   confirmUpload: function (a) { return confirmUpload(a[0], a[1], a[2], a[3], a[4]); },
   dropUpload: function (a) { return dropUpload(a[0], a[1], a[2], a[3]); },
+  cancelRequests: function (a) { return cancelRequests(a[0], a[1], a[2], a[3]); },
   // bookings by email and Show booking (Bookings.js, task 41); receiveBooking is for the Email Worker (shared secret)
   receiveBooking: function (a) { return receiveBooking(a[0], a[1], a[2], a[3], a[4], a[5]); },
   listBookings: function (a) { return listBookings(a[0], a[1], a[2]); },
