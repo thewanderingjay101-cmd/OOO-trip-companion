@@ -30,7 +30,7 @@ var MEMBERS_TABS = {
   'Trips': ['Key', 'Name', 'Start', 'End', 'Doc', 'Sheet', 'PIN', 'Time zone', 'Place', 'Organiser email', 'Folder', 'Created', 'Status'],
   // added 22 Nov 2026: credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
   'Credit log': ['Time', 'Email', 'Change', 'Source', 'Reference', 'Trip', 'Lapses on', 'Note', 'By'],
-  'Prices': ['Id', 'Name', 'Credits', 'Price', 'Currency', 'Kind', 'On sale'],
+  'Prices': ['Id', 'Name', 'Credits', 'Price', 'Currency', 'Kind', 'On sale', 'From', 'For'],
   // usage columns (26 Nov 2026) are filled by the daily usage collector task, never by the app
   'Runs': ['Time', 'Run', 'Trip', 'Email', 'Rows', 'Credits', 'Status', 'Session', 'Note', 'Model', 'Steps', 'Input tokens', 'Cache write', 'Cache read', 'Output tokens', 'Cost (US$)', 'Duration (s)', 'Collected at'],
   // added 23 Nov 2026: questions answered by Claude (Ask.js, task 12)

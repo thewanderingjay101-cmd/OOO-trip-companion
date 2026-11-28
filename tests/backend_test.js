@@ -469,13 +469,13 @@ function tripsSheet(world, withOrganiser) {
   check(['Credit log', 'Prices', 'Runs'].every(t => t in M), 'new tabs: Credit log, Prices, Runs');
   check(api('getWallet', ['t-one', '1111']).error === 'signin', 'a PIN open has no wallet (credits are per person)');
   let wl = res(api('getWallet', ['t-one', S]));
-  check(wl.on && wl.balance === 5 && wl.tx.length === 1 && wl.tx[0].source === 'Welcome', '5 welcome credits on the first wallet read');
-  check(res(api('getWallet', ['t-one', S])).balance === 5 && M['Credit log'].length === 2, 'welcome credits are given once');
-  check(wl.prices.length === 5 && wl.prices[0].id === 'pass' && wl.prices[0].credits === 15 && M.Prices.length === 6, 'Prices tab seeded with the approved packs');
-  check(wl.lapse && /^\d{4}-\d\d-\d\d$/.test(wl.lapse.on) && wl.lapse.n === 5, 'the lapse line says how many lapse and when');
+  check(wl.on && wl.balance === 3 && wl.tx.length === 1 && wl.tx[0].source === 'Welcome' && wl.welcomeLater === undefined, 'an organiser gets 3 welcome credits on the first wallet read');
+  check(res(api('getWallet', ['t-one', S])).balance === 3 && M['Credit log'].length === 2, 'welcome credits are given once');
+  check(wl.prices.length === 5 && wl.prices[0].id === 'pass' && wl.prices[0].credits === 15 && wl.prices[0].price === 12 && M.Prices.length === 9, 'Prices tab seeded with the approved packs and the pilot prices (today: S$12)');
+  check(wl.lapse && /^\d{4}-\d\d-\d\d$/.test(wl.lapse.on) && wl.lapse.n === 3, 'the lapse line says how many lapse and when');
   // test purchase: a Trip Pass is tied to the trip and lapses 30 days after it ends, so it is spent first
   wl = res(api('buyCredits', ['t-one', S, 'pass']));
-  check(wl.balance === 20 && wl.bought.credits === 15, 'a test Trip Pass adds 15 credits');
+  check(wl.balance === 18 && wl.bought.credits === 15, 'a test Trip Pass adds 15 credits');
   const lh = M['Credit log'][0], pr = M['Credit log'][M['Credit log'].length - 1];
   check(pr[lh.indexOf('Source')] === 'Trip Pass' && pr[lh.indexOf('Lapses on')] === '2026-12-20' && /no money taken/.test(pr[lh.indexOf('Note')]), 'Trip Pass row: lapses 30 days after the trip, marked as a test purchase');
   check(api('buyCredits', ['t-one', S, 'nope']).error === 'badpack', 'an unknown pack is refused');
@@ -483,13 +483,19 @@ function tripsSheet(world, withOrganiser) {
   check(api('giftCredits', ['t-one', S, 'p:nobody00000', 2]).error === 'badgift', 'an unknown person id is refused');
   check(api('giftCredits', ['t-one', S, 'organiser@example.com', 2]).error === 'badgift', 'no gifts to yourself');
   check(api('giftCredits', ['t-one', S, 'ev@example.com', 99]).error === 'nocredits', 'no gift bigger than the balance');
+  // a companion (JY, 27 Nov 2026): no welcome credits until they start a trip of their own, and nothing is written
+  let ev0 = res(api('getWallet', ['t-one', E]));
+  check(ev0.balance === 0 && ev0.welcomeLater === 3 && !M['Credit log'].some(x => x[1] === 'ev@example.com'), 'a companion gets no welcome credits yet (the page says 3 come with a trip of their own)');
+  M.Members.push(['t-ev', 'ev@example.com', 'Organiser', 'KA', '2026-11-23 10:00:00', 'Trip setup', 'Active']);
+  ev0 = res(api('getWallet', ['t-one', E]));
+  check(ev0.balance === 3 && ev0.welcomeLater === undefined, 'once they start their own trip, their 3 welcome credits arrive on the next wallet read');
   const evp = res(api('getWallet', ['t-one', S])).people;
   check(evp.length === 1 && evp[0].name === 'KA' && evp[0].initials === 'KA' && !JSON.stringify(evp).includes('@'), 'Gift lists the others who joined by email (initials, no emails)');
   wl = res(api('giftCredits', ['t-one', S, 'p:' + evp[0].id, 3]));
-  check(wl.balance === 17 && wl.gave.n === 3 && wl.gave.to === 'KA' && wl.told === true, 'gift of 3 to KA (picked) leaves 17 and tells the receiver');
+  check(wl.balance === 15 && wl.gave.n === 3 && wl.gave.to === 'KA' && wl.told === true, 'gift of 3 to KA (picked) leaves 15 and tells the receiver');
   check(M['Email log'].some(x => x[2] === 'gift' && x[1] === 'ev@example.com'), 'the receiver gets a gift email');
   const ew = res(api('getWallet', ['t-one', E]));
-  check(ew.balance === 8 && ew.lapse.on === '2026-12-20' && ew.lapse.n === 3, 'receiver: 5 welcome + 3 gifted, which keep the Trip Pass lapse date');
+  check(ew.balance === 6 && ew.lapse.on === '2026-12-20' && ew.lapse.n === 3, 'receiver: 3 welcome + 3 gifted, which keep the Trip Pass lapse date');
   // Apply now: nothing waiting = no charge
   check(api('applyNow', ['t-one', S]).error === 'nothing', 'Apply now with nothing waiting is refused, no charge');
   const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one');
@@ -497,7 +503,7 @@ function tripsSheet(world, withOrganiser) {
   w.files[ib].tabs.Inbox.push(['2026-11-22 10:00', 'KA', 'Lunch 3000 yen', 'Waiting', '', '', ''], ['2026-11-22 10:05', 'KA', 'Old', 'Done', '', '', '']);
   // no run trigger set up: charged 1, recorded as Queued
   wl = res(api('applyNow', ['t-one', E]));
-  check(wl.balance === 7 && wl.applied.status === 'Queued' && wl.applied.rows === 1, 'Apply now charges the tapper 1 credit (Queued without a run trigger)');
+  check(wl.balance === 5 && wl.applied.status === 'Queued' && wl.applied.rows === 1, 'Apply now charges the tapper 1 credit (Queued without a run trigger)');
   const rh = M.Runs[0], run1 = M.Runs[M.Runs.length - 1];
   check(run1[rh.indexOf('Rows')] === '2' && run1[rh.indexOf('Email')] === 'ev@example.com', 'the run lists the waiting rows and who paid');
   // with a run trigger: started through the scheduled task's fire link
@@ -505,17 +511,17 @@ function tripsSheet(world, withOrganiser) {
   const fired = [];
   w.ctx.UrlFetchApp = { fetch(url, o) { fired.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_1"}' }; } };
   wl = res(api('applyNow', ['t-one', S]));
-  check(wl.applied.status === 'Started' && wl.balance === 16 && fired.length === 1, 'with RUN_FIRE_URL the run starts at once');
+  check(wl.applied.status === 'Started' && wl.balance === 14 && fired.length === 1, 'with RUN_FIRE_URL the run starts at once');
   check(fired[0].o.headers.Authorization === 'Bearer sk-ant-oat01-x' && /Waiting rows: 2/.test(JSON.parse(fired[0].o.payload).text), 'fire call sends the token and the waiting rows');
   wl = res(api('applyNow', ['t-one', E]));
-  check(wl.applied.already && wl.balance === 7 && fired.length === 1, 'a second tap within 10 minutes is not charged and starts nothing');
+  check(wl.applied.already && wl.balance === 5 && fired.length === 1, 'a second tap within 10 minutes is not charged and starts nothing');
   // the run can't start: the credit comes back
   M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
   w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 429, getContentText: () => '{}' }; } };
   wl = res(api('applyNow', ['t-one', E]));
-  check(wl.applied.status === 'Failed' && wl.balance === 7, 'a run that can\'t start is refunded');
-  // 7 credits left for EV: spending past the balance is refused
-  for (let i = 0; i < 7; i++) {
+  check(wl.applied.status === 'Failed' && wl.balance === 5, 'a run that can\'t start is refunded');
+  // 5 credits left for EV: spending past the balance is refused
+  for (let i = 0; i < 5; i++) {
     M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
     w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
     api('applyNow', ['t-one', E]);
@@ -524,7 +530,7 @@ function tripsSheet(world, withOrganiser) {
   check(res(api('getWallet', ['t-one', E])).balance === 0 && api('applyNow', ['t-one', E]).error === 'nocredits', 'with no credits left Apply now is refused ("nocredits")');
   // lapsed credits drop out of the balance and show as a Lapse line
   const st = w.ctx.creditState_('organiser@example.com', '2027-01-01');
-  check(st.balance === 5 && st.lapsed.length === 1 && st.lapsed[0].n === 11, 'Trip Pass credits left after the lapse date are lapsed (spent first before that)');
+  check(st.balance === 3 && st.lapsed.length === 1 && st.lapsed[0].n === 11, 'Trip Pass credits left after the lapse date are lapsed (spent first before that)');
   // someone outside the trip: by email, they sign in to use them; capped at 10 a day per giver
   wl = res(api('giftCredits', ['t-one', S, 'friend@example.com', 1]));
   check(wl.gave && wl.gave.to === 'friend@example.com' && w.ctx.creditState_('friend@example.com', '2026-11-22').balance === 1, 'a gift can go to someone outside the trip by email');
@@ -565,6 +571,7 @@ function tripsSheet(world, withOrganiser) {
   check(fired2.length === f0 + 1, 'no second auto run while that one is going');
   wl = res(api('setAutoApply', ['t-one', S, false]));
   check(wl.auto === false, 'and it can be switched off');
+  res(api('buyCredits', ['t-one', S, 'w10']));  // 3 welcome credits (was 5) don't last this far: top up
   // expense routing (26 Nov 2026): with EXPENSE_FIRE_* set, expense rows go to the expense task, the rest to Apply now
   M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
   w.files[ib].tabs.Inbox.forEach(r => { if (r[3] === 'Waiting') r[3] = 'Done'; });
@@ -697,6 +704,7 @@ function tripsSheet(world, withOrganiser) {
   M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
   M.Members.push(['t-one', 'gone@example.com', 'Can edit', 'MW', '', '', 'Removed']);
   M.Members.push(['t-two', 'other@example.com', 'Can edit', '', '', '', 'Invited']);
+  M.Members.push(['t-ev', 'ev@example.com', 'Organiser', 'KA', '', '', 'Active']);  // EV has a trip of their own, so welcome credits
   const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
   const res = r => (r.ok ? JSON.parse(r.result) : r);
   const E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
@@ -780,9 +788,9 @@ function tripsSheet(world, withOrganiser) {
   M.Members.push(['t-two', 'late@example.com', 'Can edit', '', '', '', 'Active']);
   const L = 's:' + w.ctx.newSession_('late@example.com', 'x');
   let lw = res(api('getWallet', ['t-two', L]));
-  check(lw.balance === 55, 'a friend who joins a GRANT_SPEC trip later gets the 50 (plus welcome) on first wallet read');
+  check(lw.balance === 50, 'a friend who joins a GRANT_SPEC trip later gets the 50 on first wallet read (no welcome credits: no trip of their own yet)');
   lw = res(api('getWallet', ['t-two', L]));
-  check(lw.balance === 55 && M['Credit log'].filter(x => x[1] === 'late@example.com' && x[4] === 'FRIENDS-50').length === 1, 'and only once');
+  check(lw.balance === 50 && M['Credit log'].filter(x => x[1] === 'late@example.com' && x[4] === 'FRIENDS-50').length === 1, 'and only once');
   const spec = w.ctx.grantSpec_();
   check(!w.ctx.grantCovers_(spec, 'stranger@example.com') && !w.ctx.grantCovers_(spec, 'gone@example.com'), 'nobody outside the spec (or Removed) gets it');
   check(w.ctx.grantCredits().given.length === 0, 'grantCredits then has nobody new');
@@ -1004,6 +1012,7 @@ function tripsSheet(world, withOrganiser) {
   const M = w.files[w.props.MEMBERS_SHEET].tabs;
   M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
   M.Members.push(['t-one', 'organiser@example.com', 'Organiser', '', '', '', 'Active']);
+  M.Members.push(['t-ev', 'ev@example.com', 'Organiser', 'KA', '', '', 'Active']);  // EV has a trip of their own, so welcome credits
   const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
   const res = r => (r.ok ? JSON.parse(r.result) : r);
   const S = 's:' + w.ctx.newSession_('organiser@example.com', 'x'), E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
@@ -1049,13 +1058,16 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.canonEmail_('Jo.Tan+trip1@gmail.com') === 'jotan@gmail.com' && w.ctx.canonEmail_('jo.tan@googlemail.com') === 'jotan@gmail.com' &&
     w.ctx.canonEmail_('jo.tan+x@work.com') === 'jo.tan@work.com', 'canonEmail_ drops +tags, and Gmail dots');
   const today = new Date().toISOString().slice(0, 10);
+  M.Members.push(['t-jo', 'jotan@gmail.com', 'Organiser', '', '', '', 'Active'], ['t-jo2', 'jo.tan+2@gmail.com', 'Organiser', '', '', '', 'Active']);
   w.ctx.ensureWelcome_('jotan@gmail.com', w.ctx.creditState_('jotan@gmail.com', today));
   w.ctx.ensureWelcome_('jo.tan+2@gmail.com', w.ctx.creditState_('jo.tan+2@gmail.com', today));
   w.ctx.ensureWelcome_('jo.tan+2@gmail.com', w.ctx.creditState_('jo.tan+2@gmail.com', today));
-  check(w.ctx.creditState_('jotan@gmail.com', today).balance === 5 && w.ctx.creditState_('jo.tan+2@gmail.com', today).balance === 0 &&
+  check(w.ctx.creditState_('jotan@gmail.com', today).balance === 3 && w.ctx.creditState_('jo.tan+2@gmail.com', today).balance === 0 &&
     M['Credit log'].filter(x => x[1] === 'jo.tan+2@gmail.com').length === 1, 'a +tag or dotted Gmail address gets no second welcome (one 0 row, checked once)');
   const ew = res(api('getWallet', ['t-one', E]));
-  check(ew.balance === 5 && ew.giftable === 0 && api('giftCredits', ['t-one', E, 'friend@example.com', 1]).error === 'giftfree', 'welcome credits can be spent but not gifted ("giftfree")');
+  check(ew.balance === 3 && ew.giftable === 0 && api('giftCredits', ['t-one', E, 'friend@example.com', 1]).error === 'giftfree', 'welcome credits can be spent but not gifted ("giftfree")');
+  // S's 3 welcome credits went on the runs above, so give them 2 free ones from Just Follow to hold back
+  w.ctx.creditRow_({ email: 'organiser@example.com', change: 2, source: 'Gift', ref: 'FREE-2', lapses: '2028-01-01', note: 'From Just Follow', by: 'Just Follow' });
   const sw = res(api('getWallet', ['t-one', S]));
   wl = res(api('giftCredits', ['t-one', S, 'ev@example.com', sw.giftable]));
   check(wl.giftable === 0 && wl.balance === sw.balance - sw.giftable && api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'giftfree', 'bought credits can be gifted; the welcome ones stay');
@@ -1069,7 +1081,7 @@ function tripsSheet(world, withOrganiser) {
   delete w.props.ADMIN_EMAILS; delete w.props.UNLIMITED_EMAILS; delete w.props.GIFT_ANY_EMAILS;
   res(api('buyCredits', ['t-one', S, 'w10']));  // the gift above spent S's own credits first
   const ew2 = res(api('getWallet', ['t-one', E]));
-  check(ew2.giftable === sw.giftable + 2 && ew2.balance === 5 + sw.giftable + 2, 'credits a friend gave can be gifted on');
+  check(ew2.giftable === sw.giftable + 2 && ew2.balance === 3 + sw.giftable + 2, 'credits a friend gave can be gifted on');
   // sign-up codes: new accounts share 40 a day, members still get theirs
   let r = null, n = 0;
   for (; n < 45; n++) { r = api('requestCode', ['newbie' + n + '@example.com', 'x']); if (!r.ok) break; }
@@ -1505,6 +1517,70 @@ function tripsSheet(world, withOrganiser) {
   check(get({ pass: 'nope', place: 'X' }).error === 'nopass', 'a wrong pass gets nothing');
   for (let i = 0; i < 11; i++) get({ pass, place: 'Stop ' + i });
   check(get({ pass, place: 'One too many' }).error === 'cap', 'at most 12 lookups per draft');
+}
+
+// 33. New credit prices from the pilot (JY, 28 Nov 2026), beta founders, 3 welcome credits and the launch offer
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  // a Prices tab seeded before the pilot prices existed (the old seven columns, five rows, one of JY's edits)
+  M.Prices = [['Id', 'Name', 'Credits', 'Price', 'Currency', 'Kind', 'On sale'],
+    ['pass', 'Trip Pass', 15, 12, 'SGD', 'trip', 'yes'], ['topup', 'Trip top-up', 10, 6.9, 'SGD', 'trip', 'yes'],
+    ['w10', 'Wallet pack', 10, 9.9, 'SGD', 'wallet', 'yes'], ['w25', 'Wallet pack', 25, 19.9, 'SGD', 'wallet', 'no'],
+    ['w60', 'Wallet pack', 60, 39.9, 'SGD', 'wallet', 'yes']];
+  const before = JSON.stringify(M.Prices.slice(1));
+  M.Members.push(['t-one', 'founder@example.com', 'Organiser', '', '2027-02-20 09:00:00', 'Trip setup', 'Active']);
+  M.Members.push(['t-two', 'newbie@example.com', 'Organiser', '', '2027-03-05 09:00:00', 'Trip setup', 'Active']);
+  M.Members.push(['t-one', 'mate@example.com', 'Can edit', 'MT', '2026-12-01 09:00:00', 'founder@example.com', 'Active']);
+  const P = (email, day) => w.ctx.prices_(email, day);
+  const pass = (email, day) => P(email, day).find(p => p.id === 'pass');
+  const top = (email, day) => P(email, day).find(p => p.id === 'topup');
+  // test backend: the pilot rows are added to the old tab once, by appending; nothing already there changes
+  let ps = P('newbie@example.com', '2026-12-01');
+  const head = M.Prices[0];
+  check(head.indexOf('From') === 7 && head.indexOf('For') === 8 && M.Prices.length === 9 && JSON.stringify(M.Prices.slice(1, 6)).startsWith(before.slice(0, -1)), 'pilot prices: From and For headers added, 3 rows appended, the old rows untouched');
+  check(w.props.PILOT_PRICES === 'added' && w.ctx.addPilotPrices_() === 0 && M.Prices.length === 9, 'adding them again adds nothing');
+  check(ps.length === 4 && !ps.some(p => p.id === 'w25'), 'a pack marked On sale "no" still isn\'t sold');
+  check(pass('newbie@example.com', '2026-12-01').price === 12 && top('newbie@example.com', '2026-12-01').credits === 10 && top('newbie@example.com', '2026-12-01').price === 6.9, 'before the pilot: S$12 Trip Pass, S$6.90 for 10');
+  check(pass('newbie@example.com', '2027-03-01').price === 29 && pass('newbie@example.com', '2027-03-01').credits === 15 && !pass('newbie@example.com', '2027-03-01').founder, 'from 1 March 2027: S$29 for 15');
+  const t = top('newbie@example.com', '2027-03-01');
+  check(t.credits === 5 && t.price === 9.9, 'from 1 March 2027: top-up S$9.90 for 5');
+  check(pass('founder@example.com', '2027-03-01').price === 12 && pass('founder@example.com', '2027-03-01').founder === true && top('founder@example.com', '2027-03-01').price === 9.9, 'a beta founder (organised a trip before 1 March) keeps the S$12 Trip Pass; the top-up is the new one');
+  check(pass('mate@example.com', '2027-03-01').price === 29 && pass('', '2027-03-01').price === 29, 'a companion who never organised, or nobody, pays S$29');
+  check(P('newbie@example.com', '2027-03-01').map(p => p.id).join() === 'pass,topup,w10,w60', 'one pack per Id, in the tab\'s order');
+  // JY changes a price later: a new row with a later From takes over
+  M.Prices.push(['pass', 'Trip Pass', 15, 25, 'SGD', 'trip', 'yes', '2027-07-01', '']);
+  check(pass('newbie@example.com', '2027-06-30').price === 29 && pass('newbie@example.com', '2027-07-01').price === 25 && pass('founder@example.com', '2027-07-01').price === 12, 'a later From row takes over on its day (founders keep theirs)');
+  // dates typed into the sheet come back as serial numbers
+  check(w.ctx.dayCell_(46447) === '2027-03-01' && w.ctx.dayCell_('2027-03-01') === '2027-03-01' && w.ctx.dayCell_('') === '', 'From read as text or as a Sheets date');
+  // live: nothing is added by itself; JY runs addPilotPrices once
+  const w2 = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w2, true); w2.ctx.setupMembers();
+  const M2 = w2.files[w2.props.MEMBERS_SHEET].tabs;
+  M2.Prices = [['Id', 'Name', 'Credits', 'Price', 'Currency', 'Kind', 'On sale'], ['pass', 'Trip Pass', 15, 12, 'SGD', 'trip', 'yes']];
+  delete w2.props.APP_ENV;
+  w2.ctx.prices_('a@example.com', '2027-03-02');
+  check(M2.Prices.length === 2 && w2.ctx.prices_('a@example.com', '2027-03-02')[0].price === 12, 'live: the pilot rows wait for JY (still S$12 until addPilotPrices runs)');
+  w2.ctx.addPilotPrices();
+  check(M2.Prices.length === 5 && w2.ctx.prices_('a@example.com', '2027-03-02')[0].price === 29, 'addPilotPrices adds them, and S$29 shows from 1 March');
+  // a brand-new Prices tab gets both sets
+  const w3 = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w3, true); w3.ctx.setupMembers();
+  w3.ctx.prices_('a@example.com', '2026-12-01');
+  check(w3.files[w3.props.MEMBERS_SHEET].tabs.Prices.length === 9, 'an empty Prices tab is seeded with today\'s and the pilot prices');
+  // welcome credits: 3, or 5 from April to June 2027; WELCOME_OFFER changes or ends the offer
+  check(w.ctx.welcomeCredits_('2027-03-31') === 3 && w.ctx.welcomeCredits_('2027-04-01') === 5 && w.ctx.welcomeCredits_('2027-06-30') === 5 && w.ctx.welcomeCredits_('2027-07-01') === 3, '3 welcome credits, 5 from 1 April to 30 June 2027');
+  w.props.WELCOME_OFFER = '6 2027-05-01 2027-05-31';
+  check(w.ctx.welcomeCredits_('2027-04-15') === 3 && w.ctx.welcomeCredits_('2027-05-15') === 6, 'WELCOME_OFFER sets another offer');
+  w.props.WELCOME_OFFER = 'off';
+  check(w.ctx.welcomeCredits_('2027-05-15') === 3, 'WELCOME_OFFER = off ends it');
+  delete w.props.WELCOME_OFFER;
+  // a removed organiser row doesn't count as starting a trip
+  M.Members.push(['t-one', 'left@example.com', 'Organiser', '', '2026-11-01 09:00:00', '', 'Removed']);
+  check(w.ctx.organiser_('founder@example.com') && !w.ctx.organiser_('mate@example.com') && !w.ctx.organiser_('left@example.com'), 'organiser_: an Organiser row, not removed');
+  check(w.ctx.founder_('founder@example.com') && !w.ctx.founder_('newbie@example.com') && !w.ctx.founder_('mate@example.com'), 'founder_: organised a trip before 1 March 2027');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
