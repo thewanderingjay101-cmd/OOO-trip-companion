@@ -3918,6 +3918,8 @@ function startApp(DATA) {
     } catch (e) {}
     // keys carried in the link (ks=trip:key,...): a Home Screen icon forgets localStorage when closed
     Object.keys(boot.ks || {}).forEach(function (k) { if (!out[k]) out[k] = 'k:' + boot.ks[k]; });
+    // and the one Home Screen key a single-trip link carries (k=), so a signed-in open can fall back to it
+    if (want && boot.k && !out[want]) out[want] = 'k:' + boot.k;
     return out;
   }
   var want = boot.trip || '';
@@ -4012,7 +4014,7 @@ function startApp(DATA) {
     var nk = Object.keys(d.keys || {}).length;
     if (nk > 1 || (nk === 1 && !d.keys[key])) p.push('ks=' + encodeURIComponent(ks).replace(/%3A/g, ':').replace(/%2C/g, ','));
     else p.push('trip=' + encodeURIComponent(key) + (d.deviceKey ? '&k=' + d.deviceKey : ''));
-    if (SESSION && d.me) p.push('st=' + SESSION);
+    if (SESSION) p.push('st=' + SESSION);
     if (d.demo) p = ['demo=1'];
     return { q: '?' + p.join('&'), ks: ks };
   }
@@ -4020,7 +4022,8 @@ function startApp(DATA) {
   // A stale answer (last good copy from the cache) is shown at once, then refreshed in the background.
   function opened(d, pin, saved) {
     var key = d.meta.key;
-    var cred = d.deviceKey ? 'k:' + d.deviceKey : pin;
+    // signed in to this trip: keep using the session, even when the copy shown first was opened with a PIN key
+    var cred = d.me && SESSION ? 's:' + SESSION : d.deviceKey ? 'k:' + d.deviceKey : pin;
     // forget saved keys that no longer work (that trip's PIN was changed, or it moved to sign-in)
     if (!d.stale && d.keys) Object.keys(saved).forEach(function (k) { if (!d.keys[k]) store('trip-' + k + '-pin', null); });
     // a PIN shared by several trips unlocks all of them: remember each one
@@ -4035,21 +4038,22 @@ function startApp(DATA) {
     }
     var stale = d.stale;
     if (!stale) saveLast(d);
-    d.boot = { url: boot.url, trips: d.mine || [], ks: L.ks, st: d.me ? SESSION : '', launcher: boot.launcher || '', pages: !!boot.pages };
+    d.boot = { url: boot.url, trips: d.mine || [], ks: L.ks, st: SESSION, launcher: boot.launcher || '', pages: !!boot.pages };
     delete d.mine; delete d.keys; delete d.stale; delete d.cred;
     foot.hidden = true;
     startApp(d);
     if (stale && canCallServer()) {
       sub.textContent = 'Checking for changes…';
-      var all = savedCreds();
-      callServer('openTrip', [key, cred, all, false],
+      var all = savedCreds(), fresh = SESSION ? 's:' + SESSION : cred;
+      // signed in: check with the session (the server falls back to this device's key for trips they aren't on)
+      callServer('openTrip', [key, fresh, all, false],
         function (json) { if (json) opened(JSON.parse(json), cred, all); },
         function (err) {
           var m = String(err && err.message || err);
           // the trip's PIN was changed, it moved to sign-in, the session ended or the person was removed: drop the copy and ask again
           if (boot.pages && /wrong|needpin|setup|signin|nomember/.test(m)) {
             forgetLast(); store('trip-' + key + '-pin', null);
-            if (/signin/.test(m) && cred.indexOf('s:') === 0) store('jf-session', null);
+            if (/signin/.test(m) && fresh.indexOf('s:') === 0) store('jf-session', null);
             location.replace(location.pathname); return;
           }
           sub.textContent = "Couldn't check for changes. Pull down to refresh.";
@@ -4071,7 +4075,10 @@ function startApp(DATA) {
         if (pin === 'demo') { showSplash(false); history.replaceState(null, '', location.pathname); firstScreen(); siMsg("The demo trip isn't available right now. Please try again later."); return; }
         if (pin.indexOf('s:') === 0) {
           // signed in: the session ended, or the person isn't on that trip (any more), or has no trips yet
-          if (m === 'signin') { store('jf-session', null); SESSION = ''; window.__jfSession = ''; siMsg('Your sign-in has ended. Enter your email for a new code.'); firstScreen(); return; }
+          if (m === 'signin') { store('jf-session', null); SESSION = ''; window.__jfSession = '';
+            // the session ended, but this device still holds the trip's PIN key: open with that instead
+            if (want && saved[want]) { attempt(saved[want], true); return; }
+            siMsg('Your sign-in has ended. Enter your email for a new code.'); firstScreen(); return; }
           if (m === 'nomember' || m === 'notrips' || m === 'setup') { loadTrips(); return; }
         }
         if (key === 'signin') { if (want) store('trip-' + want + '-pin', null); siMsg(MSG.signin); screen('signin'); return; }
@@ -4587,9 +4594,11 @@ function startApp(DATA) {
   // the server already put the cached trip in the page (Home Screen link): show it now, refresh in the background
   else if (boot.pre && boot.pre.meta) { var pre = boot.pre; pre.stale = true; opened(pre, first, creds); }
   else if (lastCopy()) { var lc = lastCopy(); lc.stale = true; opened(lc, lc.cred, creds); }
-  // a link to a trip this device holds a PIN key for opens with that key; otherwise a signed-in phone opens with its session
-  else if (first || (want && creds[want])) { screen('splash'); attempt(first || creds[want], true); }
+  // a signed-in phone opens every trip with its session, so switching to a PIN trip it also holds a key for
+  // keeps the person signed in (JY, 28 Nov 2026). The server falls back to the saved key for trips they aren't on.
   else if (SESSION) { screen('splash'); attempt('s:' + SESSION, true); }
+  // not signed in: a link to a trip this device holds a PIN key for opens with that key
+  else if (first || (want && creds[want])) { screen('splash'); attempt(first || creds[want], true); }
   else if (Object.keys(creds).length) { screen('splash'); attempt('', true); }
   else firstScreen();
 })();
