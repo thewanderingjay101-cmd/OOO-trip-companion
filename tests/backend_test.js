@@ -320,6 +320,13 @@ function tripsSheet(world, withOrganiser) {
   check(o.me && o.me.role === 'Organiser' && !o.deviceKey && Object.keys(o.keys).length === 0, 'signed-in open: me is set, no PIN key is handed out');
   check(JSON.parse(api('openTrip', ['t-one', '1111', {}, false]).result).deviceKey, 'the PIN still opens the trip');
   check(!api('openTrip', ['t-two', S, {}, false]).ok, 'a session cannot open a trip the person is not on');
+  // signed-in phones try the session first for every trip: a trip they aren't on opens with this device's saved key
+  const k2 = 'k:' + w.ctx.deviceKey_(w.ctx.getTrips_().find(t => t.key === 't-two'));
+  o = JSON.parse(api('openTrip', ['t-two', S, { 't-two': k2 }, false]).result);
+  check(!o.me && o.deviceKey === k2.slice(2), 'signed in but not on the trip: the saved key opens it, as a PIN open');
+  check(api('openTrip', ['t-two', S, { 't-two': 'k:wrongwrongwrongwrong' }, false]).error === 'nomember', 'a wrong saved key is still refused');
+  o = JSON.parse(api('openTrip', ['t-one', S, { 't-one': 'k:' + w.ctx.deviceKey_(w.ctx.getTrips_().find(t => t.key === 't-one')) }, false]).result);
+  check(o.me && o.me.role === 'Organiser' && !o.deviceKey, 'a member with a saved key for the trip opens it signed in');
 
   // 8: invite, join, link name, remove, organiser-only
   r = api('invitePeople', ['t-one', S, 'ev@example.com, KA@example.com, bad']);

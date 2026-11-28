@@ -463,7 +463,14 @@ function openTrip(key, cred, saved, fast) {
     if (!session) throw new Error('signin');
     var theirs = myTripsFor_(session.email).map(function (x) { return findTrip_(x.key); }).filter(Boolean);
     if (!key) { var pick = pickTrip_(theirs); if (!pick) throw new Error('notrips'); key = pick.key; }
-    trip = checkAccess_(key, cred);
+    try { trip = checkAccess_(key, cred); }
+    catch (err) {
+      // signed in, but not a member of this trip (a friend's trip shared by PIN only): open it with the key this
+      // device saved for it, so a signed-in phone can try the session first for every trip (JY, 28 Nov 2026)
+      var held = String(err && err.message) === 'nomember' && mine.filter(function (t) { return t.key === key; })[0];
+      if (!held) throw err;
+      trip = checkAccess_(key, String(saved[key]).trim());
+    }
     theirs.forEach(function (t) { if (!mine.some(function (m) { return m.key === t.key; })) mine.push(t); });
   }
   else if (cred) { trip = key ? checkAccess_(key, cred) : tripForPin_(trips, cred); ACCESS = ACCESS || { kind: 'pin' }; }
