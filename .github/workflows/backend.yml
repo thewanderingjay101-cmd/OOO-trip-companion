@@ -43,6 +43,8 @@ jobs:
         run: python3 -I tests/parser_parity_test.py
       - name: Email Worker test (reading a forwarded booking, task 41)
         run: node tests/worker_test.mjs
+      - name: Start a trip test (where and when filled in from a pasted plan)
+        run: node tests/start_trip_test.js
 
   # Each pull request from this repo updates the TEST backend (never the live one), so /beta/ runs the PR's code.
   test-backend:

@@ -807,6 +807,10 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .rchip.vw { background: var(--good-soft); color: var(--good); }
 .tv-f input { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); box-sizing: border-box; min-width: 0; }
 .newtrip .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.newtrip .row2 > * { min-width: 0; }
+/* iOS Safari gives date inputs their own width and ignores width:100%, so First day / Last day overlapped and spilled out of the card (JY 27 Nov 2026) */
+.newtrip input[type=date] { -webkit-appearance: none; appearance: none; display: block; width: 100%; max-width: 100%; min-width: 0; min-height: 44px; text-align: left; }
+.newtrip input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .gate.newtrip input { letter-spacing: 0; font-size: 16px; min-width: 0; }
 .newtrip textarea { resize: vertical; line-height: 1.4; }
 .newtrip input[type=file] { padding: 8px; font-size: 14px; }
@@ -4300,15 +4304,81 @@ function startApp(DATA) {
       if (p.auto || !p.label) { p.label = stLabel(p.name); p.auto = true; }
     });
   }
+  /* I already have a plan: fill in where and when from the pasted text (or a .txt file) on the phone, no Claude.
+     Only empty boxes are filled, and the person checks them on the next step. PDFs, Word files and photos are read later by the draft task. */
+  var ST_CITIES = {
+    'Tokyo': 'Japan', 'Osaka': 'Japan', 'Kyoto': 'Japan', 'Nara': 'Japan', 'Kobe': 'Japan', 'Kansai': 'Japan', 'Hokkaido': 'Japan', 'Sapporo': 'Japan', 'Fukuoka': 'Japan', 'Okinawa': 'Japan', 'Nagoya': 'Japan', 'Hiroshima': 'Japan',
+    'Seoul': 'South Korea', 'Busan': 'South Korea', 'Jeju': 'South Korea', 'Taipei': 'Taiwan', 'Kaohsiung': 'Taiwan', 'Taichung': 'Taiwan',
+    'Shanghai': 'China', 'Beijing': 'China', 'Chengdu': 'China', 'Shenzhen': 'China', 'Guangzhou': 'China', 'Macau': 'China',
+    'Bangkok': 'Thailand', 'Phuket': 'Thailand', 'Chiang Mai': 'Thailand', 'Krabi': 'Thailand', 'Koh Samui': 'Thailand', 'Pattaya': 'Thailand',
+    'Da Nang': 'Vietnam', 'Danang': 'Vietnam', 'Hoi An': 'Vietnam', 'Hanoi': 'Vietnam', 'Ho Chi Minh': 'Vietnam', 'Saigon': 'Vietnam', 'Nha Trang': 'Vietnam', 'Phu Quoc': 'Vietnam', 'Ha Long': 'Vietnam',
+    'Kuala Lumpur': 'Malaysia', 'Penang': 'Malaysia', 'Langkawi': 'Malaysia', 'Malacca': 'Malaysia', 'Melaka': 'Malaysia', 'Ipoh': 'Malaysia', 'Kota Kinabalu': 'Malaysia',
+    'Bali': 'Indonesia (Bali)', 'Ubud': 'Indonesia (Bali)', 'Batam': 'Indonesia (Batam, Jakarta)', 'Bintan': 'Indonesia (Batam, Jakarta)', 'Jakarta': 'Indonesia (Batam, Jakarta)',
+    'Manila': 'Philippines', 'Cebu': 'Philippines', 'Boracay': 'Philippines', 'Palawan': 'Philippines', 'Siem Reap': 'Cambodia', 'Phnom Penh': 'Cambodia',
+    'Sydney': 'Australia (Sydney, Melbourne)', 'Melbourne': 'Australia (Sydney, Melbourne)', 'Perth': 'Australia (Perth)', 'Auckland': 'New Zealand', 'Queenstown': 'New Zealand',
+    'London': 'United Kingdom', 'Edinburgh': 'United Kingdom', 'Paris': 'France', 'Nice': 'France', 'Rome': 'Italy', 'Milan': 'Italy', 'Florence': 'Italy', 'Venice': 'Italy',
+    'Barcelona': 'Spain', 'Madrid': 'Spain', 'Munich': 'Germany', 'Berlin': 'Germany', 'Zurich': 'Switzerland', 'Lucerne': 'Switzerland', 'Interlaken': 'Switzerland', 'Istanbul': 'Turkey', 'Cappadocia': 'Turkey',
+    'Los Angeles': 'USA (West Coast)', 'San Francisco': 'USA (West Coast)', 'Seattle': 'USA (West Coast)', 'New York': 'USA (East Coast)', 'Boston': 'USA (East Coast)', 'Orlando': 'USA (East Coast)'
+  };
+  var ST_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+  function stGleanText(text, today) {
+    var t = String(text || '').slice(0, 20000), out = {}, ds = [], yl = [];
+    var M = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+    function iso(y, m, d) {
+      var dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.getUTCMonth() === m - 1 && d >= 1 ? dt.toISOString().slice(0, 10) : '';
+    }
+    function mon(w) { return ST_MON[w.toLowerCase().slice(0, 3)] || 0; }
+    var re, m;
+    re = new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+' + M + '\\b(?!\\.?\\s+\\d{1,2}\\b)\\.?(?:,?\\s+(\\d{4}))?\\b', 'gi');  // "Day 1 Jan 15" is 15 Jan
+    while ((m = re.exec(t))) (m[3] ? ds : yl).push([+m[3] || 0, mon(m[2]), +m[1]]);
+    re = new RegExp('\\b' + M + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?', 'gi');
+    while ((m = re.exec(t))) (m[3] ? ds : yl).push([+m[3] || 0, mon(m[1]), +m[2]]);
+    re = /\b(20\d\d)-(\d\d)-(\d\d)\b/g;
+    while ((m = re.exec(t))) ds.push([+m[1], +m[2], +m[3]]);
+    if (!ds.length && yl.length) {  // no year written: the next time that date comes round
+      var ty = +today.slice(0, 4);
+      ds = yl.map(function (x) { var a = iso(ty, x[1], x[2]); return [a && a < today ? ty + 1 : ty, x[1], x[2]]; });
+    }
+    var all = ds.map(function (x) { return iso(x[0], x[1], x[2]); }).filter(function (x) { return x && x >= today; }).sort();
+    if (all.length) {
+      var a = all[0], b = all[all.length - 1];
+      if ((Date.parse(b) - Date.parse(a)) / 86400000 <= 30) { out.start = a; out.end = b; }
+    }
+    var best = -1;
+    Object.keys(ST_CITIES).forEach(function (c) {
+      var i = t.search(new RegExp('\\b' + c.replace(/ /g, '\\s*') + '\\b', 'i'));
+      if (i > -1 && (best < 0 || i < best)) { best = i; out.name = c === 'Danang' ? 'Da Nang' : c; out.country = ST_CITIES[c]; }
+    });
+    if (!out.country) Object.keys(ST_COUNTRIES).forEach(function (k) {
+      var base = k.replace(/ \(.*\)$/, ''), i = t.search(new RegExp('\\b' + base + '\\b', 'i'));
+      if (i > -1 && (best < 0 || i < best)) { best = i; out.country = k; }
+    });
+    return out;
+  }
+  function stGlean() {
+    var text = st.plan || '';
+    if (st.file && st.file.mime === 'text/plain') {
+      try { text += '\n' + decodeURIComponent(escape(atob(st.file.data))); } catch (e) { }
+    }
+    var g = stGleanText(text, new Date().toISOString().slice(0, 10)), got = [];
+    ['name', 'country', 'start', 'end'].forEach(function (k) { if (g[k] && !st[k]) { st[k] = g[k]; got.push(k); } });
+    st.gleaned = got.length ? 'We filled in what we found in your plan. Check it and change anything that\'s off.' :
+      st.file && !String(st.plan || '').trim() ? 'We read your file properly when we write the draft. For now, tell us where and when.' : '';
+  }
   var ST_LIKES = ['Food', 'Temples and shrines', 'Museums', 'Nature', 'Shopping', 'Nightlife', 'Theme parks', 'Hot springs', 'Kids', 'Photo spots'];
-  function stLast() { return st && st.door !== 'blank' ? 5 : 4; }
+  // Which screen each step shows (JY 27 Nov 2026: I already have a plan starts with the plan, then the trip details filled in from it)
+  var ST_FLOW = { blank: ['trip', 'people', 'groups', 'access'], plan: ['trip', 'people', 'groups', 'access', 'brief'], upload: ['upload', 'trip', 'people', 'groups', 'access'] };
+  function stFlow() { return ST_FLOW[st && st.door] || ST_FLOW.blank; }
+  function stV() { return st && st.step ? stFlow()[st.step - 1] : ''; }
+  function stLast() { return stFlow().length; }
   function stWeakPin(p) { return /^(\d)\1{3}$/.test(p) || '0123456789'.indexOf(p) >= 0 || '9876543210'.indexOf(p) >= 0; }
   function stNewPin() { var p; do { p = String(1000 + Math.floor(Math.random() * 9000)); } while (stWeakPin(p)); return p; }
   function stPeople() { return st.people.filter(function (p) { return p.name; }); }
   function stGroupOf(p) { var g = st.groups[p.g]; return g && g.name ? g.name : ''; }
   function stCountry() { return ST_COUNTRIES[st.country] || null; }
   function stCheck() {
-    if (st.step === 1) {
+    if (stV() === 'trip') {
       if (!st.name) return 'Where are you going? A city or region is enough.';
       if (!st.country) return 'Pick the country.';
       if (st.country === 'Other' && !/^[A-Za-z]{3}$/.test(st.local)) return 'Type the local currency as 3 letters, like JPY.';
@@ -4316,7 +4386,7 @@ function startApp(DATA) {
       if (st.end < st.start) return 'The last day is before the first day.';
       if ((Date.parse(st.end) - Date.parse(st.start)) / 86400000 > 30) return 'Trips can be up to 31 days.';
     }
-    if (st.step === 2) {
+    if (stV() === 'people') {
       var ppl = st.people.filter(function (p) { return p.name || p.email || p === st.people[0]; });
       if (!st.people[0].name) return 'Add your own name first.';
       var seen = {}, emails = {}, groups = [], bad = '';
@@ -4331,12 +4401,12 @@ function startApp(DATA) {
       });
       if (bad) return bad;
     }
-    if (st.step === 5 && st.door === 'upload' && !st.file && !String(st.plan || '').trim()) return 'Add a file or paste your plan.';
-    if (st.step === 4 && st.access === 'pin') {
+    if (stV() === 'upload' && !st.file && !String(st.plan || '').trim()) return 'Add a file or paste your plan.';
+    if (stV() === 'access' && st.access === 'pin') {
       if (!/^\d{4}$/.test(st.pin)) return 'The trip PIN needs 4 digits.';
       if (stWeakPin(st.pin)) return 'That PIN is easy to guess. Try another.';
     }
-    if (st.step === 3 && st.groups.length) {
+    if (stV() === 'groups' && st.groups.length) {
       var names = {}, gbad = '';
       st.groups.forEach(function (g, gi) {
         if (gbad) return;
@@ -4361,14 +4431,14 @@ function startApp(DATA) {
         '<p class="hint">Set up the trip, its plan and the shared expenses in about a minute. Then invite the flock.</p>' +
         (r.draft ? '<button type="button" class="btn duck" data-st-door="plan" style="justify-content:center;min-height:48px">Plan it for me</button>' +
           '<button type="button" class="btn" data-st-door="upload" style="justify-content:center;min-height:48px">I already have a plan</button>' +
-          '<button type="button" class="linkbtn" data-st-door="blank" style="align-self:center">Start with a blank plan</button>' :
+          '<button type="button" class="linkbtn" data-st-door="blank" style="align-self:center">Set up the trip without a plan</button>' :
           '<button type="button" class="btn duck" data-st-next style="justify-content:center;min-height:48px">Start a trip</button>') +
         '<p class="alt">Got a link or PIN from your organiser? <a href="' + esc(location.pathname + '?add=1') + '">Join a trip</a></p></section>';
       if (!(r.trips && r.trips.length)) h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
     } else {
       h += '<form class="section gate newtrip" id="st" novalidate><p class="st-step">Step ' + st.step + ' of ' + stLast() + '</p>';
-      if (st.step === 1) {
-        h += '<h3>The trip</h3>' +
+      if (stV() === 'trip') {
+        h += '<h3>The trip</h3>' + (st.gleaned ? '<p class="hint">' + esc(st.gleaned) + '</p>' : '') +
           '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="40" value="' + esc(st.name) + '">' +
           '<label class="st-l" for="st-c">Country</label><select id="st-c" name="country"><option value="">Pick one</option>' +
           Object.keys(ST_COUNTRIES).concat(['Other']).map(function (k) { return '<option' + (k === st.country ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
@@ -4377,7 +4447,7 @@ function startApp(DATA) {
             c ? '<p class="hint">Money in ' + c[0] + ', times in ' + esc(c[1].split('/').pop().replace(/_/g, ' ')) + ' time.</p>' : '') +
           '<div class="row2"><label class="st-l">First day<input name="start" type="date" value="' + esc(st.start) + '"></label>' +
           '<label class="st-l">Last day<input name="end" type="date" value="' + esc(st.end) + '"></label></div>';
-      } else if (st.step === 2) {
+      } else if (stV() === 'people') {
         h += '<h3>Who\'s coming?</h3><p class="hint">Label: how they show on the expense sheet. Email: optional, to invite them.</p>' +
           st.people.map(function (p, i) {
             return '<div class="st-p" data-p="' + i + '"><div class="st-ph"><b>' + (i ? 'Traveller ' + (i + 1) : 'You') + '</b>' +
@@ -4388,7 +4458,7 @@ function startApp(DATA) {
                 '<p class="hint" style="margin:0">' + esc(r.email) + ' · organiser</p>') + '</div>';
           }).join('') +
           (st.people.length < stLim().max ? '<button type="button" class="btn" data-st-add style="align-self:flex-start">＋ Add someone</button>' : '<p class="hint">That\'s ' + stLim().max + ', the most one expense sheet holds.</p>');
-      } else if (st.step === 3) {
+      } else if (stV() === 'groups') {
         var pp = stPeople();
         h += '<h3>Who pays together? <span class="st-opt">Optional</span></h3>' +
           '<ul class="st-pts"><li>For couples or families who share costs</li>' + (stLim().groups ? '<li>Up to ' + stLim().groups + ' groups</li>' : '') + '<li>Anyone not in a group pays for themselves</li></ul>' +
@@ -4401,7 +4471,7 @@ function startApp(DATA) {
               }).join('') + '</div></div>';
           }).join('') +
           (!stLim().groups || st.groups.length < stLim().groups ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
-      } else if (st.step === 5 && st.door === 'plan') {
+      } else if (stV() === 'brief') {
         var B = st.brief;
         h += '<h3>What should we plan?</h3><p class="hint">A few words is enough. We write the days, vetted food picks and placeholders for flights and hotels.</p>' +
           '<p class="st-l">Pace</p><div class="st-chips" role="group" aria-label="Pace">' + [['relaxed', 'Relaxed'], ['balanced', 'Balanced'], ['packed', 'Packed']].map(function (o) {
@@ -4413,8 +4483,8 @@ function startApp(DATA) {
             return '<button type="button" class="st-chip' + (B.budget === o ? ' on' : '') + '" data-st-budget="' + o + '" aria-pressed="' + (B.budget === o) + '">' + o + '</button>'; }).join('') + '</div>' +
           '<label class="st-l" for="st-fo">Food notes (optional)</label><input id="st-fo" name="food" maxlength="300" placeholder="e.g. no raw fish, one vegetarian" value="' + esc(B.food) + '">' +
           '<label class="st-l" for="st-no">Anything else (optional)</label><textarea id="st-no" name="notes" rows="2" maxlength="600" placeholder="e.g. travelling with a toddler, no early starts">' + esc(B.notes) + '</textarea>';
-      } else if (st.step === 5) {
-        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps.</p>' +
+      } else if (stV() === 'upload') {
+        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps. If you paste it, we fill in where and when for you.</p>' +
           '<label class="st-l" for="st-up">File (optional)</label><input id="st-up" name="file" type="file" accept=".pdf,.docx,.txt,image/*,application/pdf,text/plain">' +
           (st.file ? '<p class="hint" style="margin:0">' + esc(st.file.name) + ' is ready.</p>' : '') +
           '<label class="st-l" for="st-pl">Or paste it (optional)</label><textarea id="st-pl" name="plan" rows="7" maxlength="20000" placeholder="Day 1: land 3pm, check in near Shinjuku…">' + esc(st.plan) + '</textarea>';
@@ -4443,7 +4513,7 @@ function startApp(DATA) {
       }
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
-        (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : st.step === 3 && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
+        (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
     }
     yourtrips.innerHTML = h;
     screen('trips');
@@ -4485,6 +4555,7 @@ function startApp(DATA) {
     var bad = stCheck();
     if (bad) { st.msg = bad; stDraw(); return; }
     st.msg = '';
+    if (stV() === 'upload') stGlean();
     if (st.step < stLast()) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if (st.busy) return;
     var c = stCountry(), ppl = st.people.filter(function (p) { return p.name; });
@@ -4500,7 +4571,7 @@ function startApp(DATA) {
         st.msg = ({ badtrip: 'Check the dates, currency and time zone.', badpeople: 'Check the names and labels: each label can only be used once.',
           toomanygroups: 'The expense sheet splits between up to 3 groups.', pintaken: 'Another trip already uses that PIN. Try another.', badpin: 'Pick a 4-digit PIN that isn\'t easy to guess.', notemplate: 'Trip setup isn\'t switched on yet.',
           notallowed: 'Starting trips isn\'t open to this email yet.', toomany: 'That\'s a lot of new trips today. Try again tomorrow.',
-          draftoff: 'Writing drafts isn\'t switched on yet. Go back and start with a blank plan.', badfile: 'That file can\'t be read. Send a PDF, Word file, photo or text.',
+          draftoff: 'Writing drafts isn\'t switched on yet. Go back and set up the trip without a plan.', badfile: 'That file can\'t be read. Send a PDF, Word file, photo or text.',
           toobig: 'That file is too big. Send something under 5 MB, or paste the text.', empty: 'Add a file or paste your plan.' })[code] ||
           'Couldn\'t set up the trip.' + refText(err);
         stDraw();
