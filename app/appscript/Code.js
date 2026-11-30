@@ -281,6 +281,7 @@ var API_FNS = {
   receiveBooking: function (a) { return receiveBooking(a[0], a[1], a[2], a[3], a[4], a[5]); },
   listBookings: function (a) { return listBookings(a[0], a[1], a[2]); },
   getBooking: function (a) { return getBooking(a[0], a[1], a[2], a[3]); },
+  claimBooking: function (a) { return claimBooking(a[0], a[1], a[2]); },
   setBookingVisibility: function (a) { return setBookingVisibility(a[0], a[1], a[2], a[3]); },
   setBookingSettings: function (a) { return setBookingSettings(a[0], a[1], a[2], a[3], a[4]); },
   // a first draft (Draft.js, tasks 25b to 29)
