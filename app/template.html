@@ -253,19 +253,12 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .wxd .lo { opacity: .7; }
 .wxd .rn { font-size: 11px; font-weight: 600; color: var(--good); min-height: 14px; }
 .wxd.today .rn { color: inherit; }
-.wx-cities { display: flex; flex-direction: column; }
-.wx-c { border-top: 1px solid var(--line); }
-.wx-c:first-child { border-top: 0; }
-.wx-c.open { padding-bottom: 10px; }
-.wx-city { width: 100%; display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 10px 0; font: inherit; font-size: 14px; color: var(--ink-3); cursor: pointer; text-align: left; min-height: 44px; }
-.wx-c:first-child .wx-city { padding-top: 2px; }
-.wx-cn { display: flex; flex-direction: column; flex: none; }
-.wx-cn b { color: var(--ink); font-weight: 600; }
-.wx-cn span { font-size: 12px; }
-.wx-cs { flex: 1; text-align: right; color: var(--ink-2); }
-.wx-chev { flex: none; margin-left: auto; display: flex; transition: transform .15s; }
-.wx-c:not(.open) .wx-cs + .wx-chev { margin-left: 0; }
-.wx-c.open .wx-chev { transform: rotate(180deg); }
+.wx-pick { position: relative; display: inline-flex; align-items: center; gap: 4px; background: var(--chip); color: var(--on-chip); border-radius: 999px; padding: 0 10px 0 12px; min-height: 32px; font-size: 13px; font-weight: 600; }
+.wx-pick select { appearance: none; -webkit-appearance: none; field-sizing: content; background: none; border: 0; font: inherit; color: inherit; padding: 6px 0; margin: 0; cursor: pointer; }
+.wx-pick select:focus-visible { outline: none; }
+.wx-pick:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.wx-pick svg { pointer-events: none; flex: none; }
+.wx-when { margin-top: -6px !important; }
 .wx-tip { font-size: 14px; color: var(--ink-2); margin: 0; }
 .wx-src { font-size: 12px; color: var(--ink-3); margin: -8px 0 0; }
 .gtk { display: flex; flex-direction: column; }
@@ -1811,48 +1804,41 @@ function startApp(DATA) {
       '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
       '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
   }
-  // a closed city's line: "☁️ 3–9°C, rain likely"
-  function wxCitySum(ds, past) {
-    var hi = Math.max.apply(null, ds.map(function (x) { return x.hi; })), lo = Math.min.apply(null, ds.map(function (x) { return x.lo; }));
-    var cs = ds.map(function (x) { return x.c; }).sort(function (a, b) { return a - b; });
-    var wet = past ? ds.filter(function (x) { return x.mm >= 1; }).length : ds.filter(function (x) { return !x.typ && x.rain >= 50; }).length;
-    var typWet = past ? 0 : ds.filter(function (x) { return x.typ && x.rain >= 50; }).length;
-    return wxEmoji(cs[Math.floor(cs.length / 2)]) + ' ' + tRange(lo, hi) +
-      (past ? (wet ? ', rain on ' + wet + (wet === 1 ? ' day' : ' days') : ', dry') : wet ? ', rain likely' : typWet ? ', rain common' : '');
+  /* Multi-city trips (JY 30 Nov 2026): a small city picker in the Weather heading picks the city that Weather and
+     Good to know show. It lists the cities still to come (every city after the trip) and starts on the city the trip is
+     in today, else the next one, else the first. The pick is kept for this visit only. */
+  function wxPicked() {
+    var W = state.wx, ST = wxStopsNow();
+    if (!ST) return null;
+    var today = tokyoToday(), list = ST.filter(function (s) { return W.past || s.to >= today; });
+    if (!list.length) list = ST;
+    var hit = list.filter(function (s) { return s.loc === state.wxCity; })[0];
+    return { list: list, s: hit || list.filter(function (s) { return !W.past && s.from <= today; })[0] || list[0] };
   }
   function weatherHtml() {
     if (state.wx === undefined) loadWeather();
-    var W = state.wx, today = tokyoToday(), OWs = [], ST = wxStopsNow();
+    var W = state.wx, today = tokyoToday(), PK = wxPicked(), OW;
     if (!W || !W.days) return '';
     function keep(x) { return W.past || x.d >= today; }
-    var ds = W.days.filter(keep);
+    var ds = (PK ? PK.s.days || [] : W.days).filter(keep), right;
     if (!ds.length) return '';
-    var body;
-    if (ST) {
-      // multi-city (JY 30 Nov 2026): one row per city still to come, tapped to open its days. The city the trip is in
-      // today (else the next one, or the first after the trip) starts open; closed ones show a one-line summary.
-      var shown = ST.map(function (s, i) { return { s: s, i: i, sd: (s.days || []).filter(keep) }; }).filter(function (o) { return o.sd.length; });
-      var cur = shown.filter(function (o) { return !W.past && o.s.from <= today && today <= o.s.to; })[0] || shown[0];
-      body = '<div class="wx-cities">' + shown.map(function (o) {
-        var open = state.wxOpen && o.i in state.wxOpen ? state.wxOpen[o.i] : o === cur;
-        return '<div class="wx-c' + (open ? ' open' : '') + '"><button type="button" class="wx-city" data-wxcity="' + o.i + '" aria-expanded="' + open + '">' +
-          '<span class="wx-cn"><b>' + esc(o.s.loc) + '</b><span>' + esc(shortRange(o.s.from, o.s.to)) + '</span></span>' +
-          (open ? '' : '<span class="wx-cs">' + esc(wxCitySum(o.sd, W.past)) + '</span>') + '<span class="wx-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></button>' +
-          (open ? '<div class="wx" role="list" aria-label="' + esc(o.s.loc) + '">' + o.sd.map(function (x) { return wxTile(x, W, today); }).join('') + '</div>' : '') + '</div>';
-      }).join('') + '</div>';
-      shown.forEach(function (x) { var o = officialWx(stopText(x.s), x.s.tz); if (o && OWs.indexOf(o) < 0) OWs.push(o); });
+    if (PK) {
+      OW = officialWx(stopText(PK.s), PK.s.tz);
+      right = PK.list.length > 1 ? '<label class="wx-pick"><select data-wxpick aria-label="City">' + PK.list.map(function (s) {
+        return '<option value="' + esc(s.loc) + '"' + (s === PK.s ? ' selected' : '') + '>' + esc(s.loc) + '</option>';
+      }).join('') + '</select><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></label>' :
+        '<span class="hint" style="margin:0">' + esc(PK.s.loc) + '</span>';
     } else {
-      body = '<div class="wx" role="list">' + ds.map(function (x) { return wxTile(x, W, today); }).join('') + '</div>';
-      var OW = officialWx(); if (OW) OWs.push(OW);
+      OW = officialWx();
+      right = '<span class="hint" style="margin:0">' + esc(W.loc) + '</span>';
     }
-    var links = OWs.map(function (o) { return '<a href="' + esc(o[2]) + '" target="_blank" rel="noopener">' + esc(o[1]) + '</a>'; });
-    return '<section class="section"><div class="sec-h"><h3>' + (W.past ? 'Weather on the trip' : 'Weather') + '</h3><span class="hint" style="margin:0">' + esc(W.loc) + '</span></div>' +
-      body +
+    return '<section class="section"><div class="sec-h"><h3>' + (W.past ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
+      (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(shortRange(PK.s.from, PK.s.to)) + '</p>' : '') +
+      '<div class="wx" role="list">' + ds.map(function (x) { return wxTile(x, W, today); }).join('') + '</div>' +
       '<p class="wx-tip">' + esc(W.past ? wxPastTip(ds) : wxTip(ds)) + '</p>' +
       '<p class="wx-src">' + (W.past ? 'The weather each day actually had.' : (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') +
-        (links.length ? ' Official forecast' + (links.length > 1 ? 's' : '') + ' and warnings: ' + andList(links) + '.' : '')) + '</p></section>';
+        (OW ? ' Official forecast and warnings: <a href="' + esc(OW[2]) + '" target="_blank" rel="noopener">' + esc(OW[1]) + '</a>.' : '')) + '</p></section>';
   }
-
 
   /* ---------- Good to know: time difference (from this phone), the group's exchange rate, plugs ---------- */
   var PLUGS = [
@@ -1953,56 +1939,43 @@ function startApp(DATA) {
     } catch (e) { return cur + ' ' + n.toFixed(2); }
   }
   function goodToKnowHtml() {
-    var rows = [], ST = wxStopsNow();
+    // multi-city trips: the city picked in the Weather heading (JY 30 Nov 2026)
+    var rows = [], PK = wxPicked(), PS = PK && PK.s, where = PS ? PS.loc : META.place, ptz = PS ? PS.tz : TZ;
+    var txt = PS ? stopText(PS) : ((META.place || '') + ' ' + (META.name || '')).toLowerCase();
     try {
       var now = new Date(), d = new Date();
       function off(tz) { var p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(d), o = {}; p.forEach(function (x) { o[x.type] = +x.value; }); return (Date.UTC(o.year, o.month - 1, o.day, o.hour % 24, o.minute) - d.getTime()) / 36e5; }
-      var mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      function timeRow(tz, where) {
-        var diff = Math.round((off(tz) - off(mine)) * 4) / 4, n = Math.abs(diff);
-        var clock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
-        var hrs = n % 1 ? n + ' hours' : n === 1 ? '1 hour' : n + ' hours';
-        return ['🕐', diff ? '<b>' + hrs + ' ' + (diff > 0 ? 'ahead' : 'behind') + '</b> of your time. Now ' + clock + (where ? ' in ' + esc(where) : ' there') + '.' :
-          '<b>Same time</b> as your phone. Now ' + clock + (where && ST ? ' in ' + esc(where) : '') + '.'];
-      }
-      // multi-city: one line per time difference, naming its cities
-      var groups = [];
-      if (ST) ST.forEach(function (s) {
-        var o = off(s.tz), g = groups.filter(function (x) { return x.o === o; })[0];
-        if (!g) groups.push(g = { o: o, tz: s.tz, names: [] });
-        if (g.names.indexOf(s.loc) < 0) g.names.push(s.loc);
-      });
-      if (groups.length > 1) groups.forEach(function (g) { rows.push(timeRow(g.tz, andList(g.names))); });
-      else rows.push(timeRow(TZ, META.place));
+      var mine = Intl.DateTimeFormat().resolvedOptions().timeZone, diff = Math.round((off(ptz) - off(mine)) * 4) / 4, n = Math.abs(diff);
+      var clock = new Intl.DateTimeFormat('en-GB', { timeZone: ptz, hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+      var hrs = n % 1 ? n + ' hours' : n === 1 ? '1 hour' : n + ' hours';
+      rows.push(['🕐', diff ? '<b>' + hrs + ' ' + (diff > 0 ? 'ahead' : 'behind') + '</b> of your time. Now ' + clock + (where ? ' in ' + esc(where) : ' there') + '.' :
+        '<b>Same time</b> as your phone. Now ' + clock + '.']);
     } catch (e) {}
     var F = localFx();
-    var curs = [];
-    if (ST) ST.forEach(function (s) { var c = tripCurrency(stopText(s), s.tz); if (c && c !== F.base && curs.indexOf(c) < 0) curs.push(c); });
-    if (curs.length > 1) {
-      // multi-currency (JY 30 Nov 2026): the group's own rate where it has expenses in that currency, else today's
-      var spot = spotFx(F.base, curs.filter(function (c) { return !F.all[c]; })), got = [], own = 0;
-      curs.forEach(function (c) { var r = F.all[c] || spot[c]; if (r) { got.push(fxMoney(c, r)); if (F.all[c]) own++; } });
-      if (got.length) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(got.join(' · ')) + '</b>, ' +
-        (!own ? 'today\'s rates.' : own === got.length ? 'from the group\'s expenses.' : 'from the group\'s expenses where it has some, else today\'s rates.')]);
+    if (PS) {
+      // the picked city's currency: the group's own rate once it has expenses in it, else today's
+      var pc = tripCurrency(txt, ptz);
+      if (pc && pc !== F.base) {
+        if (F.all[pc]) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(pc, F.all[pc])) + '</b>, from the group\'s expenses.']);
+        else {
+          // one call fetches every city's currency, so switching cities needs no new call
+          var want = []; PK.list.concat(wxStopsNow()).forEach(function (x) { var c = tripCurrency(stopText(x), x.tz); if (c && c !== F.base && want.indexOf(c) < 0) want.push(c); });
+          var ps = spotFx(F.base, want)[pc]; if (ps) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(pc, ps)) + '</b>, today\'s rate.']); }
+      }
     } else if (F.local) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(F.local, F.rate)) + '</b>, from the group\'s expenses.']);
     else {
       // no foreign-currency expenses yet (before the trip, or early on): today's rate for the trip's local currency
-      var cur = curs[0] || tripCurrency(), S = cur && cur !== F.base ? spotFx(F.base, [cur])[cur] : null;
+      var cur = tripCurrency(), S = cur && cur !== F.base ? spotFx(F.base, [cur])[cur] : null;
       if (S) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(cur, S)) + '</b>, today\'s rate.']);
     }
-    function plugFor(txt) { for (var i = 0; i < PLUGS.length; i++) if (PLUGS[i][0].test(txt)) return PLUGS[i]; return null; }
-    function plugRow(p, where) { return ['🔌', '<b>' + p[1] + '</b>, ' + p[2] + (where ? ' in ' + esc(where) : '') + '.' + (/G\b/.test(p[1]) ? '' : ' Bring an adapter.')]; }
-    var plugs = [];
-    if (ST) ST.forEach(function (s) {
-      var p = plugFor(stopText(s)); if (!p) return;
-      var g = plugs.filter(function (x) { return x.p === p; })[0];
-      if (!g) plugs.push(g = { p: p, names: [] });
-      var nm = s.country || s.loc; if (g.names.indexOf(nm) < 0) g.names.push(nm);
-    });
-    if (plugs.length > 1) plugs.forEach(function (g) { rows.push(plugRow(g.p, andList(g.names.map(function (n) { return /^united /i.test(n) ? 'the ' + n : n; })))); });
-    else { var p1 = plugFor(((META.place || '') + ' ' + (META.name || '')).toLowerCase()) || (plugs[0] && plugs[0].p); if (p1) rows.push(plugRow(p1, '')); }
+    for (var i = 0; i < PLUGS.length; i++) if (PLUGS[i][0].test(txt)) {
+      var p = PLUGS[i];
+      rows.push(['🔌', '<b>' + p[1] + '</b>, ' + p[2] + '.' + (/G\b/.test(p[1]) ? '' : ' Bring an adapter.')]);
+      break;
+    }
     if (!rows.length) return '';
-    return '<section class="section"><h3>Good to know</h3><div class="gtk">' + rows.map(function (r) {
+    return '<section class="section">' + (PS ? '<div class="sec-h"><h3>Good to know</h3><span class="hint" style="margin:0">' + esc(PS.loc) + '</span></div>' : '<h3>Good to know</h3>') +
+      '<div class="gtk">' + rows.map(function (r) {
       return '<div class="gtk-row"><span class="i" aria-hidden="true">' + r[0] + '</span><span>' + r[1] + '</span></div>';
     }).join('') + '</div></section>';
   }
@@ -3550,6 +3523,10 @@ function startApp(DATA) {
       render();
     });
   }
+  // the Weather heading's city picker (multi-city trips): Weather and Good to know follow it
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.matches && e.target.matches('[data-wxpick]')) { state.wxCity = e.target.value; render(); }
+  });
   document.addEventListener('change', function (e) {
     if (!e.target || e.target.id !== 'trip-pic-file' || !e.target.files || !e.target.files[0]) return;
     var rd = new FileReader();
@@ -3921,8 +3898,6 @@ function startApp(DATA) {
     if (nav) { e.preventDefault(); goTab(nav.getAttribute('href').slice(1)); return; }
     if (e.target.closest('#chat-hist')) { e.preventDefault(); goTab(state.tab === 'requests' ? (state.from || 'plan') : 'requests'); return; }
     if (e.target.closest('[data-ovmore]')) { state.ovMore = !state.ovMore; render(); return; }
-    var wxc = e.target.closest('[data-wxcity]');
-    if (wxc) { state.wxOpen = state.wxOpen || {}; state.wxOpen[wxc.getAttribute('data-wxcity')] = wxc.getAttribute('aria-expanded') !== 'true'; render(); return; }
     var go = e.target.closest('[data-go]');
     if (go) { e.preventDefault(); goTab(go.getAttribute('data-go')); return; }
     var b = e.target.closest('[data-day]');
