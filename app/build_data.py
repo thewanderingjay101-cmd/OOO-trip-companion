@@ -14,6 +14,9 @@ import json, re, sys, datetime, os
 TYPE_WORDS = {
     'activity': 'Activity', 'activity (confirmed)': 'Activity', 'activity / shopping': 'Shopping',
     'lunch': 'Meal', 'dinner': 'Meal', 'breakfast': 'Meal', 'snack': 'Snack', 'coffee': 'Snack',
+    # type words drafted plans use (30 Nov 2026): the row's kind comes from them like the ones above
+    'flight': 'Flight', 'departure': 'Flight', 'arrival': 'Flight', 'hotel': 'Hotel',
+    'train': 'Drive', 'transport': 'Drive', 'transfer': 'Drive', 'car': 'Drive', 'shopping': 'Shopping', 'show': 'Activity',
 }
 MEAL_LABEL = {'lunch': 'Lunch', 'dinner': 'Dinner', 'breakfast': 'Breakfast', 'snack': 'Snack', 'coffee': 'Coffee'}
 
@@ -141,12 +144,18 @@ def infer_kind(name, type_word):
     return 'Activity'
 
 
+# a drafted plan's "[Yours]" / "[Added]" tags, left out of Bookings' flight and hotel lines
+SRC_RE = re.compile(r'\s*\[(?:yours|added)\]', re.I)
+CHECKIN_RE = re.compile(r'^check[\s-]?in\b(?:\s+to\s+hotel)?(?:\s*[:\-\u2013]\s*|\s+(?:at|to)\s+|\s*$)', re.I)
+
+
 def parse_activity(paras):
     """Split the activity cell into a main option + backups."""
     item = {'type_word': None, 'name': '', 'info': [], 'details': [], 'backups': []}
     cur = item
     idx = 0
-    if paras and paras[0]['bold'] and paras[0]['text'].lower().rstrip(':') in TYPE_WORDS:
+    # the type word is bold in the Kansai layout; a plain one counts too when a name follows it
+    if paras and (paras[0]['bold'] or len(paras) > 1) and paras[0]['text'].lower().rstrip(':') in TYPE_WORDS:
         item['type_word'] = paras[0]['text'].rstrip(':')
         idx = 1
     for p in paras[idx:]:
@@ -407,13 +416,15 @@ def build_trip(plan):
             n = it['name']
             if it['kind'] == 'Flight':
                 fl = {'date': day['label'], 'weekday': day['weekday'][:3], 'time': it['time'], 'name': n,
-                      'detail': ' '.join(t for t in (''.join(s['t'] for s in d['segs']) for d in it['details']) if not is_book_line(t))}
+                      'detail': SRC_RE.sub('', ' '.join(t for t in (''.join(s['t'] for s in d['segs']) for d in it['details']) if not is_book_line(t)))}
                 fb = book_lines(it)
                 if fb:
                     fl['book'] = fb
                 flights.append(fl)
-            if n.lower().startswith('check-in to hotel'):
-                hn = next((''.join(s['t'] for s in d['segs']) for d in it['details'] if d.get('heading')), n)
+            # "Check-in to hotel" (Kansai layout), or a Hotel row named "Check in: <hotel>" / "Check-in at <hotel>"
+            if n.lower().startswith('check-in to hotel') or (it['kind'] == 'Hotel' and CHECKIN_RE.match(n)):
+                hn = next((''.join(s['t'] for s in d['segs']) for d in it['details'] if d.get('heading')), CHECKIN_RE.sub('', n, count=1) or n)
+                hn = SRC_RE.sub('', hn)
                 extra = [i['value'] if not i['label'] else f"{i['label']}: {i['value']}" for i in it['info']]
                 ho = {'date': day['label'], 'weekday': day['weekday'][:3], 'name': hn, 'notes': extra}
                 hb = book_lines(it)
