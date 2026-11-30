@@ -1440,6 +1440,9 @@ function startApp(DATA) {
     else if (it.drive) acts.push('<span class="drive-chip">' + icon('drive') + esc(it.drive + byMode(it)) + '</span>');
     if (vm.parking && safeUrl(vm.parking.url)) acts.push(parkBtn(vm.parking));
     if (safeUrl(vm.pin)) acts.push('<a class="btn" href="' + esc(vm.pin) + '" target="_blank" rel="noopener">' + icon('pin') + 'Maps</a>');
+    // a saved booking email that mentions this row's booking code (trains, tickets, tables; 30 Nov 2026)
+    var bf = bkFor(itemCode(it));
+    if (bf) acts.push('<button type="button" class="btn" data-bk-show="' + esc(bf.ref) + '" data-bk-n="' + bf.n + '">' + icon('copy') + 'Booking</button>');
     if (acts.length) h += '<div class="actions">' + acts.join('') + '</div>';
     if (vm.notes.length) h += '<details class="more"><summary>Getting there & notes</summary>' + notesHtml(vm.notes) + '</details>';
     if (vm.backups.length) {
@@ -1469,6 +1472,8 @@ function startApp(DATA) {
   }
 
   function renderPlan() {
+    // Show booking on plan rows needs the saved bookings: read them once, in the background
+    if (state.bk === undefined && !DATA.demo && bkTickets().length) loadBookings();
     var d = days.filter(function (x) { return x.date === state.day; })[0] || days[0];
     var idx = days.indexOf(d);
     var today = tokyoToday();
@@ -1985,6 +1990,7 @@ function startApp(DATA) {
         '</div>' + (notes.length ? '<details class="more"><summary>Notes</summary><ul class="notes">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></details>' : '') + '</section>';
     }
 
+    h += bkLists();
     return bkSaved() + bookingCards(T, ins, outs, hotelDates) + (h ? '<h2 class="subhead">All bookings</h2>' + h : '');
   }
 
@@ -2218,7 +2224,50 @@ function startApp(DATA) {
     (T.hotels || []).forEach(function (x) { add(x.book); });
     (T.flights || []).forEach(function (x) { add(x.book); });
     if (T.car) add(T.car.book);
-    return out.slice(0, 40);
+    // trains, tickets and tables too: any plan row with a "Booking code:" line (30 Nov 2026)
+    bkTickets().forEach(function (x) { add({ code: x.code }); });
+    return out.slice(0, 80);
+  }
+  // the booking code on a plan row ("Booking code: TR48213X (confirmed 5:31pm)" -> TR48213X); none for TBC or empty
+  var BK_CODE = /^(?:booking\s+(?:code|ref(?:erence)?|no\.?|number)|confirmation\s+(?:code|no\.?|number)|ref(?:erence)?\s*(?:code|no\.?)?)\s*:\s*([A-Z0-9][A-Z0-9-]{3,39})\b/i;
+  function itemCode(it) {
+    var lines = (it.info || []).map(function (i) { return (i.label ? i.label + ': ' : '') + (i.value || ''); })
+      .concat((it.details || []).map(function (d) { return lt(d.segs); }));
+    for (var i = 0; i < lines.length; i++) {
+      var m = BK_CODE.exec(String(lines[i]).trim());
+      if (m && !/^(TBC|TBA|NONE|PENDING|BOOKED)$/i.test(m[1])) return m[1];
+    }
+    return '';
+  }
+  // plan rows with a booking code that have no card of their own on Bookings (not a flight, hotel or the car)
+  function bkTickets() {
+    var out = [];
+    days.forEach(function (d) { d.items.forEach(function (it) {
+      if (it.kind === 'Flight' || /^check-in to hotel|^collect car|^return car/i.test(it.name || '') || it.kind === 'Hotel') return;
+      var c = itemCode(it);
+      if (c) out.push({ day: d, it: it, code: c });
+    }); });
+    return out;
+  }
+  // Tickets and saved emails on Bookings (30 Nov 2026): trains, tickets and tables with a booking code get Show booking,
+  // and every saved booking email is listed, so one that isn't in the plan yet can still be opened (and claimed).
+  function bkLists() {
+    if (!CAN_RUN || isViewer() || DATA.demo) return '';
+    var B = state.bk, tk = bkTickets(), h = '';
+    if (tk.length) h += '<section class="section"><h3>Tickets and trains</h3><div class="list">' + tk.map(function (x) {
+      var sb = bkShowBtn(x.code);
+      return '<div class="li"><span class="t">' + esc(x.it.name) + '</span><span class="r">' + esc(shortDate(x.day)) + (x.it.time ? ' · ' + esc(x.it.time) : '') + '</span>' +
+        '<span class="s">Booking code ' + esc(x.code) + '</span>' + (sb ? '<span class="s">' + sb + '</span>' : '') + '</div>';
+    }).join('') + '</div></section>';
+    var F = B && B.files ? B.files : [];
+    if (F.length) h += '<section class="section"><h3>Saved emails</h3><div class="list">' + F.map(function (f) {
+      var who = f.from === 'Booking email' ? 'From an address we don\'t know yet' : 'From ' + f.from;
+      return '<div class="li"><span class="t">' + esc(snip(String(f.subject || 'Booking').replace(/^(?:fwd?|fw):\s*/i, ''), 80)) + '</span><span class="r">' + esc(String(f.time || '')) + '</span>' +
+        '<span class="s">' + esc(who) + (f.codes && f.codes.length ? ' · in the plan' : '') + '</span><span class="s bk-acts">' +
+        '<button type="button" class="bk-btn" data-bk-show="' + esc(f.ref) + '" data-bk-n="' + (f.files && f.files.length > 1 ? 1 : 0) + '">' + icon('copy', 15) + 'Show</button>' +
+        (f.claim ? '<button type="button" class="bk-btn" data-bk-claim="' + esc(f.ref) + '">This was me</button>' : '') + '</span></div>';
+    }).join('') + '</div>' + (F.some(function (f) { return f.claim; }) ? '<p class="hint">Sent it from another email? Tap This was me: it shows under your name in My requests, and bookings from that address are yours from then on.</p>' : '') + '</section>';
+    return h;
   }
   var bkLoading = false;
   function loadBookings() {
@@ -2274,6 +2323,17 @@ function startApp(DATA) {
     if (sm) { state.bkOpen = !sm.parentNode.open; return false; }
     var el = e.target.closest('[data-bk-show]');
     if (el) { bkShow(el.getAttribute('data-bk-show'), Number(el.getAttribute('data-bk-n')) || 0); return true; }
+    if ((el = e.target.closest('[data-bk-claim]'))) {
+      el.disabled = true;
+      callServer('claimBooking', [window.__tripKey || META.key, window.__tripCred, el.getAttribute('data-bk-claim')],
+        function (json) { var c = state.bk && state.bk.files ? state.bk.files : []; state.bk = JSON.parse(json);
+          state.bk.files.forEach(function (f) { var o = c.filter(function (x) { return x.ref === f.ref; })[0]; if (o) f.codes = o.codes; });
+          state.toast = 'Done. It\'s under your name now, and so are bookings you send from that address.';
+          if (typeof loadInbox === 'function') loadInbox();
+          render(); },
+        function (err) { el.disabled = false; state.toast = 'Couldn\'t do that. Try again.' + refT(err); render(); });
+      return true;
+    }
     if ((el = e.target.closest('[data-bk-only]'))) {
       callServer('setBookingVisibility', [window.__tripKey || META.key, window.__tripCred, el.getAttribute('data-bk-only'), el.getAttribute('data-bk-to') === '1'],
         function (json) { var c = state.bk && state.bk.files ? state.bk.files : []; state.bk = JSON.parse(json);
