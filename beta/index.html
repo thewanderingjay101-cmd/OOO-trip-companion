@@ -1754,19 +1754,27 @@ function startApp(DATA) {
       if (state.tab === 'group') render();
     }, function () { wxLoading = false; if (!state.wx) state.wx = null; if (state.tab === 'group') render(); });
   }
-  // every stop's own days, in its own time zone; stops already left behind keep no days (they aren't shown)
+  /* every stop's own days, in its own time zone. A city the group has left (or every city after the trip) gets the
+     weather it actually had, like a single-city trip after it ends, and is kept for good once the archive has every
+     day (JY 30 Nov 2026); the city the trip is in shows from today on, and later cities get the forecast. */
   function wxMulti(stops, first, last, today, past, sig) {
+    var prev = state.wx && state.wx.sig === sig && state.wx.stops || [];
     return Promise.all(stops.map(function (s) {
-      var from = !past && s.from < today ? today : s.from;
-      if (from > s.to) return Promise.resolve({ days: [], fixed: 1 });
-      return (past ? wxPast(s, s.from, s.to, today, s.tz) : wxAhead(s, from, s.to, today, s.tz)).catch(function () { return null; });
+      var gone = past || s.to < today;
+      var kept = prev.filter(function (x) { return x.fixed && x.loc === s.name && x.from === s.from && x.to === s.to; })[0];
+      if (gone && kept) return Promise.resolve({ days: kept.days, fixed: 1, gone: 1 });
+      if (gone) return wxPast(s, s.from, s.to, today, s.tz).then(function (r) { if (r) r.gone = 1; return r; }, function () { return null; });
+      var from = s.from < today ? today : s.from;
+      return wxAhead(s, from, s.to, today, s.tz).catch(function () { return null; });
     })).then(function (rs) {
       var all = [], upd = '';
       var st = stops.map(function (s, i) {
         var r = rs[i] || { days: [] };
         if (r.upd) upd = r.upd;
         all = all.concat(r.days);
-        return { loc: s.name, tz: s.tz, country: s.country, from: s.from, to: s.to, days: r.days };
+        var o = { loc: s.name, tz: s.tz, country: s.country, from: s.from, to: s.to, days: r.days };
+        if (r.gone) { o.past = 1; if (r.fixed) o.fixed = 1; }
+        return o;
       });
       if (!all.length) return null;
       var W = { at: Date.now(), sig: sig, start: first, end: last, loc: wxLocText(stops.map(function (s) { return s.name; })), days: all, stops: st };
@@ -1872,7 +1880,7 @@ function startApp(DATA) {
   }
   function wxTile(x, W, today) {
     var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today;
-    if (W.past) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
+    if (W.past && x.mm != null) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
     return '<div class="wxd' + (isT ? ' today' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
       '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
       '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
@@ -1883,18 +1891,19 @@ function startApp(DATA) {
   function wxPicked() {
     var W = state.wx, ST = wxStopsNow();
     if (!ST) return null;
-    var today = tokyoToday(), list = ST.filter(function (s) { return W.past || s.to >= today; });
-    if (!list.length) list = ST;
+    // every city stays in the list; cities already left show the weather they had
+    var today = tokyoToday(), list = ST;
     var hit = list.filter(function (s) { return s.loc === state.wxCity; })[0];
-    return { list: list, s: hit || list.filter(function (s) { return !W.past && s.from <= today; })[0] || list[0] };
+    return { list: list, s: hit || list.filter(function (s) { return !W.past && s.from <= today && today <= s.to; })[0] || list.filter(function (s) { return s.from > today; })[0] || list[0] };
   }
   function weatherHtml() {
     if (state.wx === undefined) loadWeather();
     var W = state.wx, today = tokyoToday(), PK = wxPicked(), OW;
     if (!W || !W.days) return '';
-    function keep(x) { return W.past || x.d >= today; }
+    var was = W.past || !!(PK && PK.s.past);
+    function keep(x) { return was || x.d >= today; }
     var ds = (PK ? PK.s.days || [] : W.days).filter(keep), right;
-    if (!ds.length) return '';
+    if (!ds.length && !PK) return '';
     if (PK) {
       OW = officialWx(stopText(PK.s), PK.s.tz);
       right = PK.list.length > 1 ? '<label class="wx-pick"><select data-wxpick aria-label="City">' + PK.list.map(function (s) {
@@ -1905,12 +1914,14 @@ function startApp(DATA) {
       OW = officialWx();
       right = '<span class="hint" style="margin:0">' + esc(W.loc) + '</span>';
     }
-    return '<section class="section"><div class="sec-h"><h3>' + (W.past ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
+    var V = { past: was };
+    return '<section class="section"><div class="sec-h"><h3>' + (was ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
       (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(shortRange(PK.s.from, PK.s.to)) + '</p>' : '') +
-      '<div class="wx" role="list">' + ds.map(function (x) { return wxTile(x, W, today); }).join('') + '</div>' +
-      '<p class="wx-tip">' + esc(W.past ? wxPastTip(ds) : wxTip(ds)) + '</p>' +
-      '<p class="wx-src">' + (W.past ? 'The weather each day actually had.' : (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') +
-        (OW ? ' Official forecast and warnings: <a href="' + esc(OW[2]) + '" target="_blank" rel="noopener">' + esc(OW[1]) + '</a>.' : '')) + '</p></section>';
+      (!ds.length ? '<p class="wx-tip">No weather for ' + esc(PK.s.loc) + ' right now. Try again later.</p></section>' :
+      '<div class="wx" role="list">' + ds.map(function (x) { return wxTile(x, V, today); }).join('') + '</div>' +
+      '<p class="wx-tip">' + esc(was ? wxPastTip(ds) : wxTip(ds)) + '</p>' +
+      '<p class="wx-src">' + (was ? 'The weather each day actually had.' : (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') +
+        (OW ? ' Official forecast and warnings: <a href="' + esc(OW[2]) + '" target="_blank" rel="noopener">' + esc(OW[1]) + '</a>.' : '')) + '</p></section>');
   }
 
   /* ---------- Good to know: time difference (from this phone), the group's exchange rate, plugs ---------- */
