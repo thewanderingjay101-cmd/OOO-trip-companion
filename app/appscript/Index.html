@@ -380,6 +380,25 @@ nav.tabbar .tdot { position: absolute; top: 8px; left: calc(50% + 12px); width: 
 nav.tabbar .tdot[hidden] { display: none; }
 .top .wrap { position: relative; }
 
+/* Saved Places and Saved Food Options (task 43): a plain round button at the top right of Plan, no counter */
+.savedbtn { position: absolute; right: 14px; top: 10px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); cursor: pointer; }
+.savedbtn[hidden] { display: none; }
+.savedbtn.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+body.has-saved .top .eyebrow, body.has-saved .top h1, body.has-saved .top .sub { padding-right: 52px; }
+.pill.sw { background: var(--accent-soft); color: var(--amber); gap: 4px; font-weight: 700; border: 0; font-family: inherit; cursor: pointer; }
+.card.flag { border-color: var(--duck); }
+.sv-src { font-size: 13px; color: var(--ink-3); }
+.sv-opt { display: flex; flex-direction: column; gap: 8px; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.sv-cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.sv-cmp div { border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 2px; background: var(--surface-2); overflow-wrap: anywhere; }
+.sv-cmp div.new { background: var(--accent-soft); }
+.sv-cmp small { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.sv-wl { font-size: 13px; font-weight: 700; }
+.sv-why { margin: 0; padding: 0 0 0 18px; font-size: 14px; color: var(--ink-2); }
+.sv-picks { display: flex; flex-direction: column; }
+.sv-pk { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); font-weight: 600; }
+.sv-pk input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); }
+
 /* chat bar: just above the tab bar */
 body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(safe-area-inset-bottom, 0px) + 24px); }
 .chatbar {
@@ -756,6 +775,7 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
     <h1 id="title">Plan</h1>
     <div class="sub" id="sub"></div>
     <div class="days" id="days" role="group" aria-label="Choose a day"></div>
+    <button type="button" class="savedbtn" id="saved-btn" hidden aria-pressed="false" aria-label="Saved places and food"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
   </div>
 </header>
 
@@ -1007,7 +1027,9 @@ function startApp(DATA) {
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/>',
     shield: '<path d="M12 3l7 3v6c0 4-3 7.5-7 9-4-1.5-7-5-7-9V6z"/>',
     chat: '<path d="M4 5h16v11H8l-4 4z"/>',
-    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+    swap: '<path d="M7 4L3 8l4 4"/><path d="M3 8h13"/><path d="M17 20l4-4-4-4"/><path d="M21 16H8"/>'
   };
   function rowBtn(attrs, ic, title, sub, tag) {
     tag = tag || 'button';
@@ -1362,7 +1384,8 @@ function startApp(DATA) {
     if (it.optional) pills.push('<span class="pill optional">Optional</span>');
     (it.tags || []).forEach(function (t) { pills.push('<span class="pill bookable">' + esc(t.charAt(0) + t.slice(1).toLowerCase()) + '</span>'); });
     if (it.status) pills.push('<span class="pill ' + it.status + '">' + STATUS[it.status] + '</span>');
-    var h = '<article class="card' + (isNow ? ' now' : '') + '">' +
+    if (vm.sw) pills.push(swPill(vm.sw, it.name));
+    var h = '<article class="card' + (isNow ? ' now' : '') + (vm.sw ? ' flag' : '') + '">' +
       '<div class="cardtop"><span class="kind">' + icon(k, 14) + esc(label) + '</span><span class="pills">' + pills.join('') + '</span></div>';
     if (!(it.meal && it.name === it.meal)) h += '<div class="name">' + esc(it.name) + '</div>';
     h += factsHtml(vm.info);
@@ -1404,6 +1427,132 @@ function startApp(DATA) {
       '</div>';
   }
 
+  /* ---------- Saved Places and Saved Food Options (task 43) ----------
+     Places and food someone sent (a screenshot, link or message) that didn't go into a filled plan live in two doc
+     sections after the Back-up Food List. The bookmark button at the top right of Plan opens them (no counter, JY
+     27 Nov 2026). A pick whose "Switch for:" line points at a stop puts a Switch? pill on that card. Switch or Keep
+     sends a request, applied with the next Apply now; this phone hides the pill straight away. */
+  function savedLists() { var P = DATA.plan || {}; return { food: P.saved_food || [], places: P.saved_places || [] }; }
+  var SV_NAMES = { food: 'Saved Food Options', places: 'Saved Places' };
+  function svInfo(s, label) { var x = (s.info || []).filter(function (i) { return (i.label || '').toLowerCase() === label; })[0]; return x ? x.value : ''; }
+  function svMaps(s) { var l = (s.links || []).filter(function (x) { return isMaps(x.url) && !isDir(x.url); })[0]; return l ? safeUrl(l.url) : null; }
+  function svKey(list, s, tag) { return [list, s.name, tag.date, tag.item].join('|'); }
+  function svDone() { try { return JSON.parse(store(SK + 'sv-done') || '{}') || {}; } catch (e) { return {}; } }
+  function svMark(k) { var o = svDone(); o[k] = 1; store(SK + 'sv-done', JSON.stringify(o)); }
+  // every suggested switch still open on this phone, optionally only those for one stop (day label + name)
+  function svSwitches(label, name) {
+    var out = [], L = savedLists(), done = svDone();
+    ['food', 'places'].forEach(function (list) {
+      L[list].forEach(function (s, i) {
+        (s['switch'] || []).forEach(function (tag) {
+          if (!tag.item || done[svKey(list, s, tag)]) return;
+          if (label && (tag.date !== label || tag.item !== name)) return;
+          out.push({ list: list, i: i, s: s, tag: tag });
+        });
+      });
+    });
+    return out;
+  }
+  function svMealText(tag) { return tag.meal ? ' ' + tag.meal : ''; }
+  function svDay(label) { return days.filter(function (d) { return d.label === label; })[0]; }
+  function swPill(label, name) {
+    return '<button type="button" class="pill sw" data-swd="' + esc(label) + '" data-swn="' + esc(name) + '" aria-label="A saved pick could switch in for ' + esc(name) + '">' + icon('swap', 12) + 'Switch?</button>';
+  }
+  function renderSaved() {
+    var L = savedLists(), f = state.svList === 'places' ? 'places' : 'food', list = L[f];
+    var h = '<section class="dayhead"><h2>Saved for this trip</h2><div class="daymeta"><span class="meta">' + L.food.length + ' food</span><span class="meta">' +
+      L.places.length + (L.places.length === 1 ? ' place' : ' places') + '</span><button type="button" class="linkbtn" data-sv-back>Back to the days</button></div></section>';
+    h += '<div class="seg" role="group" aria-label="Show">' + [['food', 'Saved Food Options'], ['places', 'Saved Places']].map(function (o) {
+      return '<button type="button" data-svl="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+    if (!list.length) {
+      return h + '<section class="section"><div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">' +
+        (f === 'food' ? 'No saved food yet.' : 'No saved places yet.') + ' Send a screenshot, a link or a note about somewhere you\'d like to ' + (f === 'food' ? 'eat' : 'go') +
+        ' with + or the chat bar. When the plan is already full, picks land here, and we flag any that could switch into a day.</p></div></section>';
+    }
+    var open = svSwitches();
+    return h + list.map(function (s, i) {
+      var sw = open.filter(function (x) { return x.list === f && x.i === i; });
+      var src = [svInfo(s, 'area'), svInfo(s, 'from')].filter(Boolean).join(' · ');
+      var rest = (s.info || []).filter(function (x) { return !/^(area|from|why switch|why keep)$/i.test(x.label || ''); });
+      var acts = [], pin = svMaps(s);
+      if (pin) acts.push('<a class="btn" href="' + esc(pin) + '" target="_blank" rel="noopener">' + icon('pin') + 'Maps</a>');
+      sw.forEach(function (x) {
+        var d = svDay(x.tag.date);
+        acts.push('<button type="button" class="btn primary" data-swd="' + esc(x.tag.date) + '" data-swn="' + esc(x.tag.item) + '">' + icon('swap') +
+          'Could switch in for ' + esc((d ? shortDate(d) : x.tag.date) + svMealText(x.tag)) + '</button>');
+      });
+      return '<article class="card"><div class="cardtop"><span class="kind">' + icon(f === 'food' ? 'meal' : 'activity', 14) + (f === 'food' ? 'Food' : 'Place') + '</span>' +
+        '<span class="pills">' + (sw.length ? '<span class="pill sw">' + icon('swap', 12) + 'Switch?</span>' : '') + '</span></div>' +
+        '<div class="name">' + esc(s.name) + '</div>' + (src ? '<div class="sv-src">' + esc(src) + '</div>' : '') + factsHtml(rest) +
+        (acts.length ? '<div class="actions">' + acts.join('') + '</div>' : '') + '</article>';
+    }).join('');
+  }
+  function svWhy(s, label) {
+    var v = svInfo(s, label);
+    return v ? '<span class="sv-wl">' + (label === 'why switch' ? 'Why switch' : 'Why keep') + '</span><ul class="sv-why">' +
+      v.split(/\s*;\s*/).filter(Boolean).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '';
+  }
+  // the switch card: what's in the plan beside the saved pick, why switch, why keep, then Keep or Switch
+  function swSheet(label, name) {
+    var opts = svSwitches(label, name), d = svDay(label);
+    if (!opts.length || !d) return;
+    var meal = opts[0].tag.meal, after = DATA.credits ? 'It\'s applied with the next Apply now.' : 'It\'s applied when your organiser runs the updates.';
+    sheetOpen('<h3>' + (meal ? 'Switch ' + esc(meal) + '?' : 'Switch this stop?') + '</h3><p class="hint">' + esc(shortDate(d)) + (opts[0].tag.time ? ', ' + esc(opts[0].tag.time) : '') + '</p>' +
+      opts.map(function (x, k) {
+        var s = x.s, food = x.list === 'food';
+        return '<div class="sv-opt"><div class="sv-cmp"><div><small>In the plan</small><b>' + esc(name) + '</b></div><div class="new"><small>Your saved pick</small><b>' + esc(s.name) + '</b>' +
+          (svInfo(s, 'area') ? '<span class="sv-src">' + esc(svInfo(s, 'area')) + '</span>' : '') + '</div></div>' + svWhy(s, 'why switch') + svWhy(s, 'why keep') +
+          '<p class="hint" style="margin:0">If you switch, ' + esc(name) + (food ? ' moves to the Back-up Food List for ' + esc(shortDate(d) + svMealText(x.tag)) : ' moves to Saved Places') + '. ' + after + '</p>' +
+          '<div class="actions"><button type="button" class="btn" data-sw-keep="' + k + '">Keep ' + esc(name.length > 28 ? name.slice(0, 27) + '…' : name) + '</button>' +
+          '<button type="button" class="btn primary" data-sw-go="' + k + '">' + icon('swap') + 'Switch</button></div></div>';
+      }).join('') + '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Not now</button>');
+    swSheet.at = { label: label, name: name, opts: opts };
+  }
+  function svCut(t) { t = String(t || ''); return t.length > 80 ? t.slice(0, 79) + '…' : t; }
+  function swText(x, name, go) {
+    var d = svDay(x.tag.date), when = (d ? shortDate(d) : x.tag.date) + svMealText(x.tag), lst = SV_NAMES[x.list], pick = svCut(x.s.name), orig = svCut(name);
+    if (!go) return 'Keep ' + orig + ' on ' + when + '. Take the "Switch for" line for it off ' + pick + ' in ' + lst + '; ' + pick + ' stays saved.';
+    return 'Switch: on ' + when + ', swap ' + orig + ' for ' + pick + ' from ' + lst + '. ' +
+      (x.list === 'food' ? 'Move ' + orig + ' to the Back-up Food List, "For: ' + x.tag.date + svMealText(x.tag) + ' (backup to ' + pick + ')"' : 'Move ' + orig + ' to Saved Places') +
+      ', and take ' + pick + ' off ' + lst + '.';
+  }
+  // sends a request made by the page (not the chat bar's draft), then shows done(...)'s toast
+  function svPost(text, ok) {
+    if (!CAN_RUN) { state.toast = 'Requests work in the web app link only.'; sheetClose(); render(); return; }
+    if (DATA.demo) { state.toast = DEMO_MSG; sheetClose(); render(); return; }
+    if (!canSend()) { state.toast = 'View only people can\'t send requests.'; sheetClose(); render(); return; }
+    if (!meOk()) { askWho(); return; }
+    callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, text.slice(0, MSG_MAX), 0],
+      function (json) {
+        state.inbox = JSON.parse(json); sheetClose(); ok();
+        if (DATA.credits) { state.offerApply = Date.now(); state.wallet = undefined; }
+        render();
+      },
+      function (err) { sheetClose(); state.toast = (/busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again.") + refT(err); render(); });
+  }
+  function savedClick(e) {
+    if (e.target.closest('#saved-btn')) { state.saved = !state.saved; render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-sv-back]')) { state.saved = false; render(); window.scrollTo(0, 0); return true; }
+    var l = e.target.closest('[data-svl]');
+    if (l) { state.svList = l.getAttribute('data-svl'); render(); return true; }
+    var o = e.target.closest('[data-swd]');
+    if (o) { swSheet(o.getAttribute('data-swd'), o.getAttribute('data-swn')); return true; }
+    var g = e.target.closest('[data-sw-go],[data-sw-keep]');
+    if (g && swSheet.at) {
+      var go = g.hasAttribute('data-sw-go'), x = swSheet.at.opts[Number(g.getAttribute(go ? 'data-sw-go' : 'data-sw-keep'))], name = swSheet.at.name;
+      if (!x) return true;
+      g.disabled = true; g.textContent = 'Sending…';
+      svPost(swText(x, name, go), function () {
+        svMark(svKey(x.list, x.s, x.tag));
+        if (go) svSwitches(x.tag.date, name).forEach(function (y) { svMark(svKey(y.list, y.s, y.tag)); });
+        state.toast = go ? 'Switch sent. ' + svCut(x.s.name) + ' takes the slot once it\'s applied.' : 'Got it. ' + svCut(name) + ' stays in the plan.';
+      });
+      return true;
+    }
+    return false;
+  }
+
   function renderPlan() {
     // Show booking on plan rows needs the saved bookings: read them once, in the background
     if (state.bk === undefined && !DATA.demo && bkTickets().length) loadBookings();
@@ -1427,6 +1576,8 @@ function startApp(DATA) {
       '<div class="daymeta"><span class="meta">Day ' + (idx + 1) + ' of ' + days.length + '</span>' + meta.join('') + '</div></section>';
     h = draftCard() + h + changesCard(d);
     var vms = d.items.map(prepItem);
+    // a saved pick suggested for this stop (task 43): a Switch? pill on its card
+    vms.forEach(function (vm, k) { if (svSwitches(d.label, d.items[k].name).length) vm.sw = d.label; });
     // a drive row straight before a stop with first-choice parking routes to that parking
     vms.forEach(function (vm, k) {
       var nx = vms[k + 1];
@@ -3201,11 +3352,35 @@ function startApp(DATA) {
       '<button type="button" class="btn" data-up-src="up-lib">🖼️ Photo library</button>' +
       '<button type="button" class="btn" data-up-src="up-file">📄 PDF receipt</button></div>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
-    else sheetOpen('<h3>Send a photo or file</h3><p class="hint">A booking, ticket, screenshot or a photo of a place. We read it and show you what we found before anything changes.</p>' +
-      '<div class="up-pick"><button type="button" class="btn" data-up-src="up-cam">📷 Take a photo</button>' +
-      '<button type="button" class="btn" data-up-src="up-lib">🖼️ Photo library</button>' +
+    // "Add to the trip" (task 43): any way in for a booking or somewhere to go or eat, screenshots of reels and TikToks too
+    else sheetOpen('<h3>Add to the trip</h3><p class="hint">A booking, a ticket, or somewhere you want to go or eat. Screenshots of reels and TikToks, links and notes all work. We show you what we found before anything changes.</p>' +
+      '<div class="up-pick"><button type="button" class="btn" data-up-src="up-lib">🖼️ Photos or screenshots</button>' +
+      '<button type="button" class="btn" data-up-src="up-cam">📷 Take a photo</button>' +
+      '<button type="button" class="btn" data-up-link>🔗 Paste a link</button>' +
       '<button type="button" class="btn" data-up-src="up-file">📄 PDF or file</button></div>' +
+      '<p class="hint">Or type it in the chat bar, like "Anna says try Banh Mi Phuong".</p>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button>');
+  }
+  // Paste a link (task 43): a website, Maps or social link with somewhere to go or eat. Sent as a request; the
+  // next Apply now opens it and puts the places it names into the plan (empty days) or the Saved lists.
+  var LINK_RE = /^https?:\/\/[^\s<>"]+$/i;
+  function upLinkSheet() {
+    sheetOpen('<form class="wal-f" id="link-f"><h3>Paste a link</h3><p class="hint">A website, a Google Maps place or list, or a post about somewhere to go or eat.</p>' +
+      '<input id="link-url" class="up-ta" type="url" inputmode="url" autocomplete="off" placeholder="https://" required>' +
+      '<label class="hint" for="link-note">Anything to add? (optional)</label>' +
+      '<textarea id="link-note" class="up-ta" rows="2" maxlength="200" placeholder="For example: the noodle place near the hotel"></textarea>' +
+      '<p class="hint">Places we find go into empty days by the best route, or into Saved when the plan is already full.</p>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+    var u = document.getElementById('link-url'); if (u) u.focus();
+  }
+  // "Here's what I read: … Saved Food Options: A; B. Saved Places: C." -> the two lists, to tick (task 43)
+  function foundLists(read) {
+    var f = /saved food options:\s*([\s\S]*?)(?=saved places:|$)/i.exec(read), p = /saved places:\s*([\s\S]*?)(?=saved food options:|$)/i.exec(read);
+    function items(m) { return m ? m[1].split(/\s*[;\n]\s*/).map(function (x) { return x.trim().replace(/\.$/, '').trim(); }).filter(Boolean).slice(0, 12) : []; }
+    var o = { food: items(f), places: items(p) }, cut = read.search(/saved (food options|places):/i);
+    o.rest = cut > 0 ? read.slice(0, cut).trim() : '';
+    return o.food.length || o.places.length ? o : null;
   }
   function b64(buf) {
     var bytes = new Uint8Array(buf), out = '', i;
@@ -3288,9 +3463,25 @@ function startApp(DATA) {
         function (err) { sheetClose(); state.toast = upErr(String(err && err.message || err)) + refT(err); drawChat(); });
       return;
     }
+    if (e.target.id === 'link-f') {
+      e.preventDefault();
+      var url = ((document.getElementById('link-url') || {}).value || '').trim(), ln = ((document.getElementById('link-note') || {}).value || '').replace(/\s+/g, ' ').trim();
+      if (!LINK_RE.test(url)) { state.toast = 'That doesn\'t look like a link. Copy the whole address, starting https://'; sheetClose(); drawChat(); return; }
+      var lt = 'Save the places in this link: ' + url + (ln ? ' (' + ln + ')' : '');
+      if (lt.length > MSG_MAX) { state.toast = 'That link is too long. Try the shorter share link.'; sheetClose(); drawChat(); return; }
+      var lb = e.target.querySelector('[type=submit]'); if (lb) { lb.disabled = true; lb.textContent = 'Sending…'; }
+      svPost(lt, function () { state.toast = DATA.credits ? 'Got it. The places in it are added with the next Apply.' : 'Got it. The places in it are added when your organiser runs the updates.'; });
+      return;
+    }
     if (e.target.id === 'up-ok-f') {
       e.preventDefault();
       var row = Number(e.target.getAttribute('data-row')), text = ((document.getElementById('up-text') || {}).value || '').trim();
+      if (e.target.getAttribute('data-found') === '1') {
+        var tick = function (cls) { return Array.prototype.slice.call(e.target.querySelectorAll('input.' + cls + ':checked')).map(function (x) { return x.value; }); };
+        var tf = tick('sv-f'), tp = tick('sv-p');
+        if (!tf.length && !tp.length && !text) { state.toast = 'Nothing ticked, so nothing was sent. Tap Cancel on the request to drop it.'; sheetClose(); render(); return; }
+        text = 'Add these to the trip' + (tf.length ? '. Saved Food Options: ' + tf.join('; ') : '') + (tp.length ? '. Saved Places: ' + tp.join('; ') : '') + '.' + (text ? ' ' + text : '');
+      }
       var rc = e.target.getAttribute('data-receipt') === '1';
       if (!text) return;
       if (text.length > MSG_MAX) { state.toast = TOOLONG; sheetClose(); drawChat(); return; }
@@ -3315,6 +3506,18 @@ function startApp(DATA) {
     var read = String(m.reply || '').replace(/^here'?s what i read:\s*/i, '');
     // a receipt's reading already includes the sender's note (payer, split); the server keeps the "Receipt: " mark
     var text = rc ? read || plainText(m.text).replace(RECEIPT_RE, '') : (note ? note + '\n' : '') + read;
+    var found = rc ? null : foundLists(read);
+    if (found) {
+      var pk = function (cls, list) { return list.map(function (x) { return '<label class="sv-pk"><input type="checkbox" class="' + cls + '" value="' + esc(x) + '" checked><span>' + esc(x) + '</span></label>'; }).join(''); };
+      var more = (note ? note + '\n' : '') + found.rest;
+      sheetOpen('<form class="wal-f" id="up-ok-f" data-row="' + row + '" data-found="1"><h3>Here\'s what I found</h3><p class="hint">Untick anything you don\'t want. Empty days get them by the best route; a full plan keeps them in Saved and flags any that could switch in.</p>' +
+        (found.food.length ? '<h2 class="subhead">Saved Food Options · ' + found.food.length + '</h2><div class="sv-picks">' + pk('sv-f', found.food) + '</div>' : '') +
+        (found.places.length ? '<h2 class="subhead">Saved Places · ' + found.places.length + '</h2><div class="sv-picks">' + pk('sv-p', found.places) + '</div>' : '') +
+        '<label class="hint" for="up-text">Anything else? (optional)</label><textarea id="up-text" class="up-ta" rows="2" maxlength="200">' + esc(more.slice(0, 200)) + '</textarea>' +
+        '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Send</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Not now</button></form>');
+      return;
+    }
     sheetOpen('<form class="wal-f" id="up-ok-f" data-row="' + row + '"' + (rc ? ' data-receipt="1"' : '') + '><h3>' + (rc ? 'Check and log' : 'Check and send') + '</h3>' +
       '<p class="hint">' + (rc ? 'This is the expense we read. Fix the amount, payer or split if anything is wrong, then log it.' :
         'This is what we read. Fix anything that\'s wrong, then send it as your request.') + '</p>' +
@@ -3331,6 +3534,7 @@ function startApp(DATA) {
     if (e.target.closest('#chat-add')) { upPickSheet(); return true; }
     var src = e.target.closest('[data-up-src]');
     if (src) { sheetClose(); var inp = document.getElementById(src.getAttribute('data-up-src')); if (inp) inp.click(); return true; }
+    if (e.target.closest('[data-up-link]')) { upLinkSheet(); return true; }
     var ok = e.target.closest('[data-up-ok]');
     if (ok) { upOkSheet(Number(ok.getAttribute('data-up-ok'))); return true; }
     var dr = e.target.closest('[data-up-drop]');
@@ -3937,7 +4141,11 @@ function startApp(DATA) {
       if (x === t || (t === 'requests' && x === state.from) || (t === 'manage' && x === 'group')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     renderDays();
-    var body = t === 'plan' ? renderPlan() : t === 'group' ? renderGroup() : t === 'bookings' ? renderBookings() :
+    var sb = document.getElementById('saved-btn'), onSaved = t === 'plan' && !!state.saved;
+    sb.hidden = t !== 'plan'; sb.setAttribute('aria-pressed', String(onSaved)); sb.classList.toggle('on', onSaved);
+    document.body.classList.toggle('has-saved', t === 'plan');
+    if (onSaved) document.getElementById('days').hidden = true;
+    var body = t === 'plan' ? (onSaved ? renderSaved() : renderPlan()) : t === 'group' ? renderGroup() : t === 'bookings' ? renderBookings() :
       t === 'me' ? renderMe() : t === 'requests' ? renderRequests() : t === 'manage' ? renderManage() : renderExpenses();
     if (DATA.demo) body = '<div class="demo-bar"><b>Demo trip.</b> Made-up names and amounts. Look around: nothing here can be changed. <a href="' + esc((DATA.boot && DATA.boot.url) || '') + '" target="_top">Sign in</a></div>' + body;
     body += '<div class="foot"><div class="trailrow" aria-hidden="true"><i></i>' + DUCKS('pair', 22) + '</div><span class="tag">We plan. You just follow.</span><span>' + esc(refreshedText()) + (LIVE ? ' · Pull down to refresh' : '') + '</span></div>';
@@ -3965,7 +4173,7 @@ function startApp(DATA) {
     if (t === 'requests' && state.tab !== 'requests') state.from = state.tab;
     if (t !== 'requests') state.toast = '';
     if (t === 'manage') { state.people = null; state.mgMsg = ''; state.mgInviteMsg = ''; }
-    state.tab = t;
+    state.tab = t; state.saved = false;
     try { history.replaceState(null, '', '#' + t); } catch (err) {}
     render(); window.scrollTo(0, 0);
   }
@@ -4004,7 +4212,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
+    if (helpClick(e) || savedClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
