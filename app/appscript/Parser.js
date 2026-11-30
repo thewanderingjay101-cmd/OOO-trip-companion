@@ -345,6 +345,8 @@ function kv_bookLines(it) {
   return any ? out : null;
 }
 
+// a drafted plan's "[Yours]" / "[Added]" tags, left out of Bookings' flight and hotel lines
+var KV_SRC = /\s*\[(?:yours|added)\]/gi;
 var KV_CHECKIN = /^check[\s-]?in\b(?:\s+to\s+hotel)?(?:\s*[:\-\u2013]\s*|\s+(?:at|to)\s+|\s*$)/i;
 
 function buildTrip(plan) {
@@ -355,7 +357,7 @@ function buildTrip(plan) {
       var n = it.name, nl = n.toLowerCase();
       if (it.kind === 'Flight') {
         var fl = { date: day.label, weekday: wd, time: it.time, name: n,
-          detail: it.details.map(function (d) { return kv_segsText(d.segs); }).filter(function (t) { return !KV_BOOK.some(function (k) { return k[1].test(kv_clean(t)); }); }).join(' ') };
+          detail: it.details.map(function (d) { return kv_segsText(d.segs); }).filter(function (t) { return !KV_BOOK.some(function (k) { return k[1].test(kv_clean(t)); }); }).join(' ').replace(KV_SRC, '') };
         var fb = kv_bookLines(it); if (fb) fl.book = fb;
         flights.push(fl);
       }
@@ -363,7 +365,7 @@ function buildTrip(plan) {
       var hotelRow = nl.indexOf('check-in to hotel') === 0 || (it.kind === 'Hotel' && KV_CHECKIN.test(n));
       if (hotelRow) {
         var head = it.details.filter(function (d) { return d.heading; })[0];
-        var ho = { date: day.label, weekday: wd, name: head ? kv_segsText(head.segs) : (n.replace(KV_CHECKIN, '') || n),
+        var ho = { date: day.label, weekday: wd, name: (head ? kv_segsText(head.segs) : (n.replace(KV_CHECKIN, '') || n)).replace(KV_SRC, ''),
           notes: it.info.map(function (i) { return i.label ? i.label + ': ' + i.value : i.value; }) };
         var hb = kv_bookLines(it); if (hb) ho.book = hb;
         if (it.maps) ho.maps = it.maps;

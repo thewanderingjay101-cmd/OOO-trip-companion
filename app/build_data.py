@@ -144,6 +144,8 @@ def infer_kind(name, type_word):
     return 'Activity'
 
 
+# a drafted plan's "[Yours]" / "[Added]" tags, left out of Bookings' flight and hotel lines
+SRC_RE = re.compile(r'\s*\[(?:yours|added)\]', re.I)
 CHECKIN_RE = re.compile(r'^check[\s-]?in\b(?:\s+to\s+hotel)?(?:\s*[:\-\u2013]\s*|\s+(?:at|to)\s+|\s*$)', re.I)
 
 
@@ -414,7 +416,7 @@ def build_trip(plan):
             n = it['name']
             if it['kind'] == 'Flight':
                 fl = {'date': day['label'], 'weekday': day['weekday'][:3], 'time': it['time'], 'name': n,
-                      'detail': ' '.join(t for t in (''.join(s['t'] for s in d['segs']) for d in it['details']) if not is_book_line(t))}
+                      'detail': SRC_RE.sub('', ' '.join(t for t in (''.join(s['t'] for s in d['segs']) for d in it['details']) if not is_book_line(t)))}
                 fb = book_lines(it)
                 if fb:
                     fl['book'] = fb
@@ -422,6 +424,7 @@ def build_trip(plan):
             # "Check-in to hotel" (Kansai layout), or a Hotel row named "Check in: <hotel>" / "Check-in at <hotel>"
             if n.lower().startswith('check-in to hotel') or (it['kind'] == 'Hotel' and CHECKIN_RE.match(n)):
                 hn = next((''.join(s['t'] for s in d['segs']) for d in it['details'] if d.get('heading')), CHECKIN_RE.sub('', n, count=1) or n)
+                hn = SRC_RE.sub('', hn)
                 extra = [i['value'] if not i['label'] else f"{i['label']}: {i['value']}" for i in it['info']]
                 ho = {'date': day['label'], 'weekday': day['weekday'][:3], 'name': hn, 'notes': extra}
                 hb = book_lines(it)

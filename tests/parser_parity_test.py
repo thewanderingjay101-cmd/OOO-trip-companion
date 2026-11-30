@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
         check(items.get('Sample Bakery', {}).get('meal') == 'Breakfast' and items.get('Sample Grill', {}).get('meal') == 'Dinner'
               and not items['Sample Bakery']['details'], 'a plain type word sets the meal and leaves the details (%s)' % label)
         check(items.get('Sample Express to Sample Town', {}).get('kind') == 'Drive', 'a plain "Train" row is travel (%s)' % label)
-        check([h['name'] for h in t['hotels']] == ['Sample Harbour Hotel', 'Sample Lake Hotel'], 'a "Check in: <hotel>" row is a hotel stay (%s)' % label)
+        check([h['name'] for h in t['hotels']] == ['Sample Harbour Hotel', 'Sample Lake Hotel'], 'a "Check in: <hotel>" row is a hotel stay, without its [Yours] tag (%s)' % label)
         check(len(t['flights']) == 4 and len(t['hotels']) == 2 and t['car'] and t['car'].get('return') == '4 Mar 08:00', 'flights, hotel and car found (%s)' % label)
 
 print('\n%d failed' % len(fails) if fails else '\nall passed')
