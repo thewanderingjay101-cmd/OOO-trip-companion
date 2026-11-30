@@ -86,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          SHA: ${{ github.sha }}  # the PR's merge commit, which preview.yml names in its comment
         run: |
           for i in $(seq 1 60); do
             body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.body | startswith("Preview of this PR:"))] | last | .body // ""')
@@ -129,11 +129,12 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       - name: Post the results on the PR
-        if: steps.preview.outputs.url != '' && always()
+        if: always() && steps.preview.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          URL: ${{ steps.preview.outputs.url }}
           SHOTS: ${{ steps.shots.outputs.artifact-url }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           OUT: ${{ runner.temp }}/qa-out
@@ -141,9 +142,10 @@ jobs:
           {
             echo "<!-- beta-qa -->"
             echo "### Beta QA for ${SHA:0:7}"
-            if [ -f "$OUT/summary.md" ]; then cat "$OUT/summary.md"; else echo "❌ **Beta QA did not finish.** See the run log."; fi
+            if [ -z "$URL" ]; then echo "⚠️ **Beta QA skipped:** no preview link for this commit after 10 minutes. Check the Preview run, then re-run this job."
+            elif [ -f "$OUT/summary.md" ]; then cat "$OUT/summary.md"; else echo "❌ **Beta QA did not finish.** See the run log."; fi
             echo
-            echo "Screenshots: ${SHOTS:-none} (zip, kept 14 days, needs a GitHub sign-in) · [Run log]($RUN)"
+            if [ -n "$URL" ]; then echo "Screenshots: ${SHOTS:-none} (zip, kept 14 days, needs a GitHub sign-in) · [Run log]($RUN)"; else echo "[Run log]($RUN)"; fi
           } > qa-comment.md
           cat qa-comment.md >> "$GITHUB_STEP_SUMMARY"
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.body | startswith("<!-- beta-qa -->"))] | last | .id // ""')
