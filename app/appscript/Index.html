@@ -2361,6 +2361,8 @@ function startApp(DATA) {
       (W.unlimited ? '<div class="wal-bal"><b>Unlimited</b><span>credits</span></div>' : '<div class="wal-bal"><b>' + W.balance + '</b><span>' + (W.balance === 1 ? 'credit' : 'credits') + '</span></div>') +
       '<p class="hint">1 credit = 1 update. Everything waiting goes in at once.</p>' +
       (W.lapse ? '<p class="hint">' + W.lapse.n + ' lapse on ' + esc(fmtDay(W.lapse.on)) + '.</p>' : '') +
+      // companions get their welcome credits once they start a trip of their own (JY, 27 Nov 2026)
+      (W.welcomeLater ? '<p class="hint">Start a trip of your own and get ' + credN(W.welcomeLater) + ' free.</p>' : '') +
       '<div class="actions"><button type="button" class="btn duck" data-wal-buy>Buy credits</button><button type="button" class="btn" data-wal-gift' + (W.balance ? '' : ' disabled') + '>Gift credits</button></div>' +
       (tx.length ? '<h3 style="font-size:15px;margin-top:4px">Transactions</h3><div class="wal-tx">' + tx.slice(0, all ? 60 : 4).map(txHtml).join('') + '</div>' +
         (tx.length > 4 ? '<button type="button" class="linkbtn" data-wal-all style="align-self:flex-start">' + (all ? 'Show fewer' : 'See all') + '</button>' : '') : '') +
@@ -2370,7 +2372,7 @@ function startApp(DATA) {
     var W = state.wallet || {}, ps = W.prices || [];
     var trip = ps.filter(function (p) { return p.kind === 'trip'; }), wal = ps.filter(function (p) { return p.kind !== 'trip'; });
     function row(p) {
-      var sub = p.kind === 'trip' ? META.name + ' only. Lapse 30 days after it.' : 'Any trip. Good for 3 years.';
+      var sub = (p.founder ? 'Founding price. ' : '') + (p.kind === 'trip' ? META.name + ' only. Lapse 30 days after it.' : 'Any trip. Good for 3 years.');
       return '<button type="button" class="btn pack" data-wal-pack="' + esc(p.id) + '"><span class="pkn">' + esc(p.name) + ' · ' + credN(p.credits) + '<small>' + esc(sub) + '</small></span>' +
         '<span class="pkp">' + esc(money(p)) + '</span></button>';
     }

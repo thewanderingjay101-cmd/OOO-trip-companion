@@ -9,8 +9,10 @@
  *   Credit log  append-only, the only source of truth. One row per change: Time, Email, Change (+N or -N),
  *               Source (Welcome, Purchase, Trip Pass, Gift, Run, Refund, Manual), Reference, Trip, Lapses on
  *               (yyyy-MM-dd, on positive rows), Note, By. A balance is never stored: it is worked out from the rows.
- *   Prices      the packs on sale (Id, Name, Credits, Price, Currency, Kind, On sale). Seeded with the approved
- *               prices (21 Nov 2026) the first time it is read empty; JY edits prices there.
+ *   Prices      the packs on sale (Id, Name, Credits, Price, Currency, Kind, On sale, From, For). Seeded with the
+ *               approved prices the first time it is read empty; JY edits prices there. From (yyyy-MM-dd, blank =
+ *               always) and For (blank = everyone, "founders" = beta founders) let a price change on a set day:
+ *               see prices_ and the pilot prices below (JY, 28 Nov 2026).
  *   Runs        one row per Apply now: Time, Run, Trip, Email, Rows, Credits, Status, Session, Note.
  *
  * Rules (full plan, Credits section): each person has their own credits; the person who taps Apply now pays.
@@ -27,19 +29,36 @@
  * can't be started, the credit is refunded. JY, 22 Nov 2026: no more scheduled updates; every update is an Apply.
  */
 // The three tabs (Credit log, Prices, Runs) are listed in MEMBERS_TABS in Members.js.
-var WELCOME_CREDITS = 5;
+// Welcome credits (JY, 27 Nov 2026): 3 per account (was 5), given only once the person starts a trip of their own
+// (is an Organiser on the Members sheet), so companions get theirs when they start their own trip.
+var WELCOME_CREDITS = 3;
+// Launch offer (JY, 27 Nov 2026): accounts whose welcome credits are given from the public launch through the June
+// holidays get 5 instead of 3. Script property WELCOME_OFFER changes it: "off", or "<credits> <from> <until>"
+// such as "5 2027-04-01 2027-06-30" (both days included).
+var WELCOME_OFFER = { credits: 5, from: '2027-04-01', until: '2027-06-30' };
+// The paid pilot starts here (JY, 28 Nov 2026): the new prices below take over, and anyone who organised a trip
+// before this day is a beta founder and keeps the S$12 Trip Pass.
+var PILOT_DAY = '2027-03-01';
 var FREE_MONTHS = 18, BOUGHT_MONTHS = 36, TRIP_LAPSE_DAYS = 30;
 var RUN_COST = 1, RUN_BATCH = 15;     // 1 credit per run; My requests shows "N of 15"
 var RUN_AGAIN_MS = 10 * 60e3;         // a second Apply now on the same trip within 10 minutes isn't charged again
 var AUTO_DAILY_MAX = 2;               // auto-applies one person can pay for in a day (credit abuse review, JY 26 Nov 2026)
 var GIFT_MAX = 100;
 // approved 21 Nov 2026 (pricing review); Kind trip = tied to the trip it was bought on, lapses 30 days after it
+// Columns: Id, Name, Credits, Price, Currency, Kind, From, For.
 var DEFAULT_PRICES = [
-  ['pass', 'Trip Pass', 15, 12, 'SGD', 'trip'],
-  ['topup', 'Trip top-up', 10, 6.9, 'SGD', 'trip'],
-  ['w10', 'Wallet pack', 10, 9.9, 'SGD', 'wallet'],
-  ['w25', 'Wallet pack', 25, 19.9, 'SGD', 'wallet'],
-  ['w60', 'Wallet pack', 60, 39.9, 'SGD', 'wallet']
+  ['pass', 'Trip Pass', 15, 12, 'SGD', 'trip', '', ''],
+  ['topup', 'Trip top-up', 10, 6.9, 'SGD', 'trip', '', ''],
+  ['w10', 'Wallet pack', 10, 9.9, 'SGD', 'wallet', '', ''],
+  ['w25', 'Wallet pack', 25, 19.9, 'SGD', 'wallet', '', ''],
+  ['w60', 'Wallet pack', 60, 39.9, 'SGD', 'wallet', '', '']
+];
+// From the paid pilot (JY, 28 Nov 2026: about S$2 a credit). Same Ids, so they take over from the rows above on
+// PILOT_DAY; beta founders keep the S$12 Trip Pass. Wallet packs don't change.
+var PILOT_PRICES = [
+  ['pass', 'Trip Pass', 15, 29, 'SGD', 'trip', PILOT_DAY, ''],
+  ['pass', 'Trip Pass', 15, 12, 'SGD', 'trip', PILOT_DAY, 'founders'],
+  ['topup', 'Trip top-up', 5, 9.9, 'SGD', 'trip', PILOT_DAY, '']
 ];
 
 function creditsOn_() {
@@ -63,19 +82,114 @@ function isoDay_(d) { return new Date(d).toISOString().slice(0, 10); }
 function addMonths_(d, n) { var x = new Date(d); x.setUTCMonth(x.getUTCMonth() + n); return x; }
 function addDays_(isoDate, n) { return isoDay_(new Date(isoDate + 'T00:00:00Z').getTime() + n * 864e5); }
 
-/** The Prices tab as packs; seeded with the approved prices the first time it is empty. */
-function prices_() {
-  var rows = membersRows_('Prices').filter(function (r) { return r.Id; });
-  if (!rows.length) {
-    DEFAULT_PRICES.forEach(function (p) {
-      membersAppend_('Prices', { 'Id': p[0], 'Name': p[1], 'Credits': p[2], 'Price': p[3], 'Currency': p[4], 'Kind': p[5], 'On sale': 'yes' });
+/** A day cell as yyyy-MM-dd: text as typed, or a date Sheets turned into a serial number. Blank stays blank. */
+function dayCell_(v) {
+  if (v === '' || v == null) return '';
+  if (typeof v === 'number') return isoDay_(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5);
+  if (Object.prototype.toString.call(v) === '[object Date]') return isoDay_(v);
+  return String(v).trim().slice(0, 10);
+}
+
+function priceRow_(p) {
+  return { 'Id': p[0], 'Name': p[1], 'Credits': p[2], 'Price': p[3], 'Currency': p[4], 'Kind': p[5], 'On sale': 'yes', 'From': p[6], 'For': p[7] };
+}
+
+/**
+ * Adds the pilot prices (PILOT_PRICES) to a Prices tab that was seeded before them: the From and For header cells
+ * if they are missing, then any pilot row not there yet (same Id, From and For). Only appends: existing rows,
+ * JY's edits included, are never changed. Runs once by itself on the test backend; on live JY runs
+ * addPilotPrices in the editor. Returns how many rows it added.
+ */
+function addPilotPrices_() {
+  membersEnsureCols_('Prices', ['From', 'For']);
+  var have = membersRows_('Prices'), added = 0;
+  PILOT_PRICES.forEach(function (p) {
+    var there = have.some(function (r) {
+      return String(r.Id) === p[0] && dayCell_(r.From) === p[6] && String(r.For || '').trim().toLowerCase() === p[7];
     });
+    if (!there) { membersAppend_('Prices', priceRow_(p)); added++; }
+  });
+  PropertiesService.getScriptProperties().setProperty('PILOT_PRICES', 'added');
+  return added;
+}
+
+/** Editor runner (live): adds the pilot prices to the Prices tab once. Safe to run again: it adds nothing twice. */
+function addPilotPrices() {
+  Logger.log('Pilot price rows added: %s', addPilotPrices_());
+  Logger.log(JSON.stringify(membersRows_('Prices').map(function (r) { delete r._row; return r; })));
+}
+
+/**
+ * A beta founder (JY, 27 Nov 2026): organised a trip before the paid pilot, so they keep the S$12 Trip Pass.
+ * Read from the Members sheet: an Organiser row added before PILOT_DAY.
+ */
+function founder_(email, members) {
+  email = normEmail_(email);
+  return !!email && (members || membersRows_('Members')).some(function (r) {
+    return String(r.Role) === 'Organiser' && normEmail_(r.Email) === email && dayCell_(r.Added) && dayCell_(r.Added) < PILOT_DAY;
+  });
+}
+
+/** Starts a trip of their own: an Organiser on any trip (not removed). Welcome credits wait until then. */
+function organiser_(email, members) {
+  email = normEmail_(email);
+  return !!email && (members || membersRows_('Members')).some(function (r) {
+    return String(r.Role) === 'Organiser' && normEmail_(r.Email) === email && String(r.Status) !== 'Removed';
+  });
+}
+
+/**
+ * The Prices tab as the packs one person can buy today; seeded with the approved prices the first time it is
+ * empty. Rows with the same Id are one pack at different times: the row with the latest From on or before today
+ * wins, and a For "founders" row wins over an everyone row for a beta founder (and is skipped for anyone else).
+ */
+function prices_(email, today) {
+  today = today || isoDay_(new Date());
+  var rows = membersRows_('Prices').filter(function (r) { return r.Id; });
+  var props = PropertiesService.getScriptProperties();
+  if (!rows.length) {
+    membersEnsureCols_('Prices', ['From', 'For']);
+    DEFAULT_PRICES.concat(PILOT_PRICES).forEach(function (p) { membersAppend_('Prices', priceRow_(p)); });
+    props.setProperty('PILOT_PRICES', 'added');
+    rows = membersRows_('Prices').filter(function (r) { return r.Id; });
+  } else if (isTest_() && props.getProperty('PILOT_PRICES') !== 'added') {
+    addPilotPrices_();  // test only: live waits for JY to run addPilotPrices
     rows = membersRows_('Prices').filter(function (r) { return r.Id; });
   }
-  return rows.filter(function (r) { return String(r['On sale'] || 'yes').toLowerCase() !== 'no'; }).map(function (r) {
-    return { id: String(r.Id), name: String(r.Name || ''), credits: Math.floor(Number(r.Credits) || 0), price: Number(r.Price) || 0,
-      currency: String(r.Currency || 'SGD'), kind: String(r.Kind || 'wallet').toLowerCase() === 'trip' ? 'trip' : 'wallet' };
-  }).filter(function (p) { return p.credits > 0; });
+  var isFounder = null, best = {}, order = [];
+  rows.forEach(function (r) {
+    if (String(r['On sale'] || 'yes').toLowerCase() === 'no' || !(Math.floor(Number(r.Credits) || 0) > 0)) return;
+    var from = dayCell_(r.From), who = String(r.For || '').trim().toLowerCase();
+    if (from && from > today) return;
+    if (who) {
+      if (who !== 'founders') return;
+      if (isFounder === null) isFounder = founder_(email);
+      if (!isFounder) return;
+    }
+    var id = String(r.Id), cur = best[id];
+    if (order.indexOf(id) < 0) order.push(id);
+    var rank = (who ? 'b' : 'a') + (from || '0000-00-00');
+    if (!cur || rank >= cur.rank) best[id] = { rank: rank, r: r, founder: !!who };
+  });
+  return order.filter(function (id) { return best[id]; }).map(function (id) {
+    var r = best[id].r;
+    return { id: id, name: String(r.Name || ''), credits: Math.floor(Number(r.Credits) || 0), price: Number(r.Price) || 0,
+      currency: String(r.Currency || 'SGD'), kind: String(r.Kind || 'wallet').toLowerCase() === 'trip' ? 'trip' : 'wallet',
+      founder: best[id].founder || undefined };
+  });
+}
+
+/** Welcome credits for a grant made today: the launch offer inside its window, else WELCOME_CREDITS. */
+function welcomeOffer_() {
+  var v = String(PropertiesService.getScriptProperties().getProperty('WELCOME_OFFER') || '').trim();
+  if (!v) return WELCOME_OFFER;
+  if (/^off$/i.test(v)) return null;
+  var m = /^(\d+)\s+(\d{4}-\d\d-\d\d)\s+(\d{4}-\d\d-\d\d)$/.exec(v);
+  return m ? { credits: Number(m[1]), from: m[2], until: m[3] } : WELCOME_OFFER;
+}
+function welcomeCredits_(today) {
+  var o = welcomeOffer_();
+  return o && today >= o.from && today <= o.until ? o.credits : WELCOME_CREDITS;
 }
 
 /**
@@ -162,19 +276,21 @@ function creditRow_(o) {
 function newRef_(prefix) { return prefix + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase(); }
 
 /**
- * 5 welcome credits, once per person, the first time their wallet is read. Also gives the GRANT_SPEC gift
+ * Welcome credits (3, or the launch offer's 5), once per person, the first time their wallet is read after they
+ * start a trip of their own (JY, 27 Nov 2026): a companion on someone else's trip gets none until then, and nothing
+ * is written for them, so it is checked again next time. Also gives the GRANT_SPEC gift
  * (grantCredits in Ask.js) to anyone it covers who doesn't have it yet, so friends who join a listed trip later
  * get theirs when they first open their wallet, with no editor run (JY, 25 Nov 2026). Returns true if it added any.
  */
 function ensureWelcome_(email, st) {
   var added = false;
-  if (!st.rows.some(function (r) { return String(r.Source) === 'Welcome'; })) {
+  if (!st.rows.some(function (r) { return String(r.Source) === 'Welcome'; }) && organiser_(email)) {
     // one set of welcome credits per real inbox (credit abuse review, JY 26 Nov 2026): name+1@gmail.com and
     // n.a.m.e@gmail.com are the same inbox as name@gmail.com. A second address gets a 0 row so this is checked once.
     var canon = canonEmail_(email), had = membersRows_('Credit log').some(function (r) {
       return String(r.Source) === 'Welcome' && Number(r.Change) > 0 && normEmail_(r.Email) !== normEmail_(email) && canonEmail_(r.Email) === canon;
     });
-    creditRow_({ email: email, change: had ? 0 : WELCOME_CREDITS, source: 'Welcome', ref: newRef_('WEL'), lapses: isoDay_(addMonths_(new Date(), FREE_MONTHS)),
+    creditRow_({ email: email, change: had ? 0 : welcomeCredits_(isoDay_(new Date())), source: 'Welcome', ref: newRef_('WEL'), lapses: isoDay_(addMonths_(new Date(), FREE_MONTHS)),
       note: had ? 'Welcome credits already given to another address of this email' : 'Welcome credits' });
     added = !had;
   }
@@ -205,7 +321,10 @@ function walletFor_(trip, email) {
     var n = st.buckets.filter(function (b) { return b.lapses === first.lapses; }).reduce(function (a, b) { return a + b.left; }, 0);
     if (first.lapses < '9999') soon = { n: n, on: first.lapses };
   }
-  return { on: true, balance: st.balance, giftable: giftsAny_(email) ? st.balance : st.giftable, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(), sim: paySim_(), people: giftPeople_(trip),
+  // a companion who hasn't started a trip of their own yet: the page says how many welcome credits that brings
+  var later = st.unlimited || st.rows.some(function (r) { return String(r.Source) === 'Welcome'; }) ? undefined : welcomeCredits_(today);
+  return { on: true, balance: st.balance, giftable: giftsAny_(email) ? st.balance : st.giftable, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(email, today), sim: paySim_(), people: giftPeople_(trip),
+    welcomeLater: later,
     cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key), auto: autoApplyList_(trip).emails.indexOf(email) >= 0 };
 }
 
@@ -221,7 +340,7 @@ function getWallet(key, cred) {
 function buyCredits(key, cred, priceId) {
   var trip = creditAccess_(key, cred);
   if (!paySim_()) throw new Error('paysim');
-  var p = prices_().filter(function (x) { return x.id === String(priceId || ''); })[0];
+  var p = prices_(ACCESS.email).filter(function (x) { return x.id === String(priceId || ''); })[0];
   if (!p) throw new Error('badpack');
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
