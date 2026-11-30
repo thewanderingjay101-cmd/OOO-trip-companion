@@ -25,7 +25,8 @@ The Just Follow trip companion app (formerly OOO): one phone page for every trip
 | `tests/backup_match_test.py` | Checks that a backup with "(backup to X)" on its For: line lands on the stop named X, in both `Parser.js` and `build_data.py`. |
 | `tests/start_trip_test.js` | Checks that Start a trip > I already have a plan fills in where and when from pasted plan text (`stGleanText` in the template, run on its own in Node). |
 | `tests/backend_test.js` | Runs the backend in Node against in-memory fakes of Google's services (Trips sheet, Members sheet, sessions, error log, inbox naming, which folder new sheets go to). No network, no real files. |
-| `.github/workflows/backend.yml` | Runs both tests on every PR; updates the test backend on each PR; deploys the live backend when JY presses Run. |
+| `.github/workflows/backend.yml` | Runs the tests on every PR; updates the test backend on each PR, then runs Beta QA against the PR's preview; deploys the live backend when a merge changes it (or JY presses Run). |
+| `tests/beta_qa.mjs` | Beta QA: opens a PR's preview of /beta/ at iPhone size and steps through the main screens against the test backend (see "Beta QA on every PR"). Runs in GitHub Actions, not locally by default. |
 | `wrangler.jsonc`, `.assetsignore`, `.github/workflows/preview.yml` | The Cloudflare Worker that serves justfollow.app, and the per-PR preview links (see "Hosting" and "Preview links"). |
 | `worker/index.mjs`, `tests/worker_test.mjs` | The Worker's code: only the booking-email handler (task 41); pages are static files. |
 | `policies/index.html` | Privacy, credits and refunds, and terms (plain page at justfollow.app/policies/, linked from sign-in and Me; the old address forwards). Hand-written, not generated. |
@@ -85,9 +86,33 @@ GitHub Pages only ever serves `main`, so on its own /beta/ can't show a PR's pag
 - Cloudflare Worker **justfollow** on JY's Cloudflare account. Its own Git build publishes `main` (Settings > Builds, Production tab: branch `main`, deploy command `npx wrangler deploy`, root `/`, no build command) at https://justfollow.app (the app link, since 26 Nov 2026) and https://justfollow.jaywhyleeong.workers.dev.
 - **PR previews come from GitHub, not from Cloudflare's preview builds.** Cloudflare's own preview builds kept failing ("The name in your wrangler.jsonc file (justfollow) must match the name of your Worker", even after reconnecting the repo), so they are turned off (Builds > Previews Base > Builds for Preview branches: off) and `.github/workflows/preview.yml` does it instead: on every PR it runs `wrangler versions upload --preview-alias pr-<number>`, which makes a preview version without changing what main serves, and posts (then keeps updating) one comment on the PR with the link, e.g. `https://pr-26-justfollow.jaywhyleeong.workers.dev/beta/`.
 - One-time setup (JY): a Cloudflare API token (My Profile > API Tokens > Create Token > "Edit Cloudflare Workers" template, limited to this account) as repo secret `CLOUDFLARE_API_TOKEN`, and the account id as repo variable `CLOUDFLARE_ACCOUNT_ID`. Until both exist the job is skipped. Treat the token like a password.
-- Open the link with `/beta/`: that is the PR's page talking to the test backend, which the same PR has already updated (`backend.yml`). Check there, then merge.
+- Open the link with `/beta/`: that is the PR's page talking to the test backend, which the same PR has already updated (`backend.yml`). Beta QA then checks the main screens there by itself and posts the results on the PR (see "Beta QA on every PR"). Look at what changed, then merge.
 - `wrangler.jsonc` names the Worker and serves the repo root as static files; `.assetsignore` keeps `app/`, `worker/`, `tests/`, `.github/`, the Markdown files and the config out of what is published (the repo is public anyway, this just keeps the site to the pages, icons and manifests). Since task 41 the Worker has code (`worker/index.mjs`) for booking emails only; files are still served first, so pages behave as before.
 - Its storage is its own origin, so trying a preview never touches the saved trips or sign-in of the live app on the same phone. The policies link points at justfollow.app/policies/.
+
+## Beta QA on every PR (since 30 Nov 2026, JY)
+
+Every PR from this repo gets an automatic check of its own preview, so JY only has to look at what changed (JY, 30 Nov 2026). It runs in the `test-backend` job of `.github/workflows/backend.yml`, straight after the PR's backend is deployed to the test project, in the same job so no other PR can redeploy the test backend halfway through:
+1. **Waits for the preview link.** `preview.yml` posts "Preview of this PR: … Updated for <commit>." on the PR; the job waits (up to 10 minutes) until that comment names this commit, and takes the `/beta/` link from it. No preview (Cloudflare not set up), no QA: it says so in the run summary.
+2. **Runs `tests/beta_qa.mjs`** with Playwright (Chromium as an iPhone 13, en-GB, Singapore time). It only looks and taps tabs: it never sends a message, votes, edits, applies or signs anything up, so the TEST files stay as they are.
+   - **Demo trip** (`?demo=1`, no secret needed): Plan (tapping another day changes the plan), Saved, Bookings, Group (Weather, the multi-city picker changes the city, Good to know), Expenses, Me.
+   - **PIN trips** (secret `BETA_QA_PINS`): a fresh phone opens each TEST trip with its test PIN (`?add=1`), tours the last one the same way, then switches trips from Me > Other trips and checks the other trip opens straight away, on the right trip.
+   - **Signed in** (secret `BETA_QA_SESSION`): Your trips (`?trips=1&st=`), opens a trip, checks Me shows Sign out, tours it, switches trips from Me > Other trips and checks Me still shows Sign out (the regression fixed on 28 Nov 2026). The PIN trips are still saved on the same phone, so this also covers switching from a signed-in trip to a PIN trip.
+   - A check **fails** when a screen doesn't show what it should or the page throws a script error; **"to look at"** (⚠️) is for things outside the app's control, like no weather after 30 seconds. Console errors are listed but don't fail.
+3. **Posts one results comment** on the PR (starts `<!-- beta-qa -->`, edited in place on each new commit): a pass / to look at / fail line per check, what wasn't checked and why, and a link to the screenshots. Screenshots are a zip on the run (artifact `beta-qa-pr-<number>-<attempt>`, kept 14 days), never inline: the repo is public and the TEST trips are copies of the real Kansai trip (hotels, names, booking codes), so they stay behind a GitHub sign-in (JY, 30 Nov 2026). PINs and the session are blanked out of everything the script writes.
+4. **Fails the check** if any check failed, after the comment and screenshots are posted. JY still decides when to merge.
+
+Since both workflows now post on the PR, `preview.yml` edits its own comment (found by its first words "Preview of this PR:") instead of "the last comment", which could be the QA one.
+
+**Secrets (JY sets these by hand: repo Settings > Secrets and variables > Actions > New repository secret). Test credentials only, never live ones:**
+- `BETA_QA_PINS`: the TEST trips' test PINs from the TEST Just Follow Trips sheet, as `test-kansai:<PIN>,test-now:<PIN>,test-soon:<PIN>`. When test trips are added or replaced, update it. Without it, only the demo trip is checked.
+- `BETA_QA_SESSION` (optional): a session on the **test** backend. Sign in on https://justfollow.app/beta/ with the organiser email of the TEST trips, then copy the 64-character value after `st=` in the address bar. Sessions last 60 days; when it ends, the check fails with "the QA sign-in has ended", and a fresh one goes in the same secret. Signing out on that phone ends it too, so sign in on a browser you won't sign out of (or sign in again and update the secret).
+
+**Claude threads:** when reporting a PR in the project, include the Beta QA result and screenshots. Fetch them with `gh api "repos/<owner>/<repo>/actions/artifacts?name=beta-qa-pr-<number>-1"` (take the newest `id`, or a higher attempt number after a re-run), then `gh api repos/<owner>/<repo>/actions/artifacts/<id>/zip > qa.zip`, unzip, and attach the PNGs and `summary.md` in the thread (keep them in a subfolder of the project files, never in the repo).
+
+**Run it by hand** against any /beta/ page (needs Node and Playwright with Chromium): `QA_URL=https://<preview>/beta/ QA_PINS=… QA_OUT=qa-out node tests/beta_qa.mjs` from a folder where `playwright` is installed. `QA_URL` may also be a local `http://127.0.0.1:<port>/beta/`.
+
+**Adding a screen to QA:** add a `check(...)` to `tour()` in `tests/beta_qa.mjs` (it runs for every trip), keep it read-only, and use ids or `data-` attributes from `app/template.html` rather than wording where you can.
 
 ## Deploying the backend
 

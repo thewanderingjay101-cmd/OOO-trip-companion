@@ -45,12 +45,19 @@ jobs:
         run: node tests/worker_test.mjs
       - name: Start a trip test (where and when filled in from a pasted plan)
         run: node tests/start_trip_test.js
+      - name: Beta QA script parses (it runs against the preview in test-backend)
+        run: node --check tests/beta_qa.mjs
 
   # Each pull request from this repo updates the TEST backend (never the live one), so /beta/ runs the PR's code.
+  # Then Beta QA (tests/beta_qa.mjs) opens the PR's preview of /beta/ like a phone and steps through the main screens,
+  # in the same job so no other PR can redeploy the test backend halfway through. See README "Beta QA on every PR".
   test-backend:
     needs: test
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TEST_SCRIPT_ID != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     concurrency:
       group: test-backend
       cancel-in-progress: false
@@ -73,6 +80,80 @@ jobs:
           printf '{"scriptId":"%s","rootDir":"."}' "$SCRIPT_ID" > .clasp.json
           npx -y @google/clasp@2.4.2 push --force
           npx -y @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "${DESC:0:90}"
+      # Beta QA: wait for preview.yml to post this commit's preview link, then check /beta/ on it
+      - name: Wait for this commit's preview link
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for i in $(seq 1 60); do
+            body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.body | startswith("Preview of this PR:"))] | last | .body // ""')
+            if printf '%s' "$body" | grep -q "Updated for ${SHA:0:7}"; then
+              url=$(printf '%s' "$body" | grep -o 'https://[A-Za-z0-9.-]*workers\.dev/beta/' | head -1)
+              echo "url=$url" >> "$GITHUB_OUTPUT"; echo "Preview: $url"; exit 0
+            fi
+            sleep 10
+          done
+          echo "No preview link for ${SHA:0:7} after 10 minutes (is the Preview workflow set up?). Beta QA skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v4
+        if: steps.preview.outputs.url != ''
+        with:
+          node-version: 22
+      - name: Install Playwright (Chromium)
+        if: steps.preview.outputs.url != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/qa" && cd "$RUNNER_TEMP/qa"
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Beta QA
+        id: qa
+        if: steps.preview.outputs.url != ''
+        continue-on-error: true
+        env:
+          QA_URL: ${{ steps.preview.outputs.url }}
+          QA_PINS: ${{ secrets.BETA_QA_PINS }}
+          QA_SESSION: ${{ secrets.BETA_QA_SESSION }}
+          QA_OUT: ${{ runner.temp }}/qa-out
+        run: |
+          cp tests/beta_qa.mjs "$RUNNER_TEMP/qa/"
+          cd "$RUNNER_TEMP/qa" && node beta_qa.mjs
+      - name: Keep the screenshots
+        id: shots
+        if: steps.preview.outputs.url != '' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-qa-pr-${{ github.event.pull_request.number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qa-out/
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Post the results on the PR
+        if: steps.preview.outputs.url != '' && always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          SHOTS: ${{ steps.shots.outputs.artifact-url }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUT: ${{ runner.temp }}/qa-out
+        run: |
+          {
+            echo "<!-- beta-qa -->"
+            echo "### Beta QA for ${SHA:0:7}"
+            if [ -f "$OUT/summary.md" ]; then cat "$OUT/summary.md"; else echo "❌ **Beta QA did not finish.** See the run log."; fi
+            echo
+            echo "Screenshots: ${SHOTS:-none} (zip, kept 14 days, needs a GitHub sign-in) · [Run log]($RUN)"
+          } > qa-comment.md
+          cat qa-comment.md >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.body | startswith("<!-- beta-qa -->"))] | last | .id // ""')
+          if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@qa-comment.md >/dev/null
+          else gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@qa-comment.md >/dev/null; fi
+      - name: Fail the check when Beta QA failed
+        if: steps.qa.outcome == 'failure'
+        run: |
+          echo "Beta QA found a problem: see the results comment on the PR and the screenshots."
+          exit 1
 
   # Live deploy: from main only, after the tests pass. Automatic when a merge changes the backend (app/appscript/)
   # or this workflow; also by hand with Run workflow. Same /exec link (a New version of the existing deployment).

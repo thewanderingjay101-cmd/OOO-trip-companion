@@ -1,0 +1,265 @@
+// Beta QA: opens a PR's preview of /beta/ like a phone and steps through the main screens against the TEST backend.
+// Run by .github/workflows/backend.yml after the PR's test backend is deployed (see README "Beta QA on every PR").
+// Only looks and taps tabs: never sends a message, votes, edits or signs anything up, so the TEST files stay as they are.
+//
+//   QA_URL       the /beta/ page to check, e.g. https://pr-68-justfollow.<account>.workers.dev/beta/
+//   QA_PINS      optional: "test-kansai:1234,test-now:5678,..." (GitHub secret BETA_QA_PINS; test PINs only)
+//   QA_SESSION   optional: a 64-hex session token from signing in to /beta/ (GitHub secret BETA_QA_SESSION)
+//   QA_OUT       folder for screenshots, results.json and summary.md (default qa-out)
+//
+// With no PINs and no session it still checks the demo trip. Exit code 1 when any check fails.
+import { chromium, devices } from 'playwright';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const URL0 = String(process.env.QA_URL || '').replace(/\/?$/, '/');
+const OUT = process.env.QA_OUT || 'qa-out';
+const SESSION = /^[a-f0-9]{64}$/.test(process.env.QA_SESSION || '') ? process.env.QA_SESSION : '';
+const PINS = String(process.env.QA_PINS || '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+  const i = s.indexOf(':');
+  return i > 0 ? { key: s.slice(0, i).trim(), pin: s.slice(i + 1).trim() } : null;
+}).filter((x) => x && /^[A-Za-z0-9_.-]{1,64}$/.test(x.key) && x.pin);
+const SECRETS = PINS.map((p) => p.pin).concat(SESSION ? [SESSION] : []);
+const OPEN_MS = 90000;  // Apps Script can take a while to wake up
+const WEATHER_MS = 30000;
+
+if (!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(URL0)) { console.error('Set QA_URL to the /beta/ page to check'); process.exit(2); }
+fs.mkdirSync(OUT, { recursive: true });
+
+// never let a PIN or the session reach a log, a result or a screenshot name
+function hide(s) { let t = String(s == null ? '' : s); SECRETS.forEach((x) => { if (x) t = t.split(x).join('•••'); }); return t.replace(/([?&](?:st|k|ks)=)[^&\s#"]+/g, '$1•••'); }
+
+const results = [];
+let shotN = 0;
+let page;
+const pageErrors = [];
+const consoleErrors = [];
+
+async function shot(name) {
+  const file = String(++shotN).padStart(2, '0') + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png';
+  try { await page.screenshot({ path: path.join(OUT, file), fullPage: false }); return file; } catch (e) { return ''; }
+}
+
+// one check: 'pass', 'warn' (worth a look, doesn't fail the PR) or 'fail'
+async function check(group, name, fn) {
+  const r = { group, name, status: 'pass', note: '', shot: '' };
+  const errsBefore = pageErrors.length;
+  try {
+    const out = await fn();
+    if (out && out.warn) { r.status = 'warn'; r.note = out.warn; } else if (out && out.note) r.note = out.note;
+  } catch (e) {
+    r.status = 'fail'; r.note = hide(String(e && e.message || e).split('\n')[0]).slice(0, 300);
+  }
+  if (pageErrors.length > errsBefore && r.status !== 'fail') {
+    r.status = 'fail'; r.note = (r.note ? r.note + '; ' : '') + 'script error: ' + hide(pageErrors[pageErrors.length - 1]).slice(0, 200);
+  }
+  r.shot = await shot(group + ' ' + name);
+  results.push(r);
+  console.log((r.status === 'pass' ? 'PASS' : r.status === 'warn' ? 'WARN' : 'FAIL') + '  ' + group + ' > ' + name + (r.note ? '  (' + r.note + ')' : ''));
+  return r.status !== 'fail';
+}
+
+// the app is open on a trip: the tab bar shows and the gate screens are gone
+async function appOpen() {
+  await page.waitForSelector('nav.tabbar:not([hidden]) #tab-plan', { state: 'visible', timeout: OPEN_MS });
+  const gate = await page.locator('#gate:not([hidden]), #signin:not([hidden])').count();
+  if (gate) throw new Error('a sign-in or PIN screen is still showing');
+}
+async function gateMessage() {
+  return page.evaluate(() => ['gate-msg', 'si-msg', 'si-cmsg'].map((id) => (document.getElementById(id) || {}).textContent || '').join(' ').trim());
+}
+async function tab(t) {
+  await page.click('#tab-' + t);
+  await page.waitForFunction((x) => (document.getElementById('tab-' + x) || {}).getAttribute && document.getElementById('tab-' + x).getAttribute('aria-current') === 'page', t, { timeout: 10000 });
+  await page.waitForTimeout(400);
+}
+async function title() { return (await page.textContent('#title') || '').trim(); }
+async function viewText() { return (await page.textContent('#view') || '').replace(/\s+/g, ' '); }
+async function expectIn(sel, what) {
+  const n = await page.locator(sel).count();
+  if (!n) throw new Error(what + ' not shown');
+}
+
+// the screens every trip has
+async function tour(label) {
+  await check(label, 'Plan', async () => {
+    await tab('plan');
+    await page.waitForFunction(() => document.querySelectorAll('#days button, #days a').length > 0 || /No plan|nothing planned/i.test(document.getElementById('view').textContent), null, { timeout: 15000 });
+    const days = await page.locator('#days button, #days a').count();
+    if (!days) return { warn: 'no day picker (no days in the plan?)' };
+    // tap the second day, if there is one, to check the picker moves the plan
+    if (days > 1) {
+      const before = await viewText();
+      await page.locator('#days button, #days a').nth(1).click();
+      await page.waitForTimeout(500);
+      if ((await viewText()) === before) throw new Error('tapping another day did not change the plan');
+    }
+    return { note: days + ' days' };
+  });
+  await check(label, 'Saved', async () => {
+    await tab('plan');
+    await page.click('#saved-btn');
+    await page.waitForFunction(() => /Saved for this trip/.test(document.getElementById('view').textContent), null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    return null;
+  });
+  if (await page.locator('#saved-btn[aria-pressed="true"]').count()) { await page.click('#saved-btn'); await page.waitForTimeout(300); }
+  await check(label, 'Bookings', async () => {
+    await tab('bookings');
+    const t = await viewText();
+    if (t.length < 80) throw new Error('Bookings is nearly empty');
+    return null;
+  });
+  await check(label, 'Group, weather and Good to know', async () => {
+    await tab('group');
+    await expectIn('#view h3:has-text("Good to know")', 'Good to know');
+    let warn = '';
+    try {
+      await page.waitForSelector('#view h3:has-text("Weather")', { timeout: WEATHER_MS });
+    } catch (e) { warn = 'no Weather section after ' + WEATHER_MS / 1000 + 's (the weather service may be slow)'; }
+    // multi-city trips: the city picker in the Weather heading drives Weather and Good to know
+    const pick = page.locator('select[data-wxpick]');
+    if (await pick.count()) {
+      const opts = await pick.locator('option').allTextContents();
+      if (opts.length > 1) {
+        const before = (await page.textContent('.wx-when').catch(() => '')) || '';
+        await pick.selectOption({ index: (await pick.evaluate((s) => s.selectedIndex)) === 0 ? 1 : 0 });
+        await page.waitForTimeout(500);
+        const after = (await page.textContent('.wx-when').catch(() => '')) || '';
+        if (before === after) throw new Error('changing the city picker did not change the weather city');
+        await expectIn('#view h3:has-text("Good to know")', 'Good to know after changing city');
+        return warn ? { warn } : { note: 'city picker: ' + opts.length + ' cities, switching works' };
+      }
+    }
+    return warn ? { warn } : { note: 'one city' };
+  });
+  if (await page.locator('#tab-expenses:not([hidden])').count()) {
+    await check(label, 'Expenses', async () => {
+      await tab('expenses');
+      const t = await viewText();
+      if (t.length < 60) throw new Error('Expenses is nearly empty');
+      return null;
+    });
+  }
+  await check(label, 'Me', async () => {
+    await tab('me');
+    await expectIn('#view h3', 'Me');
+    return null;
+  });
+}
+
+// Me > Other trips: open another trip and check it opens straight away (no PIN, no sign-in) and on the right trip
+async function switchTo(label, wantSignedIn) {
+  let to = '';
+  const ok = await check(label, 'Switch trip from Me', async () => {
+    await tab('me');
+    const cards = page.locator('#view a.ytcard');
+    const n = await cards.count();
+    if (!n) throw new Error('Me > Other trips lists no other trips');
+    await tab('group');
+    const from = await title();
+    await tab('me');
+    to = (await cards.first().locator('.tn').textContent() || '').trim();
+    await Promise.all([page.waitForNavigation({ timeout: OPEN_MS }), cards.first().click()]);
+    try { await appOpen(); } catch (e) { throw new Error('the other trip did not open: ' + (await gateMessage() || e.message)); }
+    await tab('group');
+    const now = await title();
+    if (now === from) throw new Error('still on the same trip after switching');
+    if (to && now.indexOf(to) !== 0) throw new Error('opened "' + now + '" instead of "' + to + '"');
+    return { note: 'now on ' + to };
+  });
+  if (ok && wantSignedIn) {
+    await check(label, 'Still signed in after switching', async () => {
+      await tab('me');
+      const signed = await page.locator('#view [data-signout]').count();
+      if (!signed) throw new Error('Me shows no Sign out after switching trips (looks signed out)');
+      return null;
+    });
+  }
+  return ok;
+}
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'en-GB', timezoneId: 'Asia/Singapore' });
+page = await ctx.newPage();
+page.on('pageerror', (e) => { pageErrors.push(String(e && e.message || e)); });
+page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(hide(m.text()).slice(0, 200)); });
+
+const runs = [];
+
+// 1. The demo trip: needs no PIN, so it runs on every PR
+runs.push('demo');
+if (await check('Demo trip', 'Opens', async () => {
+  await page.goto(URL0 + '?demo=1', { waitUntil: 'domcontentloaded' });
+  await appOpen();
+  return null;
+})) await tour('Demo trip');
+
+// 2. The TEST trips, opened with their test PINs (a fresh phone each time, like a new companion)
+if (PINS.length) {
+  runs.push('pins');
+  await ctx.clearCookies();
+  await page.goto(URL0 + '?add=1', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
+  let opened = 0;
+  for (const p of PINS) {
+    const ok = await check('PIN trips', 'Open ' + p.key + ' with its PIN', async () => {
+      await page.goto(URL0 + '?add=1', { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#gate:not([hidden]) #pin', { timeout: 20000 });
+      await page.fill('#pin', p.pin);
+      await page.click('#unlock');
+      try { await appOpen(); } catch (e) { throw new Error((await gateMessage()) || e.message); }
+      return null;
+    });
+    if (ok) opened++;
+  }
+  if (opened) {
+    // tour the trip that opened last, then switch away and back
+    await tour('PIN trips');
+    if (opened > 1) await switchTo('PIN trips', false);
+  }
+}
+
+// 3. Signed in (email): Your trips, then switching trips keeps the person signed in (regression of 28 Nov 2026)
+if (SESSION) {
+  runs.push('session');
+  const ok = await check('Signed in', 'Your trips', async () => {
+    await page.goto(URL0 + '?trips=1&st=' + SESSION, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
+    if (await page.locator('#signin:not([hidden])').count()) throw new Error('the QA sign-in has ended: sign in on /beta/ again and update the BETA_QA_SESSION secret');
+    const n = await page.locator('#yourtrips a.ytcard').count();
+    if (!n) throw new Error('Your trips lists no trips');
+    return { note: n + ' trips' };
+  });
+  if (ok) {
+    await check('Signed in', 'Open a trip', async () => {
+      await Promise.all([page.waitForNavigation({ timeout: OPEN_MS }).catch(() => null), page.locator('#yourtrips a.ytcard').first().click()]);
+      await appOpen();
+      await tab('me');
+      if (!(await page.locator('#view [data-signout]').count())) throw new Error('Me shows no Sign out');
+      return null;
+    });
+    await tour('Signed in');
+    await switchTo('Signed in', true);
+  }
+}
+
+await browser.close();
+
+const fails = results.filter((r) => r.status === 'fail').length;
+const warns = results.filter((r) => r.status === 'warn').length;
+const passes = results.filter((r) => r.status === 'pass').length;
+const icon = { pass: '✅', warn: '⚠️', fail: '❌' };
+let md = (fails ? '❌ **Beta QA failed**' : '✅ **Beta QA passed**') + ': ' + passes + ' passed, ' + warns + ' to look at, ' + fails + ' failed.\n\n';
+md += '| | Area | Check | Note |\n|---|---|---|---|\n';
+md += results.map((r) => '| ' + icon[r.status] + ' | ' + r.group + ' | ' + r.name + ' | ' + hide(r.note).replace(/\|/g, '/') + ' |').join('\n') + '\n';
+const skipped = [];
+if (!PINS.length) skipped.push('PIN trips (set the BETA_QA_PINS secret)');
+if (!SESSION) skipped.push('signed-in switching (set the BETA_QA_SESSION secret)');
+if (skipped.length) md += '\nNot checked: ' + skipped.join('; ') + '.\n';
+const uniqErr = [...new Set(consoleErrors)].slice(0, 8);
+if (uniqErr.length) md += '\n<details><summary>Console errors (' + consoleErrors.length + ')</summary>\n\n' + uniqErr.map((e) => '- `' + e.replace(/`/g, "'") + '`').join('\n') + '\n</details>\n';
+fs.writeFileSync(path.join(OUT, 'summary.md'), md);
+fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ url: URL0, runs, passes, warns, fails, results, consoleErrors: uniqErr }, null, 2));
+console.log('\n' + md);
+process.exit(fails ? 1 : 0);
