@@ -253,8 +253,8 @@ def fold(text):
 
 
 def backup_target(cands, note):
-    """'(backup to X)': when a day has two stops of the same meal type, pick the one named X."""
-    m = re.search(r'backup to\s+(.+)', note or '', re.I)
+    """'(backup to X)': when a day has two stops of the same meal type, pick the one named X ('(instead of X)' too)."""
+    m = re.search(r'(?:backup to|instead of)\s+(.+)', note or '', re.I)
     if not m or not cands:
         return None
     want = fold(m.group(1))
@@ -285,14 +285,56 @@ def attach_backups(days, backup_food):
                                   'earlier': bool(re.search(r'earlier pick', tag.get('note', ''), re.I))})
 
 
+NOT_PLACE = ('Meal', 'Snack', 'Drive', 'Flight', 'Ferry', 'Hotel')
+
+
+def attach_switches(days, saved, food):
+    """Saved list entries (task 43) with 'Switch for: 17 Jan lunch (instead of X)': each tag gets the stop it points at
+    (item: its name, time: its time). Food matches that day's meal; a place matches a non-meal stop by name only."""
+    for s in saved:
+        for tag in s.get('switch', []):
+            day = next((d for d in days if d['label'] == tag['date']), None)
+            if not day:
+                continue
+            if food:
+                meals = [x for x in day['items'] if x['kind'] in ('Meal', 'Snack')]
+                same = [x for x in meals if tag['meal'] and (x.get('meal') or '').lower() == tag['meal']]
+                it = backup_target(same if tag['meal'] else meals, tag.get('note', '')) or (same[0] if tag['meal'] and same else None)
+            else:
+                it = backup_target([x for x in day['items'] if x['kind'] not in NOT_PLACE], tag.get('note', ''))
+            if it:
+                tag['item'] = it['name']
+                tag['time'] = it['time']
+
+
+def saved_line(lst, cur, pi):
+    """One Saved list entry: a bold name, then italic 'Label: value' lines and plain lines with links."""
+    if pi['bold'] or (pi['lead_bold'] and pi['bold_ratio'] >= 0.6):
+        cur = {'name': pi['text'], 'info': [], 'links': list(pi['links'])}
+        lst.append(cur)
+        return cur
+    if cur is None:
+        return cur
+    if pi['italic']:
+        label, val = split_label(pi['text'])
+        if (label or '').lower() == 'switch for':
+            cur['switch'] = for_tags(val)
+        else:
+            cur['info'].append({'label': label, 'value': val, 'segs': pi['segs']})
+    else:
+        cur['links'].extend(pi['links'])
+    return cur
+
+
 def parse_doc(doc):
     if 'content' in doc and 'tabs' in doc['content']:
         doc = doc['content']
     tab = doc['tabs'][0]['documentTab']['body']['content']
-    days, backup_food = [], []
+    days, backup_food, saved_food, saved_places = [], [], [], []
     current_day = None
     section = None
     bf_cur = None
+    sv_cur = None
     intro = []
     for el in tab:
         if 'paragraph' in el:
@@ -303,6 +345,7 @@ def parse_doc(doc):
                 continue
             if sty == 'HEADING_2':
                 section = pi['text'].lower()
+                sv_cur = None
                 continue
             if sty == 'HEADING_3':
                 m = DATE_RE.search(pi['text'].replace('*', ''))
@@ -333,6 +376,10 @@ def parse_doc(doc):
                             bf_cur['info'].append({'label': label, 'value': val, 'segs': pi['segs']})
                     else:
                         bf_cur['links'].extend(pi['links'])
+            elif 'saved food' in section:
+                sv_cur = saved_line(saved_food, sv_cur, pi)
+            elif 'saved places' in section:
+                sv_cur = saved_line(saved_places, sv_cur, pi)
         elif 'table' in el and current_day is not None:
             rows = el['table']['tableRows']
             for r in rows:
@@ -380,7 +427,10 @@ def parse_doc(doc):
                     'optional': bool(re.search(r'\bOPTIONAL\b', ' '.join(all_text))),
                 })
     attach_backups(days, backup_food)
-    return {'title': doc.get('title', ''), 'intro': intro, 'days': days, 'backup_food': backup_food}
+    attach_switches(days, saved_food, True)
+    attach_switches(days, saved_places, False)
+    return {'title': doc.get('title', ''), 'intro': intro, 'days': days, 'backup_food': backup_food,
+            'saved_food': saved_food, 'saved_places': saved_places}
 
 
 # Optional booking lines on a flight, hotel or car row (upgrade task 5); same rules as KV_BOOK in Parser.js

@@ -74,6 +74,20 @@ def sample_doc(with_booking_lines):
             row('1300hr', [para('Hotel'), para('Check in: Sample Lake Hotel [Yours]', bold=True)]),
             row('1900hr', [para('Dinner:'), para('Sample Grill', bold=True)]),
         ),
+        # Saved lists (task 43): picks that didn't go into a filled plan, with suggested switches
+        para('Saved Food Options', style='HEADING_2'),
+        para('Sample Banh Mi', bold=True),
+        para('Area: Sample Old Town', italic=True),
+        para('Switch for: 5 Mar dinner (instead of Sample Grill)', italic=True),
+        para('Why switch: 4 min from the hotel', italic=True),
+        para('Google Maps', url='https://www.google.com/maps/place/?q=Sample+Banh+Mi'),
+        para('Sample Cafe', bold=True),
+        para('From: a screenshot', italic=True),
+        para('Saved Places', style='HEADING_2'),
+        para('Sample Garden', bold=True),
+        para('Switch for: 4 Mar (instead of Sample Shrine)', italic=True),
+        para('Sample Tower', bold=True),
+        para('Switch for: 4 Mar (instead of Nowhere Real)', italic=True),
     ]
     return {'title': 'Sample', 'tabs': [{'documentTab': {'body': {'content': body}}}]}
 
@@ -122,6 +136,14 @@ with tempfile.TemporaryDirectory() as tmp:
               and not items['Sample Bakery']['details'], 'a plain type word sets the meal and leaves the details (%s)' % label)
         check(items.get('Sample Express to Sample Town', {}).get('kind') == 'Drive', 'a plain "Train" row is travel (%s)' % label)
         check([h['name'] for h in t['hotels']] == ['Sample Harbour Hotel', 'Sample Lake Hotel'], 'a "Check in: <hotel>" row is a hotel stay, without its [Yours] tag (%s)' % label)
+        sf, sp = b['plan']['saved_food'], b['plan']['saved_places']
+        check([x['name'] for x in sf] == ['Sample Banh Mi', 'Sample Cafe'] and [x['name'] for x in sp] == ['Sample Garden', 'Sample Tower'],
+              'Saved Food Options and Saved Places are read (%s)' % label)
+        check(sf[0]['switch'] == [{'date': '5 Mar', 'meal': 'dinner', 'note': 'instead of Sample Grill', 'item': 'Sample Grill', 'time': '19:00'}]
+              and sf[0]['info'][0]['value'] == 'Sample Old Town' and sf[0]['links'][0]['url'].startswith('https://www.google.com/maps'),
+              'a saved food "Switch for" line points at that meal (%s)' % label)
+        check(sp[0]['switch'][0].get('item') == 'Sample Shrine' and 'item' not in sp[1]['switch'][0] and 'switch' not in sf[1],
+              'a saved place switches only with a stop it names (%s)' % label)
         check(len(t['flights']) == 4 and len(t['hotels']) == 2 and t['car'] and t['car'].get('return') == '4 Mar 08:00', 'flights, hotel and car found (%s)' % label)
 
 print('\n%d failed' % len(fails) if fails else '\nall passed')

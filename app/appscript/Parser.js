@@ -182,8 +182,9 @@ function kv_fold(text) {
 }
 
 // "(backup to X)": when a day has two stops of the same meal type, pick the one named X.
+// "(instead of X)" does the same for a Saved list's "Switch for:" line.
 function kv_backupTarget(cands, note) {
-  var m = String(note || '').match(/backup to\s+(.+)/i);
+  var m = String(note || '').match(/(?:backup to|instead of)\s+(.+)/i);
   if (!m || !cands.length) return null;
   var want = kv_fold(m[1]);
   return cands.filter(function (x) { var n = kv_fold(x.name); return n && (want.indexOf(n) > -1 || n.indexOf(want) > -1); })[0] || null;
@@ -206,6 +207,42 @@ function kv_attachBackups(days, backupFood) {
         earlier: /earlier pick/i.test(tag.note || '') });
     });
   });
+}
+
+// Saved Food Options and Saved Places (task 43): an entry's "Switch for: 17 Jan lunch (instead of X)" line suggests
+// swapping it in for a stop in the plan. Each tag gets the stop it points at (item: its name, time: its time), so the
+// page can put a Switch? pill on that card. Food matches that day's meal (by name, else the first of that meal); a
+// place matches a stop that isn't a meal or travel, by name only. A tag that matches nothing keeps no item.
+var KV_NOT_PLACE = ['Meal', 'Snack', 'Drive', 'Flight', 'Ferry', 'Hotel'];
+function kv_attachSwitches(days, saved, food) {
+  saved.forEach(function (s) {
+    (s['switch'] || []).forEach(function (tag) {
+      var day = days.filter(function (d) { return d.label === tag.date; })[0];
+      if (!day) return;
+      var it = null;
+      if (food) {
+        var meals = day.items.filter(function (x) { return x.kind === 'Meal' || x.kind === 'Snack'; });
+        var same = meals.filter(function (x) { return tag.meal && (x.meal || '').toLowerCase() === tag.meal; });
+        it = kv_backupTarget(tag.meal ? same : meals, tag.note) || (tag.meal ? same[0] : null) || null;
+      } else {
+        it = kv_backupTarget(day.items.filter(function (x) { return KV_NOT_PLACE.indexOf(x.kind) < 0; }), tag.note);
+      }
+      if (it) { tag.item = it.name; tag.time = it.time; }
+    });
+  });
+}
+
+// One Saved list entry: a bold name, then italic "Label: value" lines and plain lines with links (like the Back-up Food List).
+function kv_savedLine(list, cur, pi) {
+  if (pi.bold || (pi.lead_bold && pi.bold_ratio >= 0.6)) { cur = { name: pi.text, info: [], links: pi.links.slice() }; list.push(cur); return cur; }
+  if (!cur) return cur;
+  if (pi.italic) {
+    var lv = kv_splitLabel(pi.text);
+    if ((lv[0] || '').toLowerCase() === 'switch for') cur['switch'] = kv_forTags(lv[1]);
+    else cur.info.push({ label: lv[0], value: lv[1], segs: pi.segs });
+  }
+  else cur.links = cur.links.concat(pi.links);
+  return cur;
 }
 
 function kv_mapsLink(item) {
@@ -234,15 +271,15 @@ function kv_segsText(segs) { return segs.map(function (s) { return s.t; }).join(
 function parseDoc(doc) {
   if (doc.content && doc.content.tabs) doc = doc.content;
   var body = doc.tabs ? doc.tabs[0].documentTab.body.content : doc.body.content;
-  var days = [], backupFood = [], intro = [];
-  var currentDay = null, section = null, bfCur = null;
+  var days = [], backupFood = [], intro = [], savedFood = [], savedPlaces = [];
+  var currentDay = null, section = null, bfCur = null, svCur = null;
   body.forEach(function (el) {
     if (el.paragraph) {
       var p = el.paragraph;
       var sty = (p.paragraphStyle || {}).namedStyleType || '';
       var pi = kv_paraInfo(p);
       if (!pi.text) return;
-      if (sty === 'HEADING_2') { section = pi.text.toLowerCase(); return; }
+      if (sty === 'HEADING_2') { section = pi.text.toLowerCase(); svCur = null; return; }
       if (sty === 'HEADING_3') {
         var m = pi.text.replace(/\*/g, '').match(/(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})/i);
         if (m) {
@@ -271,6 +308,8 @@ function parseDoc(doc) {
           else bfCur.links = bfCur.links.concat(pi.links);
         }
       }
+      else if (section.indexOf('saved food') > -1) svCur = kv_savedLine(savedFood, svCur, pi);
+      else if (section.indexOf('saved places') > -1) svCur = kv_savedLine(savedPlaces, svCur, pi);
     } else if (el.table && currentDay) {
       el.table.tableRows.forEach(function (r) {
         var cells = r.tableCells;
@@ -322,7 +361,9 @@ function parseDoc(doc) {
     }
   });
   kv_attachBackups(days, backupFood);
-  return { title: doc.title || '', intro: intro, days: days, backup_food: backupFood };
+  kv_attachSwitches(days, savedFood, true);
+  kv_attachSwitches(days, savedPlaces, false);
+  return { title: doc.title || '', intro: intro, days: days, backup_food: backupFood, saved_food: savedFood, saved_places: savedPlaces };
 }
 
 // Optional booking lines on a flight, hotel or car row (upgrade task 5), italic or plain, e.g.
