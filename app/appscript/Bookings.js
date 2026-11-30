@@ -112,6 +112,21 @@ function sameSecret_(a, b) {
 }
 
 /**
+ * The trip member an address belongs to: their sign-in email, or another address they said was theirs ("This was me",
+ * the Members sheet's Other emails tab). Gmail dots and +tags don't matter (canonEmail_). Viewers and removed people: null.
+ */
+function bookingMember_(tripKey, addr) {
+  var c = canonEmail_(addr);
+  if (!c) return null;
+  var rows = tripRows_(tripKey).filter(function (m) { return String(m.Status) !== 'Removed' && m.Role !== 'Viewer'; });
+  var m = rows.filter(function (x) { return canonEmail_(x.Email) === c; })[0];
+  if (m) return m;
+  var owners = membersRows_('Other emails').filter(function (o) { return String(o.Status) !== 'Removed' && canonEmail_(o.Also) === c; })
+    .map(function (o) { return canonEmail_(o.Email); });
+  return rows.filter(function (x) { return owners.indexOf(canonEmail_(x.Email)) > -1; })[0] || null;
+}
+
+/**
  * API, for the Email Worker only: a booking email sent to a trip's address. files: up to 4 {name, mime, data (base64)}.
  * Returns {trip, row}. Errors: badcall (wrong or missing secret), nothing (no trip uses that address),
  * toomany (the trip's 30 a day), badfile.
@@ -144,9 +159,10 @@ function receiveBooking(secret, to, from, subject, text, files) {
   if (n >= BOOKING_DAILY_MAX) throw new Error('toomany');
   cache.put(rk, String(n + 1), 86400);
 
-  // the sender, if they are on the trip: their label goes in the inbox's From, and the booking is "theirs"
-  var member = fromAddr ? tripRows_(trip.key).filter(function (m) { return normEmail_(m.Email) === fromAddr && String(m.Status) !== 'Removed'; })[0] : null;
-  var label = member && member.Role !== 'Viewer' && member.Name ? String(member.Name).slice(0, 40) : 'Booking email';
+  // the sender, if they are on the trip (by their sign-in email, or another address they said was theirs with
+  // "This was me"): their label goes in the inbox's From, and the booking is "theirs"
+  var member = fromAddr ? bookingMember_(trip.key, fromAddr) : null;
+  var label = member && member.Name ? String(member.Name).slice(0, 40) : 'Booking email';
   var prefs = bookingPrefs_(trip);
   var id = inboxId_(trip, true);
   var lock = LockService.getScriptLock(), row = '', ref = '';
@@ -170,7 +186,8 @@ function receiveBooking(secret, to, from, subject, text, files) {
     var rows = inboxRows_(id);
     row = rows.length ? rows[rows.length - 1].row : '';
     ref = newRef_('BK');
-    membersAppend_('Bookings', { 'Time': isoNow_(), 'Ref': ref, 'Trip': trip.key, 'From': label, 'Email': fromAddr, 'Subject': subject,
+    membersAppend_('Bookings', { 'Time': isoNow_(), 'Ref': ref, 'Trip': trip.key, 'From': label,
+      'Email': member && label !== 'Booking email' ? normEmail_(member.Email) || fromAddr : fromAddr, 'Subject': subject,
       'Files': JSON.stringify(saved), 'Text': (subject + '\n' + text + '\n' + list.map(function (f) { return f.name; }).join('\n')).slice(0, 5000),
       'Row': row, 'Visibility': prefs.who === 'sender' ? 'Only me' : 'Everyone', 'Status': 'Saved', 'Removed': '' });
   } finally { lock.releaseLock(); }
@@ -179,7 +196,10 @@ function receiveBooking(secret, to, from, subject, text, files) {
     try {
       sendEmail_({ to: fromAddr, kind: 'booking-saved', trip: trip.key, subject: 'Saved to ' + trip.name + ': ' + subject.slice(0, 80),
         text: 'We saved "' + subject + '" to ' + trip.name + '.\n\nOpen the app and tap Apply now to add it to the plan. ' +
-          'Until then it waits in My requests. You can open the original any time from Bookings.',
+          (label === 'Booking email'
+            ? 'We don\'t know this email address yet, so it isn\'t under your name. In the app, open Bookings, find it under Saved emails and tap This was me: ' +
+              'it then shows in your My requests, and bookings you send from this address later are yours straight away.'
+            : 'Until then it waits in My requests.') + ' You can open the original any time from Bookings.',
         button: { label: 'Open ' + trip.name, url: appUrl_() } });
     } catch (err) { console.error('Booking reply to sender failed: ' + err.message); }
   }
@@ -219,12 +239,14 @@ function listBookings(key, cred, codes) {
       try { local = bookingLocal_(trip, true); } finally { lock.releaseLock(); }
     }
   }
+  var canClaim = !!(ACCESS && ACCESS.kind === 'session' && ACCESS.role !== 'Viewer' && ACCESS.role !== 'View only');
   var want = (Array.isArray(codes) ? codes : String(codes || '').split(',')).map(function (c) { return String(c || '').trim(); })
-    .filter(function (c) { return c.length >= 4 && c.length <= 40; }).slice(0, 40);
+    .filter(function (c) { return c.length >= 4 && c.length <= 40; }).slice(0, 80);
   var files = membersRows_('Bookings').filter(function (b) { return b.Trip === trip.key && canSeeBooking_(b); }).map(function (b) {
     var txt = String(b.Text || '').toUpperCase().replace(/\s+/g, ' '), fl = [];
     try { fl = JSON.parse(b.Files || '[]'); } catch (err) { fl = []; }
     return { ref: b.Ref, time: String(b.Time).slice(0, 10), from: b.From, subject: b.Subject, only: String(b.Visibility) === 'Only me', mine: bookingMine_(b),
+      claim: canClaim && String(b.From) === 'Booking email' && !!normEmail_(b.Email),
       files: fl.map(function (f, i) { return { n: i, name: f.name, mime: f.mime }; }),
       codes: want.filter(function (c) { return txt.indexOf(c.toUpperCase()) > -1; }) };
   }).reverse();
@@ -249,6 +271,41 @@ function getBooking(key, cred, ref, n) {
   if (!f || !f.id) throw new Error('nothing');
   var blob = DriveApp.getFileById(f.id).getBlob();
   return JSON.stringify({ name: f.name, mime: f.mime, data: Utilities.base64Encode(blob.getBytes()) });
+}
+
+/**
+ * API, signed in: "This was me" on a saved booking the app couldn't put a name to (its sender's address isn't on the
+ * trip, so From is "Booking email"). Remembers that address as this person's (Other emails tab), and gives every saved
+ * booking of this trip from it, and its inbox request, this person's name: it then shows in their My requests, and
+ * later bookings from that address are theirs straight away. Only From (column B) of those inbox rows is written, and
+ * only while it still says "Booking email". Returns listBookings.
+ */
+function claimBooking(key, cred, ref) {
+  var trip = checkAccess_(key, cred);
+  if (!ACCESS || ACCESS.kind !== 'session') throw new Error('signin');
+  var name = writeAs_('');
+  var b = bookingRow_(trip, ref), also = normEmail_(b.Email), me = normEmail_(ACCESS.email);
+  if (String(b.From) !== 'Booking email' || !also || !me) throw new Error('nothing');
+  var label = String(name || me.split('@')[0]).slice(0, 40);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var known = membersRows_('Other emails').some(function (o) {
+      return String(o.Status) !== 'Removed' && canonEmail_(o.Email) === canonEmail_(me) && canonEmail_(o.Also) === canonEmail_(also);
+    });
+    if (!known && canonEmail_(also) !== canonEmail_(me)) membersAppend_('Other emails', { 'Email': me, 'Also': also, 'Added': nowText_(), 'Trip': trip.key, 'Status': 'Active' });
+    var id = inboxId_(trip, false);
+    membersRows_('Bookings').filter(function (x) {
+      return x.Trip === trip.key && String(x.From) === 'Booking email' && canonEmail_(x.Email) === canonEmail_(also);
+    }).forEach(function (x) {
+      membersUpdate_('Bookings', x._row, { 'From': label, 'Email': me });
+      var row = Number(x.Row);
+      if (!id || !(row > 1)) return;
+      var cur = ((Sheets.Spreadsheets.Values.get(id, 'Inbox!B' + row + ':B' + row).values || [[]])[0] || [])[0];
+      if (String(cur || '') === 'Booking email') Sheets.Spreadsheets.Values.update({ values: [[label]] }, id, 'Inbox!B' + row, { valueInputOption: 'RAW' });
+    });
+  } finally { lock.releaseLock(); }
+  return listBookings(key, cred, []);
 }
 
 /** API: the sender or the organiser shows a booking to everyone on the trip, or to only the sender and the organiser. */

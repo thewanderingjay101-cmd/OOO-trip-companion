@@ -1331,6 +1331,25 @@ function tripsSheet(world, withOrganiser) {
   res(api('receiveBooking', ['sekret-123', L.address, 'mw@example.com', 'Car rental', 'Ref CAR-1', []]));
   check(B[B.length - 1][bh.indexOf('Visibility')] === 'Only me', 'new bookings follow "Sender and organiser"');
 
+  // "This was me": a booking forwarded from an address the trip doesn't know (30 Nov 2026)
+  res(api('setBookingSettings', ['t-one', O, 'everyone', 0, false]));
+  r = res(api('receiveBooking', ['sekret-123', L.address, 'Ka Home <k.a.home@gmail.com>', 'FW: Train tickets', 'Booking reference ID: TR48213X', []]));
+  const trainRow = r.row;
+  check(IB[trainRow - 1][1] === 'Booking email', 'a forward from another address of a traveller is "Booking email" at first');
+  check(M['Email log'].filter(x => x[2] === 'booking-saved').pop()[1] === 'k.a.home@gmail.com', 'the "Saved" email goes back to the address it came from');
+  L = res(api('listBookings', ['t-one', K, ['TR48213X']]));
+  const train = L.files.find(f => f.codes.join() === 'TR48213X');
+  check(train && train.claim && train.from === 'Booking email', 'a signed-in traveller is offered "This was me" on it');
+  check(!res(api('listBookings', ['t-one', '1111', []])).files.some(f => f.claim), 'a trip-PIN phone isn\'t (no email to link it to)');
+  check(api('claimBooking', ['t-one', '1111', train.ref]).error === 'signin', 'claiming needs a sign-in');
+  L = res(api('claimBooking', ['t-one', K, train.ref]));
+  check(IB[trainRow - 1][1] === 'KA' && L.files.find(f => f.ref === train.ref).from === 'KA' && !L.files.find(f => f.ref === train.ref).claim && L.files.find(f => f.ref === train.ref).mine,
+    'This was me: the booking and its request take the person\'s name, so it shows in their My requests');
+  check(M['Other emails'].length === 2 && M['Other emails'][1][0] === 'ka@example.com' && M['Other emails'][1][1] === 'k.a.home@gmail.com', 'the other address is remembered as theirs');
+  check(api('claimBooking', ['t-one', MW, train.ref]).error === 'nothing', 'a booking that already has a name can\'t be claimed again');
+  res(api('receiveBooking', ['sekret-123', L.address, 'kahome@gmail.com', 'Louvre tickets', 'Ref MU77120Q', []]));
+  check(IB[IB.length - 1][1] === 'KA' && B[B.length - 1][bh.indexOf('Email')] === 'ka@example.com', 'later bookings from that address are theirs straight away (Gmail dots don\'t matter)');
+
   // keeping files after the trip (trip ended 20 Nov 2026; keep 30 days -> removed 20 Dec 2026)
   const realNow = Date.now;
   Date.now = () => new Date('2026-12-15T00:00:00Z').getTime();
@@ -1345,7 +1364,7 @@ function tripsSheet(world, withOrganiser) {
   w.ctx.Date = global.Date;
   c = w.ctx.cleanBookings();
   global.Date = RD; w.ctx.Date = RD; Date.now = realNow;
-  check(c.removed === 3 && trashed.length === 4 && B.slice(1).every(x => x[bh.indexOf('Status')] === 'Removed'), 'on the day, the files go to Drive\'s bin and the bookings are marked Removed');
+  check(c.removed === 5 && trashed.length === 6 && B.slice(1).every(x => x[bh.indexOf('Status')] === 'Removed'), 'on the day, the files go to Drive\'s bin and the bookings are marked Removed');
   check(res(api('listBookings', ['t-one', O, []])).files.length === 0, 'removed bookings no longer show');
 }
 
