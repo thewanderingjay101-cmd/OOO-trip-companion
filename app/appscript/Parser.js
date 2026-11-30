@@ -5,7 +5,10 @@
  */
 var TYPE_WORDS = {
   'activity': 'Activity', 'activity (confirmed)': 'Activity', 'activity / shopping': 'Shopping',
-  'lunch': 'Meal', 'dinner': 'Meal', 'breakfast': 'Meal', 'snack': 'Snack', 'coffee': 'Snack'
+  'lunch': 'Meal', 'dinner': 'Meal', 'breakfast': 'Meal', 'snack': 'Snack', 'coffee': 'Snack',
+  // type words drafted plans use (30 Nov 2026): the row's kind comes from them like the ones above
+  'flight': 'Flight', 'departure': 'Flight', 'arrival': 'Flight', 'hotel': 'Hotel',
+  'train': 'Drive', 'transport': 'Drive', 'transfer': 'Drive', 'car': 'Drive', 'shopping': 'Shopping', 'show': 'Activity'
 };
 var MEAL_LABEL = { lunch: 'Lunch', dinner: 'Dinner', breakfast: 'Breakfast', snack: 'Snack', coffee: 'Coffee' };
 var WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -108,7 +111,8 @@ function kv_inferKind(name, typeWord) {
 function kv_parseActivity(paras) {
   var item = { type_word: null, name: '', info: [], details: [], backups: [] };
   var cur = item, idx = 0;
-  if (paras.length && paras[0].bold && TYPE_WORDS.hasOwnProperty(paras[0].text.toLowerCase().replace(/:+$/, ''))) {
+  // the type word is bold in the Kansai layout; a plain one counts too when a name follows it
+  if (paras.length && (paras[0].bold || paras.length > 1) && TYPE_WORDS.hasOwnProperty(paras[0].text.toLowerCase().replace(/:+$/, ''))) {
     item.type_word = paras[0].text.replace(/:+$/, '');
     idx = 1;
   }
@@ -341,6 +345,8 @@ function kv_bookLines(it) {
   return any ? out : null;
 }
 
+var KV_CHECKIN = /^check[\s-]?in\b(?:\s+to\s+hotel)?(?:\s*[:\-\u2013]\s*|\s+(?:at|to)\s+|\s*$)/i;
+
 function buildTrip(plan) {
   var flights = [], hotels = [], car = null, todo = [];
   plan.days.forEach(function (day) {
@@ -353,9 +359,11 @@ function buildTrip(plan) {
         var fb = kv_bookLines(it); if (fb) fl.book = fb;
         flights.push(fl);
       }
-      if (nl.indexOf('check-in to hotel') === 0) {
+      // "Check-in to hotel" (Kansai layout), or a Hotel row named "Check in: <hotel>" / "Check-in at <hotel>"
+      var hotelRow = nl.indexOf('check-in to hotel') === 0 || (it.kind === 'Hotel' && KV_CHECKIN.test(n));
+      if (hotelRow) {
         var head = it.details.filter(function (d) { return d.heading; })[0];
-        var ho = { date: day.label, weekday: wd, name: head ? kv_segsText(head.segs) : n,
+        var ho = { date: day.label, weekday: wd, name: head ? kv_segsText(head.segs) : (n.replace(KV_CHECKIN, '') || n),
           notes: it.info.map(function (i) { return i.label ? i.label + ': ' + i.value : i.value; }) };
         var hb = kv_bookLines(it); if (hb) ho.book = hb;
         if (it.maps) ho.maps = it.maps;

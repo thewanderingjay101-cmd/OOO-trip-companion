@@ -66,6 +66,14 @@ def sample_doc(with_booking_lines):
             row('1100hr', [para('Departure from Sample Airport', bold=True)] + extra('Booking code: ABC123')),
             row('1700hr', [para('Arrival at Changi Airport', bold=True)]),
         ),
+        # a drafted plan's looser rows (30 Nov 2026): plain type words, "Check in: <hotel>"
+        para('5 March 2027 Friday', style='HEADING_3'),
+        table(
+            row('0800hr', [para('Breakfast'), para('Sample Bakery [Added]', bold=True)]),
+            row('1000hr', [para('Train'), para('Sample Express to Sample Town [Yours]', bold=True)]),
+            row('1300hr', [para('Hotel'), para('Check in: Sample Lake Hotel [Yours]', bold=True)]),
+            row('1900hr', [para('Dinner:'), para('Sample Grill', bold=True)]),
+        ),
     ]
     return {'title': 'Sample', 'tabs': [{'documentTab': {'body': {'content': body}}}]}
 
@@ -110,7 +118,11 @@ with tempfile.TemporaryDirectory() as tmp:
         check('Sample Market' in items and items['Sample Market']['tags'] == ['ADDED'] and items['Sample Market']['status'] == 'to_book', '"[Added] - TO BOOK" keeps its status (%s)' % label)
         check(items.get('Sample Spa', {}).get('status') == 'to_book' and any(x['name'] == 'Sample Spa' and 'To book' in x['items'] for x in t['todo']),
               'a "Reservation: TO BOOK" line makes it To book, so it gets Find it (%s)' % label)
-        check(len(t['flights']) == 4 and len(t['hotels']) == 1 and t['car'] and t['car'].get('return') == '4 Mar 08:00', 'flights, hotel and car found (%s)' % label)
+        check(items.get('Sample Bakery', {}).get('meal') == 'Breakfast' and items.get('Sample Grill', {}).get('meal') == 'Dinner'
+              and not items['Sample Bakery']['details'], 'a plain type word sets the meal and leaves the details (%s)' % label)
+        check(items.get('Sample Express to Sample Town', {}).get('kind') == 'Drive', 'a plain "Train" row is travel (%s)' % label)
+        check([h['name'] for h in t['hotels']] == ['Sample Harbour Hotel', 'Sample Lake Hotel'], 'a "Check in: <hotel>" row is a hotel stay (%s)' % label)
+        check(len(t['flights']) == 4 and len(t['hotels']) == 2 and t['car'] and t['car'].get('return') == '4 Mar 08:00', 'flights, hotel and car found (%s)' % label)
 
 print('\n%d failed' % len(fails) if fails else '\nall passed')
 sys.exit(1 if fails else 0)
