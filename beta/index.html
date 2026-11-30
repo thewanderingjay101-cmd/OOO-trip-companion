@@ -326,6 +326,19 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .wxd .lo { opacity: .7; }
 .wxd .rn { font-size: 11px; font-weight: 600; color: var(--good); min-height: 14px; }
 .wxd.today .rn { color: inherit; }
+.wx-cities { display: flex; flex-direction: column; }
+.wx-c { border-top: 1px solid var(--line); }
+.wx-c:first-child { border-top: 0; }
+.wx-c.open { padding-bottom: 10px; }
+.wx-city { width: 100%; display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 10px 0; font: inherit; font-size: 14px; color: var(--ink-3); cursor: pointer; text-align: left; min-height: 44px; }
+.wx-c:first-child .wx-city { padding-top: 2px; }
+.wx-cn { display: flex; flex-direction: column; flex: none; }
+.wx-cn b { color: var(--ink); font-weight: 600; }
+.wx-cn span { font-size: 12px; }
+.wx-cs { flex: 1; text-align: right; color: var(--ink-2); }
+.wx-chev { flex: none; margin-left: auto; display: flex; transition: transform .15s; }
+.wx-c:not(.open) .wx-cs + .wx-chev { margin-left: 0; }
+.wx-c.open .wx-chev { transform: rotate(180deg); }
 .wx-tip { font-size: 14px; color: var(--ink-2); margin: 0; }
 .wx-src { font-size: 12px; color: var(--ink-3); margin: -8px 0 0; }
 .gtk { display: flex; flex-direction: column; }
@@ -1612,50 +1625,134 @@ function startApp(DATA) {
     }
     return next(0);
   }
+  /* Multi-city trips (JY 30 Nov 2026): the trip's stops come from its hotel stays. Each hotel's city is looked up from
+     its name, like the hotel fallback above, and covers the days from its check-in to the day before the next one (the
+     first stay also covers the days before it). Stays in the same city in a row are one stop. Only towns in the trip's
+     part of the world count (same time zone region as the Time zone column, or matching Place), so a word in a hotel
+     name can't land on the other side of the globe. Fewer than two cities: the single-place lookup above, as before. */
+  function wxStays() {
+    var out = [];
+    if (!days.length) return out;
+    (DATA.trip.hotels || []).forEach(function (x) {
+      var d0 = days.filter(function (d) { return d.label === x.date; })[0];
+      if (d0 && !out.some(function (s) { return s.from === d0.date; })) out.push({ hotel: String(x.name || ''), from: d0.date });
+    });
+    out.sort(function (a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; });
+    out.forEach(function (s, i) { s.to = out[i + 1] ? isoAdd(out[i + 1].from, -1) : days[days.length - 1].date; });
+    if (out.length) out[0].from = days[0].date;
+    return out.filter(function (s) { return s.to >= s.from; });
+  }
+  // "Holiday Inn Paris Palais de L'Elysee" gives the whole name, its parts, then its capitalised words ("Paris" first)
+  function wxNameCands(name) {
+    var out = [], seen = {};
+    function add(s) { s = String(s || '').trim(); var k = s.toLowerCase(); if (s.length > 2 && !seen[k] && !WX_STOP.test(s)) { seen[k] = 1; out.push(s); } }
+    String(name || '').split(/\s+-\s+|[,()·|]/).forEach(function (w) { w = w.trim(); if (/^[A-ZÀ-ɏ]/.test(w) && /\s/.test(w)) add(w); });
+    String(name || '').split(/[\s,&\/()+'’-]+/).forEach(function (w) { if (/^[A-ZÀ-ɏ]/.test(w)) add(w); });
+    return out.slice(0, 8);
+  }
+  function wxCity(cands) {
+    var place = wxNorm(META.place), region = String(TZ || '').split('/')[0];
+    function next(i) {
+      if (i >= cands.length) return Promise.resolve(null);
+      return getJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=' + encodeURIComponent(cands[i])).then(function (r) {
+        var want = wxNorm(cands[i]);
+        var hit = (r.results || []).filter(function (x) {
+          if (!/^PPL/.test(x.feature_code || '') || wxNorm(x.name) !== want) return false;
+          if (region && String(x.timezone || '').split('/')[0] === region) return true;
+          return !!place && [x.country, x.admin1, x.name].some(function (v) { v = wxNorm(v); return v && (v.indexOf(place) > -1 || place.indexOf(v) > -1); });
+        }).sort(function (a, b) { return (b.population || 0) - (a.population || 0); })[0];
+        return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude, tz: hit.timezone || TZ, country: hit.country || '' } : next(i + 1);
+      }, function () { return next(i + 1); });
+    }
+    return next(0);
+  }
+  function wxStops(stays) {
+    if (stays.length < 2) return Promise.resolve(null);
+    var memo = {};
+    stays.forEach(function (s) { var k = s.hotel.toLowerCase(); if (!memo[k]) memo[k] = wxCity(wxNameCands(s.hotel)); });
+    return Promise.all(stays.map(function (s) { return memo[s.hotel.toLowerCase()]; })).then(function (ws) {
+      // a hotel whose city can't be told belongs to the city before it (or, at the start, the one after)
+      var i, prev = null;
+      for (i = 0; i < ws.length; i++) { if (ws[i]) prev = ws[i]; else ws[i] = prev; }
+      for (i = ws.length - 1; i >= 0; i--) { if (ws[i]) prev = ws[i]; else ws[i] = prev; }
+      if (!ws[0]) return null;
+      var out = [];
+      stays.forEach(function (s, j) {
+        var w = ws[j], last = out[out.length - 1];
+        if (last && wxNorm(last.name) === wxNorm(w.name)) { last.to = s.to; return; }
+        out.push({ name: w.name, lat: w.lat, lon: w.lon, tz: w.tz, country: w.country, from: s.from, to: s.to });
+      });
+      return out.length > 1 ? out : null;
+    });
+  }
+  /* Forecast for days within 16 days, else the typical weather (same dates over the last 3 years), for one place and
+     the days from..last. Resolves to { days, upd } or null. */
+  function wxAhead(w, from, last, today, tz) {
+    var fEnd = isoAdd(today, 15), q = '&latitude=' + w.lat + '&longitude=' + w.lon + '&timezone=' + encodeURIComponent(tz || TZ);
+    var jobs = [], fcEnd = last < fEnd ? last : fEnd;
+    jobs.push(from <= fcEnd ? getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' + q + '&start_date=' + from + '&end_date=' + fcEnd).catch(function () { return null; }) : Promise.resolve(null));
+    var tFrom = from > fEnd ? from : isoAdd(fEnd, 1);
+    [1, 2, 3].forEach(function (k) {
+      if (tFrom > last) { jobs.push(Promise.resolve(null)); return; }
+      function back(s) { return (+s.slice(0, 4) - k) + s.slice(4); }
+      jobs.push(getJSON('https://archive-api.open-meteo.com/v1/archive?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum' + q + '&start_date=' + back(tFrom) + '&end_date=' + back(last).replace(/-02-29$/, '-02-28')).catch(function () { return null; }));
+    });
+    return Promise.all(jobs).then(function (rs) {
+      var out = [], f = rs[0] && rs[0].daily;
+      if (f) f.time.forEach(function (t, i) { out.push({ d: t, c: f.weather_code[i], hi: f.temperature_2m_max[i], lo: f.temperature_2m_min[i], rain: f.precipitation_probability_max[i] }); });
+      for (var t = tFrom; t <= last; t = isoAdd(t, 1)) {
+        var hi = [], lo = [], wet = 0, n = 0, codes = [];
+        rs.slice(1).forEach(function (r) {
+          var D = r && r.daily; if (!D) return;
+          var i = D.time.indexOf((+t.slice(0, 4) - (+D.time[0].slice(0, 4) < +t.slice(0, 4) ? +t.slice(0, 4) - +D.time[0].slice(0, 4) : 0)) + t.slice(4));
+          if (i < 0 || D.temperature_2m_max[i] == null) return;
+          n++; hi.push(D.temperature_2m_max[i]); lo.push(D.temperature_2m_min[i]); codes.push(D.weather_code[i]);
+          if (D.precipitation_sum[i] >= 1) wet++;
+        });
+        if (!n) continue;
+        var avg = function (a) { return a.reduce(function (s, x) { return s + x; }, 0) / a.length; }, rain = Math.round(wet / n * 100);
+        var dry = codes.filter(function (x) { return x < 51; }).sort(function (a, b) { return a - b; });
+        out.push({ d: t, typ: 1, c: rain >= 67 ? 63 : rain >= 34 ? 80 : dry.length ? dry[Math.floor(dry.length / 2)] : 2, hi: avg(hi), lo: avg(lo), rain: rain });
+      }
+      if (!out.length) return null;
+      var now = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+      return { days: out, upd: f ? now : '' };
+    });
+  }
+  // "Paris, Milan and Zürich"; more than 3: "London, Paris + 3 more"
+  function wxLocText(names) {
+    var u = names.filter(function (x, i) { return names.indexOf(x) === i; });
+    return u.length > 3 ? u.slice(0, 2).join(', ') + ' + ' + (u.length - 2) + ' more' : andList(u);
+  }
+  function andList(a) { return a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   var wxLoading = false;
   function loadWeather() {
     if (wxLoading || !days.length || !window.fetch) return;
     var first = days[0].date, last = days[days.length - 1].date, today = tokyoToday(), past = today > last;
-    var sig = 'v2|' + wxPlaces().join('|');
+    var stays = wxStays();
+    var sig = 'v3|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',');
     var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
     if (c && (!c.days || c.sig !== sig || c.end !== last || c.start !== first || !!c.past !== past)) c = null;
     // after the trip the weather it actually had is kept for good once the archive has every day
     if (c && (c.fixed || Date.now() - c.at < (past ? 12 : 3) * 36e5)) { state.wx = c; return; }
     if (c) state.wx = c; // show the older copy while checking
     wxLoading = true;
-    var where = null; try { where = JSON.parse(store(SK + 'wx-loc') || 'null'); } catch (e) {}
-    (where && where.sig === sig ? Promise.resolve(where) : wxFind(wxPlaces()).then(function (w) { if (w) { w.sig = sig; store(SK + 'wx-loc', JSON.stringify(w)); } return w; })).then(function (w) {
-      if (!w) return null;
-      if (past) return wxPast(w, first, last, today, sig);
-      var from = days[0].date > today ? days[0].date : today, fEnd = isoAdd(today, 15), q = '&latitude=' + w.lat + '&longitude=' + w.lon + '&timezone=' + encodeURIComponent(TZ);
-      var jobs = [], fcEnd = last < fEnd ? last : fEnd;
-      jobs.push(from <= fcEnd ? getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' + q + '&start_date=' + from + '&end_date=' + fcEnd).catch(function () { return null; }) : Promise.resolve(null));
-      var tFrom = from > fEnd ? from : isoAdd(fEnd, 1);
-      [1, 2, 3].forEach(function (k) {
-        if (tFrom > last) { jobs.push(Promise.resolve(null)); return; }
-        function back(s) { return (+s.slice(0, 4) - k) + s.slice(4); }
-        jobs.push(getJSON('https://archive-api.open-meteo.com/v1/archive?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum' + q + '&start_date=' + back(tFrom) + '&end_date=' + back(last).replace(/-02-29$/, '-02-28')).catch(function () { return null; }));
-      });
-      return Promise.all(jobs).then(function (rs) {
-        var out = [], f = rs[0] && rs[0].daily;
-        if (f) f.time.forEach(function (t, i) { out.push({ d: t, c: f.weather_code[i], hi: f.temperature_2m_max[i], lo: f.temperature_2m_min[i], rain: f.precipitation_probability_max[i] }); });
-        for (var t = tFrom; t <= last; t = isoAdd(t, 1)) {
-          var hi = [], lo = [], wet = 0, n = 0, codes = [];
-          rs.slice(1).forEach(function (r) {
-            var D = r && r.daily; if (!D) return;
-            var i = D.time.indexOf((+t.slice(0, 4) - (+D.time[0].slice(0, 4) < +t.slice(0, 4) ? +t.slice(0, 4) - +D.time[0].slice(0, 4) : 0)) + t.slice(4));
-            if (i < 0 || D.temperature_2m_max[i] == null) return;
-            n++; hi.push(D.temperature_2m_max[i]); lo.push(D.temperature_2m_min[i]); codes.push(D.weather_code[i]);
-            if (D.precipitation_sum[i] >= 1) wet++;
-          });
-          if (!n) continue;
-          var avg = function (a) { return a.reduce(function (s, x) { return s + x; }, 0) / a.length; }, rain = Math.round(wet / n * 100);
-          var dry = codes.filter(function (x) { return x < 51; }).sort(function (a, b) { return a - b; });
-          out.push({ d: t, typ: 1, c: rain >= 67 ? 63 : rain >= 34 ? 80 : dry.length ? dry[Math.floor(dry.length / 2)] : 2, hi: avg(hi), lo: avg(lo), rain: rain });
-        }
-        if (!out.length) return null;
-        var now = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-        return { at: Date.now(), sig: sig, start: first, end: last, loc: w.name, upd: f ? now : '', days: out };
+    // the trip's cities, kept on the phone; "one city" is checked again after a day in case the lookup was offline
+    var ms = null; try { ms = JSON.parse(store(SK + 'wx-stops') || 'null'); } catch (e) {}
+    var stopsP = ms && ms.sig === sig && (ms.stops || Date.now() - ms.at < 864e5) ? Promise.resolve(ms.stops) :
+      wxStops(stays).then(function (s) { store(SK + 'wx-stops', JSON.stringify({ sig: sig, at: Date.now(), stops: s })); return s; });
+    stopsP.then(function (stops) {
+      if (stops) return wxMulti(stops, first, last, today, past, sig);
+      var where = null; try { where = JSON.parse(store(SK + 'wx-loc') || 'null'); } catch (e) {}
+      return (where && where.sig === sig ? Promise.resolve(where) : wxFind(wxPlaces()).then(function (w) { if (w) { w.sig = sig; store(SK + 'wx-loc', JSON.stringify(w)); } return w; })).then(function (w) {
+        if (!w) return null;
+        if (past) return wxPast(w, first, last, today, TZ).then(function (r) {
+          return r && { at: Date.now(), sig: sig, start: first, end: last, past: 1, fixed: r.fixed || 0, loc: w.name, days: r.days };
+        });
+        var from = first > today ? first : today;
+        return wxAhead(w, from, last, today, TZ).then(function (r) {
+          return r && { at: Date.now(), sig: sig, start: first, end: last, loc: w.name, upd: r.upd, days: r.days };
+        });
       });
     }).then(function (wx) {
       wxLoading = false;
@@ -1664,10 +1761,30 @@ function startApp(DATA) {
       if (state.tab === 'group') render();
     }, function () { wxLoading = false; if (!state.wx) state.wx = null; if (state.tab === 'group') render(); });
   }
+  // every stop's own days, in its own time zone; stops already left behind keep no days (they aren't shown)
+  function wxMulti(stops, first, last, today, past, sig) {
+    return Promise.all(stops.map(function (s) {
+      var from = !past && s.from < today ? today : s.from;
+      if (from > s.to) return Promise.resolve({ days: [], fixed: 1 });
+      return (past ? wxPast(s, s.from, s.to, today, s.tz) : wxAhead(s, from, s.to, today, s.tz)).catch(function () { return null; });
+    })).then(function (rs) {
+      var all = [], upd = '';
+      var st = stops.map(function (s, i) {
+        var r = rs[i] || { days: [] };
+        if (r.upd) upd = r.upd;
+        all = all.concat(r.days);
+        return { loc: s.name, tz: s.tz, country: s.country, from: s.from, to: s.to, days: r.days };
+      });
+      if (!all.length) return null;
+      var W = { at: Date.now(), sig: sig, start: first, end: last, loc: wxLocText(stops.map(function (s) { return s.name; })), days: all, stops: st };
+      if (past) { W.past = 1; W.fixed = rs.every(function (r) { return r && r.fixed; }) ? 1 : 0; } else W.upd = upd;
+      return W;
+    });
+  }
   /* After the trip: the weather each day actually had. The archive (reanalysis) lags about 5 days, so until then
-     the forecast service's record of those days is used and checked again every 12 hours. */
-  function wxPast(w, first, last, today, sig) {
-    var q = '&latitude=' + w.lat + '&longitude=' + w.lon + '&timezone=' + encodeURIComponent(TZ) + '&start_date=' + first + '&end_date=' + last;
+     the forecast service's record of those days is used and checked again every 12 hours. Resolves to { days, fixed } or null. */
+  function wxPast(w, first, last, today, tz) {
+    var q = '&latitude=' + w.lat + '&longitude=' + w.lon + '&timezone=' + encodeURIComponent(tz || TZ) + '&start_date=' + first + '&end_date=' + last;
     function rows(r) {
       var D = r && r.daily, out = [];
       if (!D || !D.time) return out;
@@ -1685,17 +1802,16 @@ function startApp(DATA) {
       return getJSON('https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum' + q).then(function (f) {
         var o2 = rows(f); return o2.length >= out.length ? { days: o2 } : { days: out };
       }, function () { return { days: out }; });
-    }).then(function (r) {
-      if (!r.days.length) return null;
-      return { at: Date.now(), sig: sig, start: first, end: last, past: 1, fixed: r.fixed || 0, loc: w.name, days: r.days };
-    });
+    }).then(function (r) { return r.days.length ? r : null; });
   }
+  // "3–9°C", or "-7 to 9°C" when the low is below zero
+  function tRange(lo, hi) { lo = Math.round(lo); hi = Math.round(hi); return lo + (lo < 0 ? ' to ' : '–') + hi + '°C'; }
   function wxPastTip(ds) {
     var hi = Math.max.apply(null, ds.map(function (x) { return x.hi; })), lo = Math.min.apply(null, ds.map(function (x) { return x.lo; }));
     var mean = ds.reduce(function (s, x) { return s + x.hi; }, 0) / ds.length;
     var feel = mean >= 30 ? 'Hot' : mean >= 25 ? 'Warm' : mean >= 18 ? 'Mild' : mean >= 10 ? 'Cool' : 'Cold';
     var wet = ds.filter(function (x) { return x.mm >= 1; }).length;
-    return feel + ', ' + Math.round(lo) + '–' + Math.round(hi) + '°C. ' + (wet === 0 ? 'No rain.' : wet === ds.length ? 'Rain every day.' : 'Rain on ' + wet + (wet === 1 ? ' day.' : ' days.'));
+    return feel + ', ' + tRange(lo, hi) + '. ' + (wet === 0 ? 'No rain.' : wet === ds.length ? 'Rain every day.' : 'Rain on ' + wet + (wet === 1 ? ' day.' : ' days.'));
   }
   function wxTip(ds) {
     var hi = Math.max.apply(null, ds.map(function (x) { return x.hi; })), lo = Math.min.apply(null, ds.map(function (x) { return x.lo; }));
@@ -1708,7 +1824,7 @@ function startApp(DATA) {
         dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
     });
     var typWet = ds.filter(function (x) { return x.typ && x.rain >= 50; }).length;
-    var t = feel + ', ' + Math.round(lo) + '–' + Math.round(hi) + '°C.';
+    var t = feel + ', ' + tRange(lo, hi) + '.';
     if (wet.length > 3) t += ' Rain likely on several days, so pack umbrellas.';
     else if (wet.length) t += ' Rain likely ' + (wet.length === 1 ? wet[0] : wet.slice(0, -1).join(', ') + ' and ' + wet[wet.length - 1]) + ', so pack umbrellas.';
     else if (typWet) t += ' Rain is ' + (typWet > 1 ? 'common' : 'possible') + ' around then, so pack umbrellas.';
@@ -1743,30 +1859,73 @@ function startApp(DATA) {
     [/canada|vancouver|toronto/, 'Environment Canada', 'https://weather.gc.ca/', 'America/Toronto|America/Vancouver'],
     [/usa|united states|america|new york|california|hawaii/, 'National Weather Service', 'https://www.weather.gov/', 'America/|Pacific/Honolulu']
   ];
-  function officialWx() {
-    var txt = ((META.place || '') + ' ' + (META.name || '')).toLowerCase(), i;
+  function officialWx(txt, tz) {
+    txt = txt != null ? txt : ((META.place || '') + ' ' + (META.name || '')).toLowerCase(); tz = tz || TZ;
+    var i;
     for (i = 0; i < WX_OFFICIAL.length; i++) if (WX_OFFICIAL[i][0].test(txt)) return WX_OFFICIAL[i];
-    for (i = 0; i < WX_OFFICIAL.length; i++) if (WX_OFFICIAL[i][3] && WX_OFFICIAL[i][3].split('|').some(function (z) { return z.slice(-1) === '/' ? TZ.indexOf(z) === 0 : TZ === z; })) return WX_OFFICIAL[i];
+    for (i = 0; i < WX_OFFICIAL.length; i++) if (WX_OFFICIAL[i][3] && WX_OFFICIAL[i][3].split('|').some(function (z) { return z.slice(-1) === '/' ? tz.indexOf(z) === 0 : tz === z; })) return WX_OFFICIAL[i];
     return null;
+  }
+  // a stop's country and city, for the country tables (PLUGS, CURRENCIES, WX_OFFICIAL)
+  function stopText(s) { return ((s.country || '') + ' ' + (s.loc || '')).toLowerCase(); }
+  // the trip's stops when it has more than one city (from the weather lookup), else null
+  function wxStopsNow() { var W = state.wx; return W && W.stops && W.stops.length > 1 ? W.stops : null; }
+  // "16–20 Dec", "31 Dec – 3 Jan"
+  function shortRange(a, b) {
+    var M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var x = a.split('-').map(Number), y = b.split('-').map(Number);
+    if (a === b) return x[2] + ' ' + M[x[1] - 1];
+    return x[1] === y[1] && x[0] === y[0] ? x[2] + '–' + y[2] + ' ' + M[y[1] - 1] : x[2] + ' ' + M[x[1] - 1] + ' – ' + y[2] + ' ' + M[y[1] - 1];
+  }
+  function wxTile(x, W, today) {
+    var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today;
+    if (W.past) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
+    return '<div class="wxd' + (isT ? ' today' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
+      '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
+      '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
+  }
+  // a closed city's line: "☁️ 3–9°C, rain likely"
+  function wxCitySum(ds, past) {
+    var hi = Math.max.apply(null, ds.map(function (x) { return x.hi; })), lo = Math.min.apply(null, ds.map(function (x) { return x.lo; }));
+    var cs = ds.map(function (x) { return x.c; }).sort(function (a, b) { return a - b; });
+    var wet = past ? ds.filter(function (x) { return x.mm >= 1; }).length : ds.filter(function (x) { return !x.typ && x.rain >= 50; }).length;
+    var typWet = past ? 0 : ds.filter(function (x) { return x.typ && x.rain >= 50; }).length;
+    return wxEmoji(cs[Math.floor(cs.length / 2)]) + ' ' + tRange(lo, hi) +
+      (past ? (wet ? ', rain on ' + wet + (wet === 1 ? ' day' : ' days') : ', dry') : wet ? ', rain likely' : typWet ? ', rain common' : '');
   }
   function weatherHtml() {
     if (state.wx === undefined) loadWeather();
-    var W = state.wx, today = tokyoToday(), OW = officialWx();
+    var W = state.wx, today = tokyoToday(), OWs = [], ST = wxStopsNow();
     if (!W || !W.days) return '';
-    var ds = W.past ? W.days : W.days.filter(function (x) { return x.d >= today; });
+    function keep(x) { return W.past || x.d >= today; }
+    var ds = W.days.filter(keep);
     if (!ds.length) return '';
+    var body;
+    if (ST) {
+      // multi-city (JY 30 Nov 2026): one row per city still to come, tapped to open its days. The city the trip is in
+      // today (else the next one, or the first after the trip) starts open; closed ones show a one-line summary.
+      var shown = ST.map(function (s, i) { return { s: s, i: i, sd: (s.days || []).filter(keep) }; }).filter(function (o) { return o.sd.length; });
+      var cur = shown.filter(function (o) { return !W.past && o.s.from <= today && today <= o.s.to; })[0] || shown[0];
+      body = '<div class="wx-cities">' + shown.map(function (o) {
+        var open = state.wxOpen && o.i in state.wxOpen ? state.wxOpen[o.i] : o === cur;
+        return '<div class="wx-c' + (open ? ' open' : '') + '"><button type="button" class="wx-city" data-wxcity="' + o.i + '" aria-expanded="' + open + '">' +
+          '<span class="wx-cn"><b>' + esc(o.s.loc) + '</b><span>' + esc(shortRange(o.s.from, o.s.to)) + '</span></span>' +
+          (open ? '' : '<span class="wx-cs">' + esc(wxCitySum(o.sd, W.past)) + '</span>') + '<span class="wx-chev" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></button>' +
+          (open ? '<div class="wx" role="list" aria-label="' + esc(o.s.loc) + '">' + o.sd.map(function (x) { return wxTile(x, W, today); }).join('') + '</div>' : '') + '</div>';
+      }).join('') + '</div>';
+      shown.forEach(function (x) { var o = officialWx(stopText(x.s), x.s.tz); if (o && OWs.indexOf(o) < 0) OWs.push(o); });
+    } else {
+      body = '<div class="wx" role="list">' + ds.map(function (x) { return wxTile(x, W, today); }).join('') + '</div>';
+      var OW = officialWx(); if (OW) OWs.push(OW);
+    }
+    var links = OWs.map(function (o) { return '<a href="' + esc(o[2]) + '" target="_blank" rel="noopener">' + esc(o[1]) + '</a>'; });
     return '<section class="section"><div class="sec-h"><h3>' + (W.past ? 'Weather on the trip' : 'Weather') + '</h3><span class="hint" style="margin:0">' + esc(W.loc) + '</span></div>' +
-      '<div class="wx" role="list">' + ds.map(function (x) {
-        var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today;
-        if (W.past) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
-        return '<div class="wxd' + (isT ? ' today' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
-          '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
-          '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
-      }).join('') + '</div>' +
+      body +
       '<p class="wx-tip">' + esc(W.past ? wxPastTip(ds) : wxTip(ds)) + '</p>' +
       '<p class="wx-src">' + (W.past ? 'The weather each day actually had.' : (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') +
-        (OW ? ' Official forecast and warnings: <a href="' + esc(OW[2]) + '" target="_blank" rel="noopener">' + esc(OW[1]) + '</a>.' : '')) + '</p></section>';
+        (links.length ? ' Official forecast' + (links.length > 1 ? 's' : '') + ' and warnings: ' + andList(links) + '.' : '')) + '</p></section>';
   }
+
 
   /* ---------- Good to know: time difference (from this phone), the group's exchange rate, plugs ---------- */
   var PLUGS = [
@@ -1798,7 +1957,8 @@ function startApp(DATA) {
       var f = fx[c] || (fx[c] = { n: 0, a: 0, b: 0 }); f.n++; f.a += x.amount; f.b += x.sgd;
     });
     var local = Object.keys(fx).sort(function (a, b) { return fx[b].n - fx[a].n; })[0] || null;
-    return { base: base, local: local, rate: local ? fx[local].a / fx[local].b : 1 };
+    var all = {}; Object.keys(fx).forEach(function (c) { all[c] = fx[c].a / fx[c].b; });
+    return { base: base, local: local, rate: local ? fx[local].a / fx[local].b : 1, all: all };
   }
   /* The trip's local currency for the spot rate before any foreign-currency expenses exist (JY 27 Nov 2026):
      matched on Place and the trip name like PLUGS, else on the trip's time zone. Same for every trip, no setup. */
@@ -1823,35 +1983,39 @@ function startApp(DATA) {
     'Australia/Sydney': 'AUD', 'Australia/Melbourne': 'AUD', 'Australia/Perth': 'AUD', 'Australia/Brisbane': 'AUD', 'Pacific/Auckland': 'NZD',
     'Europe/London': 'GBP', 'Europe/Paris': 'EUR', 'Europe/Rome': 'EUR', 'Europe/Madrid': 'EUR', 'Europe/Berlin': 'EUR', 'Europe/Zurich': 'CHF',
     'Europe/Istanbul': 'TRY', 'America/Los_Angeles': 'USD', 'America/New_York': 'USD' };
-  function tripCurrency() {
-    var txt = ((META.place || '') + ' ' + (META.name || '')).toLowerCase();
+  function tripCurrency(txt, tz) {
+    txt = txt != null ? txt : ((META.place || '') + ' ' + (META.name || '')).toLowerCase();
     for (var i = 0; i < CURRENCIES.length; i++) if (CURRENCIES[i][0].test(txt)) return CURRENCIES[i][1];
-    return TZ_CUR[TZ] || null;
+    return TZ_CUR[tz || TZ] || null;
   }
   /* Today's mid-market rate from the free currency-api (fawazahmed0, no key, daily, called from the phone; only the two
      currency codes are sent). Kept on the phone for 12 hours (`trip-<key>-fx`). Nothing shows if it can't be reached. */
   var fxLoading = false;
-  function loadSpot(base, cur) {
+  function loadSpot(base, curs) {
     if (fxLoading || !window.fetch || Date.now() - (state.fxFail || 0) < 10 * 6e4) return;
-    var b = base.toLowerCase(), c = cur.toLowerCase(), path = '/v1/currencies/' + b + '.json';
+    var b = base.toLowerCase(), path = '/v1/currencies/' + b + '.json';
     fxLoading = true;
     getJSON('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest' + path).catch(function () {
       return getJSON('https://latest.currency-api.pages.dev' + path);
     }).then(function (r) {
-      var rate = r && r[b] && +r[b][c];
+      var rates = {}, n = 0;
+      curs.forEach(function (c) { var v = r && r[b] && +r[b][c.toLowerCase()]; if (v > 0) { rates[c] = v; n++; } });
       fxLoading = false;
-      if (!(rate > 0)) { state.fxFail = Date.now(); return; }
-      state.fx = { base: base, cur: cur, rate: rate, date: String(r.date || ''), at: Date.now() };
+      if (!n) { state.fxFail = Date.now(); return; }
+      state.fx = { base: base, rates: rates, date: String(r.date || ''), at: Date.now() };
       store(SK + 'fx', JSON.stringify(state.fx));
       if (state.tab === 'group') render();
     }, function () { fxLoading = false; state.fxFail = Date.now(); });
   }
-  function spotFx(base, cur) {
+  // today's rate for each currency in curs ({ CUR: rate }, only the ones known), fetched again after 12 hours
+  function spotFx(base, curs) {
     var S = state.fx;
     if (S === undefined) { try { S = state.fx = JSON.parse(store(SK + 'fx') || 'null') || undefined; } catch (e) { S = undefined; } }
-    var ok = S && S.base === base && S.cur === cur;
-    if (!ok || Date.now() - S.at > 12 * 36e5) loadSpot(base, cur);
-    return ok ? S : null;
+    var ok = S && S.base === base && S.rates && curs.every(function (c) { return c in S.rates; });
+    if (!ok || Date.now() - S.at > 12 * 36e5) loadSpot(base, curs);
+    var out = {};
+    if (S && S.base === base && S.rates) curs.forEach(function (c) { if (S.rates[c] > 0) out[c] = S.rates[c]; });
+    return out;
   }
   // named apart from money(p) (credit prices, further down in the same scope), which used to win and gave "undefined NaN"
   function fxMoney(cur, n) {
@@ -1862,29 +2026,54 @@ function startApp(DATA) {
     } catch (e) { return cur + ' ' + n.toFixed(2); }
   }
   function goodToKnowHtml() {
-    var rows = [];
+    var rows = [], ST = wxStopsNow();
     try {
-      var now = new Date(), d = new Date(), name = META.place || 'Local time';
+      var now = new Date(), d = new Date();
       function off(tz) { var p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(d), o = {}; p.forEach(function (x) { o[x.type] = +x.value; }); return (Date.UTC(o.year, o.month - 1, o.day, o.hour % 24, o.minute) - d.getTime()) / 36e5; }
-      var mine = Intl.DateTimeFormat().resolvedOptions().timeZone, diff = Math.round((off(TZ) - off(mine)) * 4) / 4, n = Math.abs(diff);
-      var clock = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
-      var hrs = n % 1 ? n + ' hours' : n === 1 ? '1 hour' : n + ' hours';
-      rows.push(['🕐', diff ? '<b>' + hrs + ' ' + (diff > 0 ? 'ahead' : 'behind') + '</b> of your time. Now ' + clock + (META.place ? ' in ' + esc(META.place) : ' there') + '.' :
-        '<b>Same time</b> as your phone. Now ' + clock + '.']);
+      var mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      function timeRow(tz, where) {
+        var diff = Math.round((off(tz) - off(mine)) * 4) / 4, n = Math.abs(diff);
+        var clock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+        var hrs = n % 1 ? n + ' hours' : n === 1 ? '1 hour' : n + ' hours';
+        return ['🕐', diff ? '<b>' + hrs + ' ' + (diff > 0 ? 'ahead' : 'behind') + '</b> of your time. Now ' + clock + (where ? ' in ' + esc(where) : ' there') + '.' :
+          '<b>Same time</b> as your phone. Now ' + clock + (where && ST ? ' in ' + esc(where) : '') + '.'];
+      }
+      // multi-city: one line per time difference, naming its cities
+      var groups = [];
+      if (ST) ST.forEach(function (s) {
+        var o = off(s.tz), g = groups.filter(function (x) { return x.o === o; })[0];
+        if (!g) groups.push(g = { o: o, tz: s.tz, names: [] });
+        if (g.names.indexOf(s.loc) < 0) g.names.push(s.loc);
+      });
+      if (groups.length > 1) groups.forEach(function (g) { rows.push(timeRow(g.tz, andList(g.names))); });
+      else rows.push(timeRow(TZ, META.place));
     } catch (e) {}
     var F = localFx();
-    if (F.local) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(F.local, F.rate)) + '</b>, from the group\'s expenses.']);
+    var curs = [];
+    if (ST) ST.forEach(function (s) { var c = tripCurrency(stopText(s), s.tz); if (c && c !== F.base && curs.indexOf(c) < 0) curs.push(c); });
+    if (curs.length > 1) {
+      // multi-currency (JY 30 Nov 2026): the group's own rate where it has expenses in that currency, else today's
+      var spot = spotFx(F.base, curs.filter(function (c) { return !F.all[c]; })), got = [], own = 0;
+      curs.forEach(function (c) { var r = F.all[c] || spot[c]; if (r) { got.push(fxMoney(c, r)); if (F.all[c]) own++; } });
+      if (got.length) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(got.join(' · ')) + '</b>, ' +
+        (!own ? 'today\'s rates.' : own === got.length ? 'from the group\'s expenses.' : 'from the group\'s expenses where it has some, else today\'s rates.')]);
+    } else if (F.local) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(F.local, F.rate)) + '</b>, from the group\'s expenses.']);
     else {
       // no foreign-currency expenses yet (before the trip, or early on): today's rate for the trip's local currency
-      var cur = tripCurrency(), S = cur && cur !== F.base ? spotFx(F.base, cur) : null;
-      if (S) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(cur, S.rate)) + '</b>, today\'s rate.']);
+      var cur = curs[0] || tripCurrency(), S = cur && cur !== F.base ? spotFx(F.base, [cur])[cur] : null;
+      if (S) rows.push(['💱', '<b>' + esc(fxMoney(F.base, 1)) + ' ≈ ' + esc(fxMoney(cur, S)) + '</b>, today\'s rate.']);
     }
-    var txt = ((META.place || '') + ' ' + (META.name || '')).toLowerCase();
-    for (var i = 0; i < PLUGS.length; i++) if (PLUGS[i][0].test(txt)) {
-      var p = PLUGS[i];
-      rows.push(['🔌', '<b>' + p[1] + '</b>, ' + p[2] + '.' + (/G\b/.test(p[1]) ? '' : ' Bring an adapter.')]);
-      break;
-    }
+    function plugFor(txt) { for (var i = 0; i < PLUGS.length; i++) if (PLUGS[i][0].test(txt)) return PLUGS[i]; return null; }
+    function plugRow(p, where) { return ['🔌', '<b>' + p[1] + '</b>, ' + p[2] + (where ? ' in ' + esc(where) : '') + '.' + (/G\b/.test(p[1]) ? '' : ' Bring an adapter.')]; }
+    var plugs = [];
+    if (ST) ST.forEach(function (s) {
+      var p = plugFor(stopText(s)); if (!p) return;
+      var g = plugs.filter(function (x) { return x.p === p; })[0];
+      if (!g) plugs.push(g = { p: p, names: [] });
+      var nm = s.country || s.loc; if (g.names.indexOf(nm) < 0) g.names.push(nm);
+    });
+    if (plugs.length > 1) plugs.forEach(function (g) { rows.push(plugRow(g.p, andList(g.names.map(function (n) { return /^united /i.test(n) ? 'the ' + n : n; })))); });
+    else { var p1 = plugFor(((META.place || '') + ' ' + (META.name || '')).toLowerCase()) || (plugs[0] && plugs[0].p); if (p1) rows.push(plugRow(p1, '')); }
     if (!rows.length) return '';
     return '<section class="section"><h3>Good to know</h3><div class="gtk">' + rows.map(function (r) {
       return '<div class="gtk-row"><span class="i" aria-hidden="true">' + r[0] + '</span><span>' + r[1] + '</span></div>';
@@ -3805,6 +3994,8 @@ function startApp(DATA) {
     if (nav) { e.preventDefault(); goTab(nav.getAttribute('href').slice(1)); return; }
     if (e.target.closest('#chat-hist')) { e.preventDefault(); goTab(state.tab === 'requests' ? (state.from || 'plan') : 'requests'); return; }
     if (e.target.closest('[data-ovmore]')) { state.ovMore = !state.ovMore; render(); return; }
+    var wxc = e.target.closest('[data-wxcity]');
+    if (wxc) { state.wxOpen = state.wxOpen || {}; state.wxOpen[wxc.getAttribute('data-wxcity')] = wxc.getAttribute('aria-expanded') !== 'true'; render(); return; }
     var go = e.target.closest('[data-go]');
     if (go) { e.preventDefault(); goTab(go.getAttribute('data-go')); return; }
     var b = e.target.closest('[data-day]');
