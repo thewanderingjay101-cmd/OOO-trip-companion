@@ -2032,11 +2032,23 @@ function startApp(DATA) {
   function wxPicked() {
     var W = state.wx, ST = wxStopsNow();
     if (!ST) return null;
-    // every city stays in the list; cities already left show the weather they had
-    var today = tokyoToday(), list = ST;
-    var hit = list.filter(function (s) { return s.loc === state.wxCity; })[0];
-    return { list: list, s: hit || list.filter(function (s) { return !W.past && s.from <= today && today <= s.to; })[0] || list.filter(function (s) { return s.from > today; })[0] || list[0] };
+    // one entry per city, even when the trip comes back to it (Da Nang, Hoi An, Da Nang gives Da Nang and Hoi An):
+    // its stays' days together, "past" once every stay is over. Every city stays in the list; cities already left
+    // show the weather they had.
+    var today = tokyoToday(), list = [];
+    ST.forEach(function (s) {
+      var c = list.filter(function (x) { return wxNorm(x.loc) === wxNorm(s.loc); })[0];
+      if (!c) list.push(c = { loc: s.loc, tz: s.tz, country: s.country, from: s.from, to: s.to, stays: [], days: [], past: 1 });
+      c.stays.push(s); c.days = c.days.concat(s.days || []); c.to = s.to;
+      if (!s.past) c.past = 0;
+    });
+    list.forEach(function (c) { c.days.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; }); });
+    var hit = list.filter(function (c) { return c.loc === state.wxCity; })[0];
+    var at = function (f) { return list.filter(function (c) { return c.stays.some(f); })[0]; };
+    return { list: list, s: hit || (!W.past && at(function (s) { return s.from <= today && today <= s.to; })) || at(function (s) { return s.from > today; }) || list[0] };
   }
+  // "16–17 Jan and 19–20 Jan" for a city the trip comes back to
+  function cityDates(c) { return andList(c.stays.map(function (s) { return shortRange(s.from, s.to); })); }
   function weatherHtml() {
     if (state.wx === undefined) loadWeather();
     var W = state.wx, today = tokyoToday(), PK = wxPicked(), OW;
@@ -2057,7 +2069,7 @@ function startApp(DATA) {
     }
     var V = { past: was };
     return '<section class="section"><div class="sec-h"><h3>' + (was ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
-      (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(shortRange(PK.s.from, PK.s.to)) + '</p>' : '') +
+      (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(cityDates(PK.s)) + '</p>' : '') +
       (!ds.length ? '<p class="wx-tip">No weather for ' + esc(PK.s.loc) + ' right now. Try again later.</p></section>' :
       '<div class="wx" role="list">' + ds.map(function (x) { return wxTile(x, V, today); }).join('') + '</div>' +
       '<p class="wx-tip">' + esc(was ? wxPastTip(ds) : wxTip(ds)) + '</p>' +
