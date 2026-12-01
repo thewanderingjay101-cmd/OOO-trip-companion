@@ -472,6 +472,21 @@ body.has-saved .top .eyebrow, body.has-saved .top h1, body.has-saved .top .sub {
 .sv-picks { display: flex; flex-direction: column; }
 .sv-pk { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); font-weight: 600; }
 .sv-pk input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); }
+/* My saved places (task 43 part 2): Me > Your places, and Start a trip's Welcome back card */
+.ms-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.ms-tag { padding: 6px 12px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.ms-city > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; }
+.ms-city > summary::-webkit-details-marker { display: none; }
+.ms-city > summary b { font-size: 18px; }
+.ms-city > summary .ms-trip { font-size: 13px; color: var(--ink-3); text-align: right; }
+.ms-city > summary small { grid-column: 1 / -1; font-size: 13px; color: var(--ink-3); }
+.ms-city > summary small::after { content: '›'; float: right; font-size: 20px; line-height: 14px; transition: transform .2s; }
+.ms-city[open] > summary small::after { transform: rotate(90deg); }
+.ms-list { display: flex; flex-direction: column; margin-top: 6px; }
+.ms-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.pill.ms-been { background: var(--good-soft); color: var(--good); }
+.pill.ms-not { background: var(--accent-soft); color: var(--amber); }
+.pill.ms-plan { background: var(--surface-2); color: var(--ink-2); }
 
 /* chat bar: just above the tab bar */
 body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(safe-area-inset-bottom, 0px) + 24px); }
@@ -812,6 +827,12 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .st-ph { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
 .st-pr { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em; gap: 8px; }
 .st-lab { text-transform: uppercase; text-align: center; }
+.st-wb { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 18px; background: var(--accent-soft); color: var(--ink); }
+.st-wb b { font-size: 18px; }
+.st-sv { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.st-sv input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ink); }
+.st-sv b { display: block; }
+.st-sv small { display: block; font-size: 14px; color: var(--ink-3); }
 .st-sum { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
 .st-chk { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 .st-chk input { width: auto !important; }
@@ -3060,7 +3081,109 @@ function startApp(DATA) {
       function (err) { state.walBusy = false; giftSheet(walErr(err, 'Couldn\'t send the gift. Try again.')); });
   });
 
+  /* ---------- My saved places (task 43 part 2) ----------
+     Each person's own saves from every trip (the Members sheet's Saves tab, by email; Saves.js), under Me > Your places.
+     Signed in only, and only ever the person's own. Read once per page (mySaves), grouped by country and city. */
+  var MS_PILL = { 'Been': ['ms-been', 'Been'], 'Planned': ['ms-plan', 'In the plan'], 'Not tried': ['ms-not', 'Not tried'] };
+  function msToken() { var B = DATA.boot; return B && B.st && ME() ? B.st : ''; }
+  function loadMySaves() {
+    state.mySaves = null; state.msErr = '';
+    callServer('mySaves', [msToken()], function (json) { state.mySaves = JSON.parse(json); if (state.tab === 'me') render(); },
+      function (err) { state.mySaves = false; state.msErr = 'Couldn\'t read your saves.' + refT(err); if (state.tab === 'me') render(); });
+  }
+  function msCount(list) {
+    var cities = {}, not = 0;
+    list.forEach(function (x) { cities[(x.country + '|' + x.city).toLowerCase()] = 1; if (x.status !== 'Been') not++; });
+    return { n: list.length, cities: Object.keys(cities).length, not: not };
+  }
+  function msSummary() {
+    var S = state.mySaves;
+    if (!S) return S === false ? 'Couldn\'t read them just now' : 'Places and food you\'ve saved on every trip';
+    var c = msCount(S.saves || []);
+    if (!c.n) return 'Nothing saved yet';
+    return c.n + ' saved · ' + c.cities + (c.cities === 1 ? ' city' : ' cities') + ' · ' + c.not + ' not tried yet';
+  }
+  var MS_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function msMonth(iso) { return iso ? MS_MON[Number(iso.slice(5, 7)) - 1] + ' ' + iso.slice(0, 4) : ''; }
+  function renderMySaves() {
+    var S = state.mySaves, f = state.msF || 'all';
+    var h = '<section class="dayhead"><h2>My saved places</h2><div class="daymeta"><span class="meta">Only you see these</span>' +
+      '<button type="button" class="linkbtn" data-ms-back>Back to Me</button></div></section>' +
+      (state.msMsg ? '<p class="hint" role="status">' + esc(state.msMsg) + '</p>' : '');
+    state.msMsg = '';
+    if (S === null || S === undefined) return h + '<section class="section"><p class="hint">Reading your saves from every trip…</p></section>';
+    if (S === false) return h + '<section class="section"><p class="hint">' + esc(state.msErr) + '</p><button type="button" class="btn" data-ms-retry style="align-self:flex-start">Try again</button></section>';
+    var all = S.saves || [];
+    if (!all.length) return h + '<section class="section"><div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">Nothing saved yet. Send a screenshot, a link or a note about somewhere to go or eat with + in the chat bar. ' +
+      'What you send lands in the trip\'s Saved lists and here, so it follows you to the next trip.</p></div></section>';
+    if (S.likes && S.likes.length) h += '<section class="section"><h3>What your saves say</h3><div class="ms-tags">' + S.likes.map(function (t) { return '<span class="ms-tag">' + esc(t) + '</span>'; }).join('') +
+      '</div><p class="hint">Used when you start a trip or ask us to plan one.</p></section>';
+    var been = all.filter(function (x) { return x.status === 'Been'; }).length;
+    h += '<div class="seg" role="group" aria-label="Show">' + [['all', 'All · ' + all.length], ['not', 'Not tried · ' + (all.length - been)], ['been', 'Been · ' + been]].map(function (o) {
+      return '<button type="button" data-ms-f="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+    var list = all.filter(function (x) { return f === 'all' || (f === 'been') === (x.status === 'Been'); });
+    if (!list.length) return h + '<section class="section"><p class="hint">' + (f === 'been' ? 'None marked Been yet.' : 'You\'ve been to every place you saved.') + '</p></section>';
+    // countries, then cities, in the order of their newest save
+    var countries = [], byC = {};
+    list.forEach(function (x) {
+      var c = x.country || 'Elsewhere', k = (x.city || x.tripName || 'Other').toLowerCase();
+      if (!byC[c]) { byC[c] = { order: [], cities: {} }; countries.push(c); }
+      if (!byC[c].cities[k]) { byC[c].cities[k] = { name: x.city || x.tripName || 'Other', items: [] }; byC[c].order.push(k); }
+      byC[c].cities[k].items.push(x);
+    });
+    var first = true;
+    countries.forEach(function (c) {
+      h += '<h2 class="subhead">' + esc(c) + '</h2>';
+      byC[c].order.forEach(function (k) {
+        var city = byC[c].cities[k], items = city.items, food = items.filter(function (x) { return x.kind === 'Food'; }).length;
+        var trips = [], not = items.filter(function (x) { return x.status !== 'Been'; }).length;
+        items.forEach(function (x) { var t = [x.tripName, msMonth(x.tripStart)].filter(Boolean).join(', '); if (t && trips.indexOf(t) < 0) trips.push(t); });
+        h += '<details class="section ms-city"' + (first ? ' open' : '') + '><summary><b>' + esc(city.name) + '</b><span class="ms-trip">' + esc(trips.slice(0, 2).join(' · ')) + '</span>' +
+          '<small>' + [food ? food + ' food' : '', items.length - food ? (items.length - food) + ((items.length - food) === 1 ? ' place' : ' places') : '', not ? not + ' not tried' : ''].filter(Boolean).join(' · ') + '</small></summary><div class="ms-list">' +
+          items.map(function (x) {
+            var pl = MS_PILL[x.status] || MS_PILL['Not tried'];
+            return '<button type="button" class="ms-row" data-ms-item="' + esc(x.id) + '"><span>' + esc(x.name) + '</span><span class="pill ' + pl[0] + '">' + pl[1] + '</span></button>';
+          }).join('') + '</div></details>';
+        first = false;
+      });
+    });
+    return h;
+  }
+  function msItem(id) { return ((state.mySaves && state.mySaves.saves) || []).filter(function (x) { return x.id === id; })[0]; }
+  function msSheet(id) {
+    var x = msItem(id);
+    if (!x) return;
+    var maps = x.maps ? safeUrl(x.maps) : null, been = x.status === 'Been';
+    sheetOpen('<h3>' + esc(x.name) + '</h3><p class="hint">' + esc([x.kind === 'Food' ? 'Food' : 'Place', x.area || x.city].filter(Boolean).join(' · ')) + '</p>' +
+      (x.from ? '<p class="hint" style="margin:0">From ' + esc(x.from.replace(/^from:\s*/i, '')) + '</p>' : '') +
+      '<p class="hint" style="margin:0">Saved on ' + esc([x.tripName, msMonth(x.tripStart)].filter(Boolean).join(', ')) + '</p>' +
+      '<div class="actions">' + (maps ? '<a class="btn" href="' + esc(maps) + '" target="_blank" rel="noopener">' + icon('pin') + 'Maps</a>' : '') +
+      '<button type="button" class="btn primary" data-ms-mark="' + (been ? 'not tried' : 'been') + '" data-ms-id="' + esc(x.id) + '">' + (been ? 'Mark as not tried' : 'Mark as been') + '</button></div>' +
+      '<button type="button" class="linkbtn" data-ms-mark="removed" data-ms-id="' + esc(x.id) + '" style="align-self:flex-start">Remove from my saves</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+  }
+  function msClick(e) {
+    if (e.target.closest('[data-ms-open]')) { state.msOpen = true; if (state.mySaves === undefined || state.mySaves === false) loadMySaves(); render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-ms-back]')) { state.msOpen = false; render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-ms-retry]')) { loadMySaves(); render(); return true; }
+    var el = e.target.closest('[data-ms-f]');
+    if (el) { state.msF = el.getAttribute('data-ms-f'); render(); return true; }
+    if ((el = e.target.closest('[data-ms-item]'))) { msSheet(el.getAttribute('data-ms-item')); return true; }
+    if ((el = e.target.closest('[data-ms-mark]'))) {
+      var mark = el.getAttribute('data-ms-mark'), id = el.getAttribute('data-ms-id');
+      el.disabled = true; el.textContent = 'Saving…';
+      callServer('markSave', [msToken(), id, mark], function (json) {
+        state.mySaves.saves = JSON.parse(json).saves || []; sheetClose();
+        state.msMsg = mark === 'removed' ? 'Removed from your saves.' : mark === 'been' ? 'Marked as been.' : 'Marked as not tried.'; render();
+      }, function (err) { sheetClose(); state.msMsg = 'Couldn\'t save that. Try again.' + refT(err); render(); });
+      return true;
+    }
+    return false;
+  }
+
   function renderMe() {
+    if (state.msOpen && msToken()) return renderMySaves();
     var h = '', names = travellers();
     if (DATA.credits && CAN_RUN) h += renderWallet();
     var B = DATA.boot;
@@ -3084,6 +3207,12 @@ function startApp(DATA) {
         h += '<section class="section"><h3>Sign in with your email</h3><p class="hint">Got an invite from your organiser? Sign in with that email to see all your trips on any phone.</p>' +
           '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in</a></section>';
       }
+    }
+    // Your places (task 43 part 2): the person's own saves from every trip, signed in only
+    if (msToken() && !isViewer()) {
+      if (state.mySaves === undefined) loadMySaves();
+      h += '<section class="section"><h3>Your places</h3><p class="hint">Places and food you\'ve saved on every trip. Only you see these.</p>' +
+        '<div class="rows">' + rowBtn('data-ms-open', 'bookmark', 'My saved places', esc(msSummary())) + '</div></section>';
     }
     if (B && B.url) {
       var ksq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + (B.st ? '&st=' + B.st : '');
@@ -4260,7 +4389,7 @@ function startApp(DATA) {
     if (t === 'requests' && state.tab !== 'requests') state.from = state.tab;
     if (t !== 'requests') state.toast = '';
     if (t === 'manage') { state.people = null; state.mgMsg = ''; state.mgInviteMsg = ''; }
-    state.tab = t; state.saved = false;
+    state.tab = t; state.saved = false; state.msOpen = false;
     try { history.replaceState(null, '', '#' + t); } catch (err) {}
     render(); window.scrollTo(0, 0);
   }
@@ -4299,7 +4428,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || savedClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
+    if (helpClick(e) || savedClick(e) || msClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
@@ -4762,6 +4891,9 @@ function startApp(DATA) {
     if (f.elements.invite) st.invite = f.elements.invite.checked;
     ['musts', 'food', 'notes'].forEach(function (k) { if (f.elements[k]) st.brief[k] = f.elements[k].value.trim(); });
     if (f.elements.plan) st.plan = f.elements.plan.value;
+    if (f.elements.svu || f.elements.svb || f.elements.svl) {
+      st.saves = { untried: !!(f.elements.svu && f.elements.svu.checked), been: !!(f.elements.svb && f.elements.svb.checked), likes: !!(f.elements.svl && f.elements.svl.checked) };
+    }
     var acc = f.querySelector('[name="access"]:checked'); if (acc) st.access = acc.value;
     if (f.elements.pin) st.pin = f.elements.pin.value.replace(/\D/g, '').slice(0, 4);
     if (st.access === 'pin' && !st.pin && !f.elements.pin) st.pin = stNewPin();
@@ -4842,7 +4974,12 @@ function startApp(DATA) {
   var ST_LIKES = ['Food', 'Temples and shrines', 'Museums', 'Nature', 'Shopping', 'Nightlife', 'Theme parks', 'Hot springs', 'Kids', 'Photo spots'];
   // Which screen each step shows (JY 27 Nov 2026: I already have a plan starts with the plan, then the trip details filled in from it)
   var ST_FLOW = { blank: ['trip', 'people', 'groups', 'access'], plan: ['trip', 'people', 'groups', 'access', 'brief'], upload: ['upload', 'trip', 'people', 'groups', 'access'] };
-  function stFlow() { return ST_FLOW[st && st.door] || ST_FLOW.blank; }
+  // Welcome back (task 43 part 2): a step right after The trip when the person has saves for that city or country
+  function stFlow() {
+    var f = (ST_FLOW[st && st.door] || ST_FLOW.blank).slice();
+    if (st && st.svMatch) f.splice(f.indexOf('trip') + 1, 0, 'saves');
+    return f;
+  }
   function stV() { return st && st.step ? stFlow()[st.step - 1] : ''; }
   function stLast() { return stFlow().length; }
   function stWeakPin(p) { return /^(\d)\1{3}$/.test(p) || '0123456789'.indexOf(p) >= 0 || '9876543210'.indexOf(p) >= 0; }
@@ -4944,6 +5081,17 @@ function startApp(DATA) {
               }).join('') + '</div></div>';
           }).join('') +
           (!stLim().groups || st.groups.length < stLim().groups ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
+      } else if (stV() === 'saves') {
+        var SM = st.svMatch, sv = st.saves || {}, tr = SM.trips.length ? 'on your ' + SM.trips.slice(0, 2).join(' and ') + ' trip' + (SM.trips.length > 1 ? 's' : '') : 'before';
+        var few = function (l) { return l.slice(0, 2).join(', ') + (l.length > 2 ? ' and ' + (l.length - 2) + ' more' : ''); };
+        h += '<div class="st-wb"><b>Welcome back to ' + esc(SM.where) + '</b><span>You saved ' + SM.n + (SM.n === 1 ? ' spot' : ' spots') + ' ' + (SM.level === 'city' ? 'here ' : 'in ' + esc(SM.where) + ' ') + esc(tr) + '.' +
+          (SM.untried.length ? ' ' + (SM.untried.length === SM.n ? (SM.n === 1 ? 'You never got to it.' : 'You never got to any of them.') : SM.untried.length + ' of them you never got to.') : '') + '</span></div>' +
+          '<h3>Start this trip from</h3><div>' +
+          (SM.untried.length ? '<label class="st-sv"><input type="checkbox" name="svu"' + (sv.untried ? ' checked' : '') + '><span><b>The ' + (SM.untried.length === 1 ? 'one' : SM.untried.length) + ' you didn\'t get to</b><small>' + esc(few(SM.untried)) + '</small></span></label>' : '') +
+          (SM.been.length ? '<label class="st-sv"><input type="checkbox" name="svb"' + (sv.been ? ' checked' : '') + '><span><b>Favourites worth a repeat</b><small>The ' + (SM.been.length === 1 ? 'one' : SM.been.length) + ' you\'ve been to, like ' + esc(SM.been[0]) + '</small></span></label>' : '') +
+          (SM.likes.length && st.door !== 'blank' ? '<label class="st-sv"><input type="checkbox" name="svl"' + (sv.likes ? ' checked' : '') + '><span><b>What you like</b><small>New picks lean to ' + esc(SM.likes.join(', ').toLowerCase()) + '</small></span></label>' : '') +
+          '</div><p class="hint">' + (st.door === 'blank' ? 'These go into the trip\'s Saved lists, ready to switch into the days.' :
+            st.door === 'upload' ? 'These go into the trip\'s Saved lists. The draft builds the days around your plan and them.' : 'These go into the trip\'s Saved lists. Plan it for me then builds the days around them.') + '</p>';
       } else if (stV() === 'brief') {
         var B = st.brief;
         h += '<h3>What should we plan?</h3><p class="hint">A few words is enough. We write the days, vetted food picks and placeholders for flights and hotels.</p>' +
@@ -4986,7 +5134,9 @@ function startApp(DATA) {
       }
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
-        (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
+        (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' :
+          stV() === 'saves' ? 'Use my saves' : st.busy ? 'Checking your saves…' : 'Next') + '</button>' +
+        (stV() === 'saves' ? '<button type="button" class="btn" data-st-fresh style="justify-content:center;min-height:48px">Start fresh</button>' : '') + '</form>';
     }
     yourtrips.innerHTML = h;
     screen('trips');
@@ -5029,6 +5179,22 @@ function startApp(DATA) {
     if (bad) { st.msg = bad; stDraw(); return; }
     st.msg = '';
     if (stV() === 'upload') stGlean();
+    // after The trip: look for saves in that city or country once per destination (Welcome back, task 43 part 2)
+    var svKey = st.name.toLowerCase() + '|' + st.country;
+    if (stV() === 'trip' && st.svFor !== svKey) {
+      if (st.busy) return;
+      st.busy = true; stDraw();
+      var go = function (m) {
+        st.busy = false; st.svFor = svKey;
+        st.svMatch = m && (m.untried.length || m.been.length) ? m : null;
+        st.saves = st.svMatch ? { untried: m.untried.length > 0, been: false, likes: m.likes.length > 0 && st.door !== 'blank' } : null;
+        st.step++; stDraw(); window.scrollTo(0, 0);
+      };
+      callServer('mySaves', [SESSION, JSON.stringify({ name: st.name, place: st.country === 'Other' ? '' : st.country.replace(/ \(.*\)$/, '') })],
+        function (json) { go(JSON.parse(json).match); }, function () { go(null); });
+      return;
+    }
+    if (stV() === 'saves' && st.saves && !st.saves.untried && !st.saves.been && !st.saves.likes) st.saves = null;
     if (st.step < stLast()) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if (st.busy) return;
     var c = stCountry(), ppl = st.people.filter(function (p) { return p.name; });
@@ -5036,6 +5202,7 @@ function startApp(DATA) {
       local: (c ? c[0] : st.local).toUpperCase(), currency: 'SGD', tz: c ? c[1] : (st.tz || 'Asia/Singapore'), invite: st.invite, access: st.access, pin: st.access === 'pin' ? st.pin : '',
       people: ppl.map(function (p) { return { name: p.name, label: p.label, email: p.email, group: stGroupOf(p) }; }) };
     if (st.door !== 'blank') spec.draft = { mode: st.door, brief: st.brief, text: st.door === 'upload' ? st.plan : '' };
+    if (st.svMatch && st.saves) spec.saves = st.saves;
     st.busy = true; st.msg = 'Setting it up. This takes about half a minute.'; stDraw();
     callServer('createTrip', [SESSION, JSON.stringify(spec), st.door === 'upload' ? st.file : null], function (json) { location.href = tripLink(JSON.parse(json).key); },
       function (err) {
@@ -5055,6 +5222,7 @@ function startApp(DATA) {
     var el;
     if ((el = e.target.closest('[data-st-door]'))) { st.door = el.getAttribute('data-st-door'); st.step = 1; st.msg = ''; stDraw(); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-st-next]')) { stNext(); return; }
+    if (e.target.closest('[data-st-fresh]')) { stRead(); st.saves = null; st.msg = ''; st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if ((el = e.target.closest('[data-st-pace]'))) { stRead(); st.brief.pace = el.getAttribute('data-st-pace'); stDraw(); return; }
     if ((el = e.target.closest('[data-st-budget]'))) { stRead(); st.brief.budget = el.getAttribute('data-st-budget'); stDraw(); return; }
     if ((el = e.target.closest('[data-st-like]'))) {
