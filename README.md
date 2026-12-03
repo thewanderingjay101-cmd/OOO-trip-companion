@@ -110,7 +110,7 @@ Set by hand in each Apps Script project (Project Settings > Script properties). 
 |---|---|
 | `MEMBERS_SHEET` | The Just Follow Members sheet (members, sign-ins, credits, Trips tab for app-made trips, logs). |
 | `INBOX_<key>` | Each trip's inbox sheet, one per trip. Delete only for a trip that has been removed for good. |
-| `NEW_TRIPS_FOLDER` | Where app-made trips go ("00 Just Follow / 02 User Trips"). Set it by hand; if missing, a stray "Just Follow Trips" folder is made in My Drive. |
+| `NEW_TRIPS_FOLDER` | Where app-made trips go: on live "00 Just Follow / 02 User Trips"; on test "00 Just Follow / 03 Test (beta) / Test user trips" (since 3 Dec 2026), so the beta draft and run tasks, which only touch files inside 03 Test (beta), accept trips made on beta. Set it by hand; if missing, a stray "Just Follow Trips" folder is made in My Drive. |
 | `DEMO_TRIP` | The demo trip's key (set by `setupDemo`). Without it `?demo=1` opens nothing. |
 | `SNAP_<key>` | Each trip's "changes since this morning" snapshot. Safe to delete (it is remade, but that day's change list resets). |
 | `EMAIL_COUNT` | Today's email count for the daily cap. Safe to delete (the count restarts). |
