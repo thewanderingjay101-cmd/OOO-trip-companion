@@ -1474,11 +1474,12 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.draftSetting_(made.key, 'Draft doc').Value === '1000', 'the setup doc\'s last-updated time is kept');
   // the task leaves its rows and marks the row Plan ready
   inbox['Draft plan'].push(
-    ['Intro', '', '', 'Three days, two ramen shops and one very patient duck.', '', '', ''],
-    ['2027-03-01', '10:00', 'Flight', 'Arrival at Haneda Airport', 'NH 842 lands 10:00\nBooking code:', '', ''],
-    ['2027-03-01', '1500hr', 'Hotel', 'Hotel Gracery Shinjuku - TO BOOK', 'Booking code:', 'Check-in from 15:00', ''],
-    ['2027-03-01', '1900', 'Dinner', 'Fuunji [Added]', 'Opening hours: 11:00 to 21:00\nGoogle: 4.4 (5,000 reviews)', 'Grab: 10 mins\n- Queue moves fast\nCash only', ''],
-    ['17 Mar', '0900', 'Activity', 'Somewhere outside the trip', '', '', ''],
+    // like the real Sheets API, rows stop at their last filled cell (no For, often no Notes)
+    ['Intro', '', '', 'Three days, two ramen shops and one very patient duck.'],
+    ['2027-03-01', '10:00', 'Flight', 'Arrival at Haneda Airport', 'NH 842 lands 10:00\nBooking code:'],
+    ['2027-03-01', '1500hr', 'Hotel', 'Hotel Gracery Shinjuku - TO BOOK', 'Booking code:', 'Check-in from 15:00'],
+    ['2027-03-01', '1900', 'Dinner', 'Fuunji [Added]', 'Opening hours: 11:00 to 21:00\nGoogle: 4.4 (5,000 reviews)', 'Grab: 10 mins\n- Queue moves fast\nCash only'],
+    ['17 Mar', '0900', 'Activity', 'Somewhere outside the trip'],
     ['Backup', '', '', 'Ichiran Shinjuku', 'Opening hours: 24 hours', '', '1 Mar dinner (backup to Fuunji)']);
   const IB = inbox.Inbox, r = IB[IB.length - 1];
   r[3] = 'Plan ready'; r[4] = 'What we found:\n- 3 days\nTo fill in:\n- Hotel'; r[5] = '2027-01-10 10:00';

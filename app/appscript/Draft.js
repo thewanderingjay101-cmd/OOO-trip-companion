@@ -256,7 +256,9 @@ function draftLines_(v) {
 function draftPlanRows_(values, start, end) {
   var days = tripDays_(start, end), plan = { intro: '', days: {}, backups: [], used: 0, skipped: 0 };
   (values || []).slice(1, DRAFT_MAX_ROWS + 1).forEach(function (r) {
-    r = (r || []).map(function (c) { return String(c == null ? '' : c); });
+    // the Sheets API leaves out a row's empty cells at the end (no For on most rows): read all 7 columns
+    var cells = r || [];
+    r = [0, 1, 2, 3, 4, 5, 6].map(function (i) { return String(cells[i] == null ? '' : cells[i]); });
     var name = r[3].replace(/\s+/g, ' ').trim().slice(0, 200), day = r[0].trim();
     if (!name) return;
     if (/^intro$/i.test(day)) { plan.intro = String(r[3]).trim().slice(0, 600); plan.used++; return; }
