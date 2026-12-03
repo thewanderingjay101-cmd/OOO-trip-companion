@@ -1,0 +1,46 @@
+# Temporary (PR 71): starts one first draft on the TEST backend when a push changes tests/draft-test/run.json.
+# Used for the Opus vs Sonnet draft cost test. Removed before merge.
+name: Draft test
+on:
+  pull_request:
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  start:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+      - name: Did this push change run.json?
+        id: chk
+        run: |
+          if git diff --name-only HEAD^ HEAD | grep -qx 'tests/draft-test/run.json'; then echo "go=yes" >> "$GITHUB_OUTPUT"; else echo "No change to run.json; nothing started."; fi
+      - uses: actions/setup-node@v4
+        if: steps.chk.outputs.go == 'yes'
+        with:
+          node-version: 22
+      - name: Wait for the test backend deploy of this commit
+        if: steps.chk.outputs.go == 'yes'
+        run: sleep 240
+      - name: Start the draft
+        if: steps.chk.outputs.go == 'yes'
+        env:
+          TEST_API: https://script.google.com/macros/s/AKfycbx0ifhSG872hbwZx6LCywqBltZxBHUBo4_t3dX8XKC72q-GtEXiSejPa1C23vnvr04IAg/exec
+          QA_SESSION: ${{ secrets.BETA_QA_SESSION }}
+          OUT: ${{ runner.temp }}/draft-test.txt
+        run: |
+          export RUN=$(node -p "require('./tests/draft-test/run.json').run")
+          node tests/draft-test/start.mjs
+      - name: Post the result on the PR
+        if: always() && steps.chk.outputs.go == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          OUT: ${{ runner.temp }}/draft-test.txt
+        run: |
+          body="<!-- draft-test --> Draft test: $(cat "$OUT" 2>/dev/null || echo 'did not finish, see the run log')"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null
