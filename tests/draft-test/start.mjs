@@ -13,11 +13,18 @@ async function call(fn, args) {
 // "open": opens each trip's inbox as the organiser, which is what makes the app write a Plan ready draft into the doc
 if (Array.isArray(cfg.open)) {
   const lines = [];
+  // another PR can redeploy the shared test backend: keep trying (up to 15 minutes) until the row is no longer Plan ready
   for (const key of cfg.open) {
-    const j = await call('getInbox', [key, 's:' + session, '']);
-    const rows = j.ok ? JSON.parse(j.result) : [];
-    const d = rows.find((x) => /draft/i.test(JSON.stringify(x))) || rows[0] || {};
-    lines.push(key + ': ' + (j.ok ? 'opened, first row ' + JSON.stringify(d).slice(0, 160) : 'failed, ' + j.error));
+    let last = '';
+    for (let i = 0; i < 15; i++) {
+      const j = await call('getInbox', [key, 's:' + session, '']);
+      const rows = j.ok ? JSON.parse(j.result) : [];
+      const st = (rows[0] && rows[0].status) || '';
+      last = j.ok ? 'status ' + st : 'failed, ' + j.error;
+      if (j.ok && st.toLowerCase() === 'done') break;
+      await new Promise((r) => setTimeout(r, 60000));
+    }
+    lines.push(key + ': ' + last);
   }
   const out = 'Open: ' + lines.join(' | ');
   console.log(out); fs.writeFileSync(process.env.OUT || 'draft-test.txt', out);

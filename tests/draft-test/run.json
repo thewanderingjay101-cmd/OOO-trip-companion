@@ -1,1 +1,1 @@
-{ "run": "open", "open": ["27-04-seoul-draft-test-o", "27-04-seoul-draft-test-s"], "note": "Temporary (Opus vs Sonnet first-draft cost test, PR 71). Removed before merge." }
+{ "run": "open", "try": 2, "open": ["27-04-seoul-draft-test-o", "27-04-seoul-draft-test-s"], "note": "Temporary (Opus vs Sonnet first-draft cost test, PR 71). Removed before merge." }
