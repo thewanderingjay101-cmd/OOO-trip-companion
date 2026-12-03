@@ -232,7 +232,17 @@ if (SESSION) {
   const ok = await check('Signed in', 'Your trips', async () => {
     await page.goto(URL0 + '?trips=1&st=' + SESSION, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
-    if (await page.locator('#signin:not([hidden])').count()) throw new Error('the QA sign-in has ended: sign in on /beta/ again and update the BETA_QA_SESSION secret');
+    if (await page.locator('#signin:not([hidden])').count()) {
+      // ask the backend why (myTrips only reads), so "the sign-in ended" is never a guess
+      const why = await page.evaluate(async (st) => {
+        try {
+          const r = await fetch(window.__api, { method: 'POST', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: 'myTrips', args: [st] }) });
+          const j = await r.json(); return j && j.ok ? 'ok' : String((j && j.error) || 'error');
+        } catch (e) { return 'network: ' + String(e && e.message || e); }
+      }, SESSION);
+      if (why === 'signin') throw new Error('the QA sign-in has ended (signed out, or 60 days passed): sign in on /beta/ again and update the BETA_QA_SESSION secret');
+      throw new Error('Your trips showed the sign-in screen; the backend said: ' + why);
+    }
     const n = await page.locator('#yourtrips a.ytcard').count();
     if (!n) throw new Error('Your trips lists no trips');
     return { note: n + ' trips' };
