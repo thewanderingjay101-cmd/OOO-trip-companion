@@ -99,10 +99,11 @@ async function tour(label) {
     await page.waitForFunction(() => document.querySelectorAll('#days button, #days a').length > 0 || /No plan|nothing planned/i.test(document.getElementById('view').textContent), null, { timeout: 15000 });
     const days = await page.locator('#days button, #days a').count();
     if (!days) return { warn: 'no day picker (no days in the plan?)' };
-    // tap the second day, if there is one, to check the picker moves the plan
+    // tap a day that isn't the one showing (the phone remembers the last day picked on each trip), to check the
+    // picker moves the plan
     if (days > 1) {
       const before = await viewText();
-      await page.locator('#days button, #days a').nth(1).click();
+      await page.locator('#days button[aria-pressed="false"]').first().click();
       await page.waitForTimeout(500);
       if ((await viewText()) === before) throw new Error('tapping another day did not change the plan');
     }
