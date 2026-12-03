@@ -22,6 +22,12 @@ const PINS = String(process.env.QA_PINS || '').split(',').map((s) => s.trim()).f
 const SECRETS = PINS.map((p) => p.pin).concat(SESSION ? [SESSION] : []);
 const OPEN_MS = 90000;  // Apps Script can take a while to wake up
 const WEATHER_MS = 30000;
+// Google allows the test backend about 60 Sheets reads a minute (per user), and each trip open and tab reads several.
+// Touring three trips back to back went over it (listBookings / openTrip failed with "Quota exceeded", 3 Dec 2026),
+// so the script rests between parts and after each trip it opens.
+const REST_MS = Number(process.env.QA_REST_MS || 60000);
+const OPEN_REST_MS = Number(process.env.QA_OPEN_REST_MS || 15000);
+async function rest(ms, why) { if (ms > 0) { console.log('(resting ' + Math.round(ms / 1000) + 's: ' + why + ')'); await new Promise((r) => setTimeout(r, ms)); } }
 
 if (!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(URL0)) { console.error('Set QA_URL to the /beta/ page to check'); process.exit(2); }
 fs.mkdirSync(OUT, { recursive: true });
@@ -157,6 +163,7 @@ async function tour(label) {
 // Me > Other trips: open another trip and check it opens straight away (no PIN, no sign-in) and on the right trip
 async function switchTo(label, wantSignedIn) {
   let to = '';
+  await rest(OPEN_REST_MS, 'Google Sheets read limit');
   const ok = await check(label, 'Switch trip from Me', async () => {
     await tab('me');
     const cards = page.locator('#view a.ytcard');
@@ -204,6 +211,7 @@ if (await check('Demo trip', 'Opens', async () => {
 // 2. The TEST trips, opened with their test PINs (a fresh phone each time, like a new companion)
 if (PINS.length) {
   runs.push('pins');
+  await rest(REST_MS, 'Google Sheets read limit');
   await ctx.clearCookies();
   await page.goto(URL0 + '?add=1', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
@@ -218,6 +226,7 @@ if (PINS.length) {
       return null;
     });
     if (ok) opened++;
+    await rest(OPEN_REST_MS, 'Google Sheets read limit');
   }
   if (opened) {
     // tour the trip that opened last, then switch away and back
@@ -229,6 +238,7 @@ if (PINS.length) {
 // 3. Signed in (email): Your trips, then switching trips keeps the person signed in (regression of 28 Nov 2026)
 if (SESSION) {
   runs.push('session');
+  await rest(REST_MS, 'Google Sheets read limit');
   const ok = await check('Signed in', 'Your trips', async () => {
     await page.goto(URL0 + '?trips=1&st=' + SESSION, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
