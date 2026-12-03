@@ -78,6 +78,7 @@ function startDraft_(t, spec, draft, upload, email) {
   }
   var id = inboxId_(trip, true);
   ensureAttachHead_(id);
+  setDraftSetting_(t.key, 'Draft doc', docStamp_(t.doc), email);  // the setup doc, untouched (writeDraftPlan_ bins it)
   var label = (spec.people && spec.people[0] && spec.people[0].label) || (spec.travellers && spec.travellers[0]) || 'Organiser';
   var msg = (draft.mode === 'upload' ? 'Write the first draft of the plan from my plan (in the trip folder), and fill the gaps.' :
     'Write the first draft of the plan. ' + briefText_(draft.brief)).slice(0, MSG_MAX);
@@ -89,11 +90,13 @@ function startDraft_(t, spec, draft, upload, email) {
 
 /** Starts the draft task for the trip's Drafting row and logs it on Runs. Never throws; returns the Runs status. */
 function fireDraft_(trip, id, row, draft, label, email, status) {
+  try { ensureDraftTab_(id); } catch (e0) { logError_(e0, { fn: 'ensureDraftTab', trip: trip.key }); }
   var ref = newRef_('DRAFT'), session = '', note = draft.mode === 'upload' ? 'First draft from an uploaded plan' : 'First draft from a brief';
   try {
     session = fireTask_('DRAFT_FIRE_URL', 'DRAFT_FIRE_TOKEN', 'First draft from the Just Follow app (' + ref + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
       'Trip: ' + trip.name + ' (key ' + trip.key + ', ' + trip.start + ' to ' + trip.end + ', time zone ' + trip.tz + (trip.place ? ', ' + trip.place : '') + '). ' +
       'Itinerary doc id: ' + trip.doc + '. Expense sheet id: ' + trip.sheet + '. Inbox spreadsheet id: ' + id + '. Drafting row: ' + row + '. ' +
+      'Plan rows go in that spreadsheet\'s "' + DRAFT_TAB + '" tab (' + DRAFT_HEAD.join(' | ') + '); the app writes the doc. ' +
       'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their plan is the file or files linked in column H of that row; keep what they planned and tag it [Yours], tag what you add [Added])'
         : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + placePassText_(trip) + 'Write the draft now, whatever the time.');
     if (!session) throw new Error('DRAFT_FIRE_URL is not set');
@@ -135,12 +138,13 @@ function retryDraft(key, cred) {
   if (!draftOn_()) throw new Error('draftoff');
   rateLimit_('draft-retry-' + trip.key, 3, 86400, 'toomany');
   var id = inboxId_(trip, false);
-  var m = id ? inboxRows_(id).filter(function (x) { return String(x.status).trim().toLowerCase() === 'drafting' && DRAFT_ROW_RE.test(x.text); }).pop() : null;
+  var m = id ? inboxRows_(id).filter(function (x) { var st = String(x.status).trim().toLowerCase(); return (st === 'drafting' || st === PLAN_READY) && DRAFT_ROW_RE.test(x.text); }).pop() : null;
   if (!m) throw new Error('nothing');
   var last = membersRows_('Runs').filter(function (r) { return r.Trip === trip.key && /^DRAFT-/.test(r.Run); }).pop();
   var failed = /^couldn't start/i.test(String(m.reply || ''));
   if (!failed && last && Date.now() - new Date(last.Time).getTime() < DRAFT_RETRY_MS) throw new Error('busy');
-  if (failed) Sheets.Spreadsheets.Values.update({ values: [['']] }, id, 'Inbox!E' + m.row, { valueInputOption: 'RAW' });
+  if (failed || String(m.status).trim().toLowerCase() === PLAN_READY)
+    Sheets.Spreadsheets.Values.update({ values: [['Drafting', '']] }, id, 'Inbox!D' + m.row + ':E' + m.row, { valueInputOption: 'RAW' });
   var upload = /from my plan/i.test(m.text);
   var draft = { mode: upload ? 'upload' : 'plan', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' } };
   if (!upload) draft.brief.notes = String(m.text).replace(/^write the first draft of the plan\.\s*/i, '');
@@ -179,4 +183,190 @@ function placeLookup_(p) {
   if (!name) return { ok: false, error: 'noplace' };
   var g = placeFacts_(name + (near ? ' (' + (+near[1]).toFixed(5) + ', ' + (+near[2]).toFixed(5) + ')' : ''), st.tz);
   return g ? { ok: true, google: g } : { ok: false, error: 'notfound' };
+}
+
+/* ---------- The app writes the draft into the doc (JY 3 Dec 2026: cut first-draft cost) ----------
+ * The draft task used to edit the doc itself through the Docs API: it re-read the whole doc before every batch and
+ * retyped long insertText / style requests, which was most of a draft's cost (US$3.64 Phu Quoc, US$6.11 Europe).
+ * Now it writes the plan as compact rows in the inbox's "Draft plan" tab (one write), sets the Drafting row to
+ * "Plan ready", and the app writes the doc in the Kansai layout: tripDocHtml_ (Setup.js) with the plan filled in,
+ * so it is the same layout Parser.js reads for every new trip.
+ *
+ * Draft plan columns: Day | Time | Type | Name | Info | Notes | For
+ *   Day    YYYY-MM-DD within the trip's dates, "Backup" for the Back-up Food List, or "Intro" (Name is the intro)
+ *   Time   0900hr, 09:00 or TBC
+ *   Type   Breakfast, Lunch, Dinner, Snack, Coffee, Activity, Shopping, Show, Train, Transfer, Flight, Hotel, Drive, Car
+ *   Name   the stop's name, with " - TO BOOK" and " [Yours]" / " [Added]" as the task's prompt says
+ *   Info   one italic line per line ("Opening hours: …", "Booking code: …"); plain lines for flights
+ *   Notes  one bullet per line; a line starting with "- " is a sub-point under the line before
+ *   For    backups only: "17 Dec lunch (backup to <place>)"
+ *
+ * The page asks for the inbox while the draft is being written (getInbox), so that is where a "Plan ready" row is
+ * picked up. The doc is written as a new doc in the trip's folder and the trip points at it (Members sheet Trips tab).
+ * The setup doc is moved to the bin when nobody has touched it since setup (its last-updated time matches the one kept
+ * at setup); otherwise it is kept, renamed "… (before first draft)", so nothing anyone wrote is ever lost.
+ */
+var DRAFT_TAB = 'Draft plan';
+var DRAFT_HEAD = ['Day', 'Time', 'Type', 'Name', 'Info', 'Notes', 'For'];
+var DRAFT_MAX_ROWS = 400;
+var PLAN_READY = 'plan ready';
+
+/** The inbox's Draft plan tab, made if missing, emptied of an earlier attempt's rows. Never touches other tabs. */
+function ensureDraftTab_(id) {
+  var has = (Sheets.Spreadsheets.get(id).sheets || []).some(function (s) { return s.properties.title === DRAFT_TAB; });
+  if (!has) Sheets.Spreadsheets.batchUpdate({ requests: [{ addSheet: { properties: { title: DRAFT_TAB } } }] }, id);
+  else Sheets.Spreadsheets.Values.clear({}, id, "'" + DRAFT_TAB + "'!A2:G");
+  Sheets.Spreadsheets.Values.update({ values: [DRAFT_HEAD] }, id, "'" + DRAFT_TAB + "'!A1:G1", { valueInputOption: 'RAW' });
+}
+
+/** The doc's last-updated time (ms) as a string, or '' when it can't be read. */
+function docStamp_(docId) {
+  try { return String(DriveApp.getFileById(docId).getLastUpdated().getTime()); } catch (e) { return ''; }
+}
+
+/** "0900hr", "09:00", "9:00", "0900" -> "0900hr"; anything else (TBC) as it is. */
+function draftTime_(t) {
+  t = String(t || '').trim();
+  var m = /^(\d{1,2}):?(\d{2})\s*(?:hr?s?)?$/i.exec(t);
+  if (m && +m[1] < 24 && +m[2] < 60) return (m[1].length < 2 ? '0' : '') + m[1] + m[2] + 'hr';
+  return t.slice(0, 20) || 'TBC';
+}
+
+/** "2026-12-17", "17 Dec", "17 December 2026" -> "2026-12-17" when it is one of the trip's days, else ''. */
+function draftDay_(v, days) {
+  var s = String(v || '').trim(), iso = '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) iso = s.slice(0, 10);
+  else {
+    var m = /^(\d{1,2})\s+([A-Za-z]{3})/.exec(s);
+    if (m) {
+      var short = (+m[1]) + ' ' + m[2].charAt(0).toUpperCase() + m[2].slice(1, 3).toLowerCase();
+      var hit = days.filter(function (d) { return d.short === short; })[0];
+      iso = hit ? hit.iso : '';
+    }
+  }
+  return days.some(function (d) { return d.iso === iso; }) ? iso : '';
+}
+
+function draftLines_(v) {
+  return String(v == null ? '' : v).split(/\r?\n/).map(function (l) { return l.replace(/\s+$/, ''); })
+    .filter(function (l) { return l.trim(); }).slice(0, 15).map(function (l) { return l.slice(0, 400); });
+}
+
+/** Draft plan tab values (header first) -> {intro, days: {iso: [item]}, backups: [item], used, skipped}. */
+function draftPlanRows_(values, start, end) {
+  var days = tripDays_(start, end), plan = { intro: '', days: {}, backups: [], used: 0, skipped: 0 };
+  (values || []).slice(1, DRAFT_MAX_ROWS + 1).forEach(function (r) {
+    r = (r || []).map(function (c) { return String(c == null ? '' : c); });
+    var name = r[3].replace(/\s+/g, ' ').trim().slice(0, 200), day = r[0].trim();
+    if (!name) return;
+    if (/^intro$/i.test(day)) { plan.intro = String(r[3]).trim().slice(0, 600); plan.used++; return; }
+    var item = { time: draftTime_(r[1]), type: r[2].trim().toLowerCase().replace(/:+$/, ''), name: name,
+      info: draftLines_(r[4]), notes: draftLines_(r[5]), forLine: r[6].replace(/\s+/g, ' ').trim().replace(/^for:\s*/i, '').slice(0, 200) };
+    if (/^back-?up/i.test(day)) { plan.backups.push(item); plan.used++; return; }
+    var iso = draftDay_(day, days);
+    if (!iso) { plan.skipped++; return; }
+    (plan.days[iso] = plan.days[iso] || []).push(item);
+    plan.used++;
+  });
+  return plan;
+}
+
+// type words that go on their own bold line above the name (Parser.js TYPE_WORDS reads them back)
+var DRAFT_TYPE_LINE = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack', coffee: 'Coffee', activity: 'Activity',
+  shopping: 'Shopping', show: 'Show', train: 'Train', transfer: 'Transfer', transport: 'Transport' };
+var DRAFT_NO_LINE = ['drive', 'car', 'check-out', 'checkout', 'other'];
+
+/** One plan item as the three cells of a Kansai-layout row: [time, activity, notes] HTML. */
+function draftCells_(it) {
+  function p(html) { return '<p>' + html + '</p>'; }
+  var act = '', t = it.type, name = esc_(it.name), plain = false;
+  if (t === 'flight') {
+    if (!/\b(departure|arrival)\b/i.test(it.name)) act += p('<b>Flight</b>');
+    act += p('<b>' + name + '</b>'); plain = true;   // the flight number and times go on plain lines under it
+  } else if (t === 'hotel') {
+    if (/^check[\s-]?(in|out)\b/i.test(it.name)) act += p('<b>' + name + '</b>');
+    else {
+      // " [Added]" and " - TO BOOK" go on the Check-in line, where Parser.js reads a row's tags and status
+      var tail = (/(\s*\[(?:yours|added)\])?(\s*-\s*(?:TO BOOK|BOOKED))?\s*$/i.exec(it.name) || [''])[0];
+      act += p('<b>Check-in to hotel' + esc_(tail) + '</b>') + p('<b>' + esc_(it.name.slice(0, it.name.length - tail.length).trim() || it.name) + '</b>');
+    }
+  } else {
+    var line = DRAFT_TYPE_LINE[t] || (DRAFT_NO_LINE.indexOf(t) > -1 ? '' : 'Activity');
+    if (/^(drive|collect car|return car|leave|walk)\b/i.test(it.name)) line = '';
+    act += (line ? p('<b>' + line + '</b>') : '') + p('<b>' + name + '</b>');
+  }
+  it.info.forEach(function (l) { act += p(plain ? esc_(l.trim()) : '<i>' + esc_(l.trim()) + '</i>'); });
+  var notes = '', open = false, subOpen = false;
+  it.notes.forEach(function (l) {
+    var sub = /^\s*-\s+/.test(l), txt = esc_(l.replace(/^\s*-\s+/, '').trim());
+    if (sub && open) { notes += (subOpen ? '' : '<ul>') + '<li>' + txt + '</li>'; subOpen = true; return; }
+    if (subOpen) { notes += '</ul>'; subOpen = false; }
+    notes += (open ? '</li>' : '<ul>') + '<li>' + txt; open = true;
+  });
+  if (subOpen) notes += '</ul>';
+  if (open) notes += '</li></ul>';
+  return [esc_(it.time), act, notes];
+}
+
+/** A Back-up Food List entry: the name in bold, the italic "For:" line, then its info (italic) and notes (plain). */
+function draftBackupHtml_(it) {
+  var h = '<p><b>' + esc_(it.name) + '</b></p>';
+  if (it.forLine) h += '<p><i>For: ' + esc_(it.forLine) + '</i></p>';
+  it.info.forEach(function (l) { h += '<p><i>' + esc_(l.trim()) + '</i></p>'; });
+  it.notes.forEach(function (l) { h += '<p>' + esc_(l.replace(/^\s*-\s+/, '').trim()) + '</p>'; });
+  return h;
+}
+
+/** The trip's private draft row that the task has finished ("Plan ready"), or null. */
+function planReadyRow_(rows) {
+  return (rows || []).filter(function (m) { return String(m.status).trim().toLowerCase() === PLAN_READY && DRAFT_ROW_RE.test(m.text); }).pop() || null;
+}
+
+/**
+ * A "Plan ready" draft row: writes the Draft plan tab into a new doc in the Kansai layout, points the trip at it,
+ * bins (or keeps, renamed) the setup doc and marks the row Done. Returns true when it wrote the doc.
+ * Only for a private draft registered on the Members sheet's Trips tab (every Start a trip trip is).
+ */
+function writeDraftPlan_(trip, id, rows) {
+  if (tripDraft_(trip) !== 'private' || !planReadyRow_(rows)) return false;
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return false;
+  try {
+    var m = planReadyRow_(inboxRows_(id));
+    if (!m) return false;
+    var reg = membersRows_('Trips').filter(function (r) { return String(r.Key) === trip.key; })[0];
+    if (!reg) throw new Error('draft trip not on the Members Trips tab: ' + trip.key);
+    var res = Sheets.Spreadsheets.Values.get(id, "'" + DRAFT_TAB + "'!A1:G" + (DRAFT_MAX_ROWS + 1), { valueRenderOption: 'FORMATTED_VALUE' });
+    var plan = draftPlanRows_(res.values, trip.start, trip.end);
+    if (!plan.used) throw new Error('the Draft plan tab is empty');
+    var old = DriveApp.getFileById(trip.doc), folderId = String(reg.Folder || '') || old.getParents().next().getId();
+    var spec = { name: trip.name, start: trip.start, end: trip.end, place: trip.place || trip.name };
+    var newId = createDocFromHtml_(old.getName(), tripDocHtml_(spec, plan), folderId);
+    membersUpdate_('Trips', reg._row, { 'Doc': newId });
+    var kept = draftSetting_(trip.key, 'Draft doc');
+    try {
+      if (kept && String(kept.Value) && String(kept.Value) === docStamp_(trip.doc)) old.setTrashed(true);
+      else old.setName(old.getName() + ' (before first draft)');
+    } catch (e) { logError_(e, { fn: 'writeDraftPlan old doc', trip: trip.key }); }
+    var cache = CacheService.getScriptCache();
+    cache.remove('trips-list'); cache.remove('trip-data-gz-' + trip.key); cache.remove('trip-data-last-' + trip.key);
+    // the draft is the starting point: no "changes since this morning" for every stop it wrote (Changes.js)
+    try { PropertiesService.getScriptProperties().deleteProperty('SNAP_' + trip.key); } catch (e2) { /* optional */ }
+    var reply = String(m.reply || '');
+    if (plan.skipped) reply += (reply ? '\n' : '') + plan.skipped + ' planned item' + (plan.skipped > 1 ? 's were' : ' was') + ' outside the trip dates and left out.';
+    Sheets.Spreadsheets.Values.update({ values: [['Done', reply]] }, id, 'Inbox!D' + m.row + ':E' + m.row, { valueInputOption: 'RAW' });
+    m.status = 'Done'; m.reply = reply;
+    trip.doc = newId;
+    return true;
+  } finally { lock.releaseLock(); }
+}
+
+/** getInbox's hook: writes a finished draft into the doc. Never throws (the page keeps showing "Writing"). */
+function draftInboxHook_(trip, id, rows) {
+  if (tripDraft_(trip) !== 'private') return rows;
+  try {
+    if (writeDraftPlan_(trip, id, rows)) rows = inboxRows_(id);
+  } catch (err) { logError_(err, { fn: 'writeDraftPlan', trip: trip.key }); }
+  // a plan the app hasn't written yet still shows as being written
+  return rows.map(function (r) { return String(r.status).trim().toLowerCase() === PLAN_READY ? Object.assign({}, r, { status: 'Drafting' }) : r; });
 }

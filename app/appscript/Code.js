@@ -650,7 +650,7 @@ function getInbox(key, cred, me) {
   var trip = checkAccess_(key, cred);
   var id = inboxId_(trip, false);
   if (!id) return '[]';
-  var rows = inboxRows_(id);
+  var rows = draftInboxHook_(trip, id, inboxRows_(id));  // a finished first draft is written into the doc (Draft.js)
   retryAsks_(trip, id, rows);  // a question nobody has answered for a while gets the task started again (Ask.js)
   return JSON.stringify(inboxFor_(trip, rows, me));
 }

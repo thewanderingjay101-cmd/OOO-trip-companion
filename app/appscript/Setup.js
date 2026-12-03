@@ -46,8 +46,9 @@ function tripDays_(start, end) {
   return out;
 }
 
-/** The itinerary doc as HTML in the Kansai Itinerary V2 layout. */
-function tripDocHtml_(spec) {
+/** The itinerary doc as HTML in the Kansai Itinerary V2 layout. plan (optional, Draft.js draftPlanRows_): a written
+ * first draft, {intro, days: {iso: [item]}, backups: [item]}; a day without items keeps the placeholder rows. */
+function tripDocHtml_(spec, plan) {
   var days = tripDays_(spec.start, spec.end);
   var first = days[0], last = days[days.length - 1];
   var a = first.heading.split(' '), z = last.heading.split(' ');
@@ -58,11 +59,17 @@ function tripDocHtml_(spec) {
   function row(t, a, n) { return '<tr><td ' + cell + '>' + t + '</td><td ' + cell + '>' + a + '</td><td ' + cell + '>' + (n || '') + '</td></tr>'; }
   var h = '<html><head><meta charset="utf-8"></head><body>' +
     '<h1>' + esc_(spec.name) + ' Trip Itinerary (' + esc_(range) + ')</h1>' +
-    '<p>' + esc_(spec.intro || 'One or two fun lines about the trip go here. The app already shows the dates, hotels, weather and time difference, so keep it short.') + '</p>' +
+    '<p>' + esc_((plan && plan.intro) || spec.intro || 'One or two fun lines about the trip go here. The app already shows the dates, hotels, weather and time difference, so keep it short.') + '</p>' +
     '<h2>Daily Schedule</h2>';
   days.forEach(function (d, i) {
     h += '<h3><b>' + esc_(d.heading) + '</b></h3><table style="border-collapse:collapse;width:100%">' +
       row('<b>Time</b>', '<b>Activity / Details</b>', '<b>Notes &amp; Logistics</b>');
+    var items = plan && plan.days && plan.days[d.iso];
+    if (items && items.length) {
+      items.forEach(function (it) { var c = draftCells_(it); h += row(c[0], c[1], c[2]); });
+      h += '</table>';
+      return;
+    }
     if (i === 0) h += row('TBC', 'Departure from ' + esc_(spec.from || 'home') + '<br><i>Flight: TBC</i>', '') +
       row('TBC', 'Arrival at ' + esc_(spec.place || spec.name), '') +
       row('TBC', 'Check-in to hotel<br><i>Hotel: TBC</i>', '');
@@ -72,6 +79,10 @@ function tripDocHtml_(spec) {
     else h += row('TBC', 'Check-out', '') + row('TBC', 'Departure from ' + esc_(spec.place || spec.name) + '<br><i>Flight: TBC</i>', '');
     h += '</table>';
   });
+  if (plan && plan.backups && plan.backups.length) {
+    h += '<h2>Back-up Food List</h2>' + plan.backups.map(draftBackupHtml_).join('') + '</body></html>';
+    return h;
+  }
   h += '<h2>Back-up Food List</h2><p><i>Back-up places go here: the name in bold, then italic lines starting with "For: ' +
     esc_(first.short) + ' lunch" and any opening hours, ratings and booking notes.</i></p></body></html>';
   return h;
