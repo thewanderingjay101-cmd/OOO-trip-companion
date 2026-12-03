@@ -64,6 +64,12 @@ async function appOpen() {
   await page.waitForSelector('nav.tabbar:not([hidden]) #tab-plan', { state: 'visible', timeout: OPEN_MS });
   const gate = await page.locator('#gate:not([hidden]), #signin:not([hidden])').count();
   if (gate) throw new Error('a sign-in or PIN screen is still showing');
+  // a phone that opened this trip before shows its saved copy first, then checks with the server and draws again
+  // ("Checking for changes…"); wait for that, or checks would run on the saved copy and be redrawn under them
+  try {
+    await page.waitForFunction(() => !/Checking for changes/.test((document.getElementById('sub') || {}).textContent || ''), null, { timeout: OPEN_MS });
+  } catch (e) { throw new Error('still "Checking for changes" after ' + OPEN_MS / 1000 + 's'); }
+  await page.waitForTimeout(300);
 }
 async function gateMessage() {
   return page.evaluate(() => ['gate-msg', 'si-msg', 'si-cmsg'].map((id) => (document.getElementById(id) || {}).textContent || '').join(' ').trim());
