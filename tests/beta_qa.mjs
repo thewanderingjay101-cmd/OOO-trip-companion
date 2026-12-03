@@ -14,12 +14,14 @@ import path from 'node:path';
 
 const URL0 = String(process.env.QA_URL || '').replace(/\/?$/, '/');
 const OUT = process.env.QA_OUT || 'qa-out';
-const SESSION = /^[a-f0-9]{64}$/.test(process.env.QA_SESSION || '') ? process.env.QA_SESSION : '';
+// the 64-character code, also when the whole /beta/ link (…&st=<code>) or extra spaces were pasted into the secret
+const SESSION_RAW = String(process.env.QA_SESSION || '').trim();
+const SESSION = ((/(?:^|st=)([a-f0-9]{64})(?![a-f0-9])/i.exec(SESSION_RAW) || [])[1] || '').toLowerCase();
 const PINS = String(process.env.QA_PINS || '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
   const i = s.indexOf(':');
   return i > 0 ? { key: s.slice(0, i).trim(), pin: s.slice(i + 1).trim() } : null;
 }).filter((x) => x && /^[A-Za-z0-9_.-]{1,64}$/.test(x.key) && x.pin);
-const SECRETS = PINS.map((p) => p.pin).concat(SESSION ? [SESSION] : []);
+const SECRETS = PINS.map((p) => p.pin).concat(SESSION ? [SESSION] : []).concat(SESSION_RAW ? [SESSION_RAW] : []);
 const OPEN_MS = 90000;  // Apps Script can take a while to wake up
 const WEATHER_MS = 30000;
 // Google allows the test backend about 60 Sheets reads a minute (per user), and each trip open and tab reads several.
@@ -282,7 +284,7 @@ md += '| | Area | Check | Note |\n|---|---|---|---|\n';
 md += results.map((r) => '| ' + icon[r.status] + ' | ' + r.group + ' | ' + r.name + ' | ' + hide(r.note).replace(/\|/g, '/') + ' |').join('\n') + '\n';
 const skipped = [];
 if (!PINS.length) skipped.push('PIN trips (set the BETA_QA_PINS secret)');
-if (!SESSION) skipped.push('signed-in switching (set the BETA_QA_SESSION secret)');
+if (!SESSION) skipped.push(SESSION_RAW ? 'signed-in switching (BETA_QA_SESSION is set but holds no 64-character code: paste the part after st= in the /beta/ link)' : 'signed-in switching (set the BETA_QA_SESSION secret)');
 if (skipped.length) md += '\nNot checked: ' + skipped.join('; ') + '.\n';
 const uniqErr = [...new Set(consoleErrors)].slice(0, 8);
 if (uniqErr.length) md += '\n<details><summary>Console errors (' + consoleErrors.length + ')</summary>\n\n' + uniqErr.map((e) => '- `' + e.replace(/`/g, "'") + '`').join('\n') + '\n</details>\n';
