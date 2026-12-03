@@ -1,6 +1,8 @@
 // Temporary (PR 71): starts one "Plan it for me" first draft on the TEST backend as the Beta QA account,
 // with the same brief every time, so the draft task's cost can be compared between models. Removed before merge.
-const api = process.env.TEST_API, session = process.env.QA_SESSION, run = process.env.RUN || 'A';
+const api = process.env.TEST_API, run = process.env.RUN || 'A';
+// the secret may hold the whole /beta/ link (…&st=<code>): keep only the 64-character code, as tests/beta_qa.mjs does
+const session = ((/(?:^|st=)([a-f0-9]{64})(?![a-f0-9])/i.exec(String(process.env.QA_SESSION || '').trim()) || [])[1] || '').toLowerCase();
 if (!api || !session) { console.log('TEST_API or BETA_QA_SESSION missing'); process.exit(1); }
 const spec = {
   name: 'Seoul draft test ' + run, place: 'South Korea', start: '2027-04-08', end: '2027-04-11',

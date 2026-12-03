@@ -1,1 +1,1 @@
-{ "run": "A", "note": "Temporary (Opus vs Sonnet first-draft cost test, PR 71). Removed before merge." }
+{ "run": "A", "try": 2, "note": "Temporary (Opus vs Sonnet first-draft cost test, PR 71). Removed before merge." }
