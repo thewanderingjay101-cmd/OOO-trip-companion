@@ -4,6 +4,25 @@ const api = process.env.TEST_API, run = process.env.RUN || 'A';
 // the secret may hold the whole /beta/ link (…&st=<code>): keep only the 64-character code, as tests/beta_qa.mjs does
 const session = ((/(?:^|st=)([a-f0-9]{64})(?![a-f0-9])/i.exec(String(process.env.QA_SESSION || '').trim()) || [])[1] || '').toLowerCase();
 if (!api || !session) { console.log('TEST_API or BETA_QA_SESSION missing'); process.exit(1); }
+const fs = await import('node:fs');
+const cfg = JSON.parse(fs.readFileSync('tests/draft-test/run.json', 'utf8'));
+async function call(fn, args) {
+  const r = await fetch(api, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args }) });
+  return r.json().catch(() => ({ ok: false, error: 'http ' + r.status }));
+}
+// "open": opens each trip's inbox as the organiser, which is what makes the app write a Plan ready draft into the doc
+if (Array.isArray(cfg.open)) {
+  const lines = [];
+  for (const key of cfg.open) {
+    const j = await call('getInbox', [key, 's:' + session, '']);
+    const rows = j.ok ? JSON.parse(j.result) : [];
+    const d = rows.find((x) => /draft/i.test(JSON.stringify(x))) || rows[0] || {};
+    lines.push(key + ': ' + (j.ok ? 'opened, first row ' + JSON.stringify(d).slice(0, 160) : 'failed, ' + j.error));
+  }
+  const out = 'Open: ' + lines.join(' | ');
+  console.log(out); fs.writeFileSync(process.env.OUT || 'draft-test.txt', out);
+  process.exit(0);
+}
 const spec = {
   name: 'Seoul draft test ' + run, place: 'South Korea', start: '2027-04-08', end: '2027-04-11',
   local: 'KRW', currency: 'SGD', tz: 'Asia/Seoul', invite: false, access: 'signin', pin: '',
