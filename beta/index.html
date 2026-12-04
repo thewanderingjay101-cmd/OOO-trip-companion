@@ -353,6 +353,7 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .ent-b { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
 .ent-b.on { background: var(--good-soft); color: var(--good); border-color: transparent; }
 .ent-foot { margin: 6px 0 0; font-size: 12px; }
+.ent-lead { margin: 0; font-size: 15px; color: var(--ink); }
 .ent-nudge { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; border-radius: var(--r); padding: 10px 12px; background: var(--persimmon-soft); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; margin-bottom: 10px; }
 .ent-fs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
 .ent-f { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; min-width: 0; }
@@ -2344,12 +2345,14 @@ function startApp(DATA) {
   // who a form is for: travellers on a passport that needs it
   function entryWho(f) { return travellers().filter(function (n) { return !(f.sgFree && entryPassport(n) === 'SG'); }); }
   function entryDate(iso) { return fmtDay(iso).replace(/ \d{4}$/, ''); }
+  // the Details sheet's timing sentence, in plain words (JY 4 Dec 2026)
   function entryWhen(x, today) {
     var f = x.f, opens = f.open ? isoAdd(x.at, -f.open) : null, n = dayDiff(today, x.at);
-    if (f.ok) return 'Apply before you fly on ' + entryDate(x.at) + '.';
-    if (!opens) return 'Fill it in any time before you fly. About 2 weeks ahead is fine.';
-    if (today < opens) return 'Opens ' + entryDate(opens) + ', ' + f.open + ' days before you land on ' + entryDate(x.at) + '.';
-    return '<b>Open now.</b> Fill it in before you land' + (n === 0 ? ' today.' : n === 1 ? ' tomorrow.' : ' on ' + entryDate(x.at) + '.');
+    var land = n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'on ' + entryDate(x.at);
+    if (f.ok) return 'Get it approved before you fly ' + land + '.';
+    if (!opens) return 'You can do it any time before you fly.';
+    if (today < opens) return 'It opens on ' + entryDate(opens) + ', ' + f.open + ' days before you land.';
+    return 'It\'s open now, so you can do it any time before you land ' + land + '.';
   }
   function entryOpenNow(x, today) { var o = x.f.open ? isoAdd(x.at, -x.f.open) : null; return !x.f.ok && o && today >= o && today <= x.at; }
   // the short status beside a form's name: Open now / Opens 5 Dec / Any time / Before you fly
@@ -2429,7 +2432,8 @@ function startApp(DATA) {
   function entryFillSheet(id) {
     var x = entryForms().filter(function (y) { return y.f.id === id; })[0];
     if (!x) return;
-    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">' + entryWhen(x, tokyoToday()) + ' Free.' + (f.note ? ' ' + esc(f.note) : '') + ' Have your passport handy. Nothing is sent from here.</p>';
+    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="ent-lead">We\'ve gathered what this form asks about your trip, so it\'s all in one place. Just grab your passport.</p>' +
+      '<p class="hint">' + esc(entryWhen(x, tokyoToday())) + (f.note ? ' ' + esc(f.note) : '') + '</p>';
     h += '<a class="btn primary" style="justify-content:center" href="' + esc(f.url) + '" target="_blank" rel="noopener">Open the official site</a><div class="ent-fs">';
     if (s) {
       var fl = entryFlight(s.from, false), ho = entryHotel(s), b = (ho && ho.book) || {}, n = nights(s.from, s.to) + 1;
