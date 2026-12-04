@@ -148,6 +148,20 @@ async function tour(label) {
     }
     return warn ? { warn } : { note: 'one city' };
   });
+  // Visa and entry (JY 4 Dec 2026): read-only, opens a Fill-in helper and closes it; never ticks Done or changes the passport
+  await check(label, 'Visa and entry', async () => {
+    await tab('group');
+    const sec = page.locator('#entry');
+    if (!(await sec.count())) return { note: 'not shown (trip over, or nowhere with a form)' };
+    const fill = sec.locator('[data-entry-fill]').first();
+    if (!(await fill.count())) return { note: 'visa lines only, no forms' };
+    await fill.scrollIntoViewIfNeeded();
+    await fill.click();
+    await page.waitForSelector('.sheet-in .ent-f', { timeout: 5000 });
+    const n = await page.locator('.sheet-in .ent-f').count();
+    await page.locator('.sheet-in [data-sheet-close]').last().click();
+    return { note: 'Fill-in helper shows ' + n + ' fields' };
+  });
   if (await page.locator('#tab-expenses:not([hidden])').count()) {
     await check(label, 'Expenses', async () => {
       await tab('expenses');
