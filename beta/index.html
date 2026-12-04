@@ -351,10 +351,9 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .ent-fs { display: flex; flex-direction: column; gap: 2px; }
 .ent-f { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .ent-f span { overflow-wrap: anywhere; }
-.ent-f small, .ent-pp small { display: block; font-size: 12px; color: var(--ink-3); }
+.ent-f small { display: block; font-size: 12px; color: var(--ink-3); }
 .ent-f .bk-btn { min-height: 34px; flex: none; }
-.ent-pp { display: flex; flex-direction: column; gap: 8px; }
-.ent-pp input { width: 100%; box-sizing: border-box; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font: inherit; background: var(--surface); color: var(--ink); }
+ width: 100%; box-sizing: border-box; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font: inherit; background: var(--surface); color: var(--ink); }
 .sheet-in { max-height: 88vh; overflow-y: auto; }
 .ppl { display: flex; flex-wrap: wrap; gap: 8px; }
 .ppl .av { width: 40px; height: 40px; border-radius: 20px; background: var(--chip); color: var(--on-chip); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
@@ -2251,8 +2250,7 @@ function startApp(DATA) {
   }
   /* ---------- Visa and entry (JY 4 Dec 2026): what each country on the trip, and the trip home, needs before
      landing, for a Singapore passport (others get a check-the-rules link). Each arrival form gets its official link,
-     when it opens, a Fill-in helper with copy buttons for what the app already knows (flight, dates, hotel) and
-     passport details kept on this phone only, and a Done tick per traveller (getEntry / setEntry, Entry.js).
+     when it opens, a Fill-in helper with copy buttons for what the app already knows (flight, dates, hotel), and a Done tick per traveller (getEntry / setEntry, Entry.js).
      Nothing is filled in or sent to an official site for anyone: none has an API or prefill link (checked 4 Dec 2026).
      Rules checked on 4 Dec 2026; keep ENTRY_CHECKED in step when the table changes. ---------- */
   var ENTRY_CHECKED = '4 Dec 2026';
@@ -2360,8 +2358,6 @@ function startApp(DATA) {
       rows.push(['🛂', '<b>' + esc(s.name) + '</b>: ' + esc(visa) + (mine !== 'SG' || !s.E || others.length ? ' <a href="' + ENTRY_OTHER + '" target="_blank" rel="noopener">Check by passport</a>' : '')]);
     });
     rows.push(['📘', 'Passports need 6 months left after you land. Valid to at least <b>' + esc(fmtDay(isoAdd(last.date, 183))) + '</b> is safe.']);
-    var pp = entryPP();
-    if (pp && pp.expiry && pp.expiry < isoAdd(last.date, 183)) rows.push(['⚠️', '<b>Your passport expires ' + esc(fmtDay(pp.expiry)) + '.</b> Renew it before the trip.']);
     var h = '<section class="section" id="entry"><div class="sec-h"><h3>Visa and entry</h3><span class="hint" style="margin:0">Checked ' + ENTRY_CHECKED + '</span></div><div class="gtk">' +
       rows.map(function (r) { return '<div class="gtk-row"><span class="i" aria-hidden="true">' + r[0] + '</span><span>' + r[1] + '</span></div>'; }).join('') + '</div>';
     forms.forEach(function (x) {
@@ -2392,8 +2388,6 @@ function startApp(DATA) {
     return '<button type="button" class="ent-nudge" data-go="group" data-entry-go>🛂 <span><b>' + esc(x.f.name) + ' is open.</b> Fill it in before you land' +
       (x.at === today ? ' today' : ' on ' + esc(entryDate(x.at))) + '.</span></button>';
   }
-  // passport details for the Fill-in helper: this phone only, never sent anywhere (jf-passport; beta keeps its own)
-  function entryPP() { try { return JSON.parse(store('jf-passport') || 'null'); } catch (e) { return null; } }
   function entryDMY(iso) { var a = String(iso || '').split('-'); return a.length === 3 ? a[2] + '/' + a[1] + '/' + a[0] : ''; }
   function entryFlight(at, home) {
     var legs = flightLegs((DATA.trip || {}).flights || []);
@@ -2413,10 +2407,10 @@ function startApp(DATA) {
     if (!val) return '';
     return '<div class="ent-f"><span><small>' + esc(label) + '</small>' + esc(val) + '</span><button type="button" class="bk-btn" data-copy="' + esc(copy || val) + '">' + icon('copy', 15) + 'Copy</button></div>';
   }
-  function entryFillSheet(id, editing) {
+  function entryFillSheet(id) {
     var x = entryForms().filter(function (y) { return y.f.id === id; })[0];
     if (!x) return;
-    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">Tap Copy, then paste into the form on the official site. Nothing is sent from here.</p>';
+    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">Tap Copy, then paste into the form on the official site. Have your passport handy for the rest. Nothing is sent from here.</p>';
     h += '<a class="btn primary" style="justify-content:center" href="' + esc(f.url) + '" target="_blank" rel="noopener">Open the official site</a><div class="ent-fs">';
     if (s) {
       var fl = entryFlight(s.from, false), ho = entryHotel(s), b = (ho && ho.book) || {}, n = nights(s.from, s.to) + 1;
@@ -2432,28 +2426,7 @@ function startApp(DATA) {
       h += entryRow('Arrival date', fmtDay(x.at), entryDMY(x.at)) + (fh ? entryRow(fh.ferry ? 'Ferry' : 'Flight number', fh.no) + entryRow('Coming from', fh.from) : '');
     }
     h += '</div>';
-    var pp = entryPP() || {};
-    if (editing) {
-      h += '<form class="ent-pp" data-entry-pp-form><b>My passport (this phone only)</b>' +
-        [['sur', 'Surname as on passport', 'text'], ['given', 'Given names', 'text'], ['no', 'Passport number', 'text'], ['nat', 'Nationality', 'text'], ['dob', 'Date of birth', 'date'], ['expiry', 'Expiry date', 'date']].map(function (q) {
-          return '<label><small>' + q[1] + '</small><input name="' + q[0] + '" type="' + q[2] + '" autocomplete="off" value="' + esc(pp[q[0]] || (q[0] === 'nat' ? 'Singaporean' : '')) + '"></label>';
-        }).join('') + '<p class="hint">Kept on this phone only. Just Follow never sees or saves it.</p>' +
-        '<div class="bk-acts"><button type="submit" class="bk-btn">Save on this phone</button><button type="button" class="linkbtn" data-entry-fill="' + esc(id) + '">Cancel</button></div></form>';
-    } else if (pp.no) {
-      h += '<div class="ent-fs"><b>My passport (this phone only)</b>' + entryRow('Surname', pp.sur) + entryRow('Given names', pp.given) + entryRow('Passport number', pp.no) +
-        entryRow('Nationality', pp.nat) + entryRow('Date of birth', pp.dob ? fmtDay(pp.dob) : '', entryDMY(pp.dob)) + entryRow('Expiry date', pp.expiry ? fmtDay(pp.expiry) : '', entryDMY(pp.expiry)) + '</div>' +
-        '<div class="bk-acts"><button type="button" class="linkbtn" data-entry-pp="' + esc(id) + '">Edit</button><button type="button" class="linkbtn" data-entry-pp-del="' + esc(id) + '">Remove from this phone</button></div>';
-    } else {
-      h += '<button type="button" class="bk-btn" data-entry-pp="' + esc(id) + '">Add my passport details (this phone only)</button>';
-    }
     sheetOpen(h + '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
-    var form = document.querySelector('[data-entry-pp-form]');
-    if (form) form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var o = {};
-      ['sur', 'given', 'no', 'nat', 'dob', 'expiry'].forEach(function (k) { o[k] = String(form.elements[k].value || '').trim().slice(0, 60); });
-      store('jf-passport', JSON.stringify(o)); entryFillSheet(id, false); render();
-    });
   }
   function entrySet(field, value) {
     if (!CAN_RUN || DATA.demo || !meOk()) return;
@@ -2463,11 +2436,7 @@ function startApp(DATA) {
   }
   function entryClick(e) {
     var t = e.target.closest('[data-entry-fill]');
-    if (t) { entryFillSheet(t.getAttribute('data-entry-fill'), false); return true; }
-    t = e.target.closest('[data-entry-pp]');
-    if (t) { entryFillSheet(t.getAttribute('data-entry-pp'), true); return true; }
-    t = e.target.closest('[data-entry-pp-del]');
-    if (t) { try { __jfls.removeItem('jf-passport'); } catch (err) {} entryFillSheet(t.getAttribute('data-entry-pp-del'), false); render(); return true; }
+    if (t) { entryFillSheet(t.getAttribute('data-entry-fill')); return true; }
     t = e.target.closest('[data-entry-done]');
     if (t) {
       var id = t.getAttribute('data-entry-done'), on = !entryDone(state.me, id);
