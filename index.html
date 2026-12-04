@@ -2332,11 +2332,10 @@ function startApp(DATA) {
   // the Details sheet's one line, short and plain (JY 4 Dec 2026): "Your trip details, all in one place. Open until you land on 6 Dec."
   function entryWhen(x, today) {
     var f = x.f, opens = f.open ? isoAdd(x.at, -f.open) : null, n = dayDiff(today, x.at);
-    var land = n === 0 ? 'today' : n === 1 ? 'tomorrow' : entryDate(x.at).replace(' ', '\u00a0');
-    if (f.ok) return 'Get it before you fly.';
-    if (!opens) return 'Do it any time before you fly.';
-    if (today < opens) return 'Opens ' + entryDate(opens) + '.';
-    return 'Open until you land ' + (n > 1 ? 'on ' : '') + land + '.';
+    var land = n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'on ' + entryDate(x.at).replace(' ', '\u00a0');
+    if (f.ok) return 'Apply before you fly ' + land + '. Allow 3 days.';
+    if (opens && today < opens) return 'Fill it in from ' + entryDate(opens).replace(' ', '\u00a0') + ', ' + f.open + ' days before you land.';
+    return 'Fill it in anytime before you land ' + land + '.';
   }
   function entryOpenNow(x, today) { var o = x.f.open ? isoAdd(x.at, -x.f.open) : null; return !x.f.ok && o && today >= o && today <= x.at; }
   // the short status beside a form's name: Open now / Opens 5 Dec / Any time / Before you fly
@@ -2385,13 +2384,18 @@ function startApp(DATA) {
     return h + '</section>';
   }
   // the Plan's nudge when a form I still have to do is open (the 3 days before landing)
+  // the Plan's reminder shows at most a week before landing (JY 4 Dec 2026): from when the form opens, or 7 days before
+  // for forms with no window and approvals to get before flying
+  function entryNudgeOn(x, today) {
+    var wk = isoAdd(x.at, -7), o = x.f.open ? isoAdd(x.at, -x.f.open) : wk;
+    return today >= (o > wk ? o : wk) && today <= x.at;
+  }
   function entryNudge() {
     if (!meOk() || !state.entry) return '';
     var today = tokyoToday();
-    var x = entryForms().filter(function (y) { return entryOpenNow(y, today) && entryWho(y.f).indexOf(state.me) > -1 && !entryDone(state.me, y.f.id); })[0];
+    var x = entryForms().filter(function (y) { return entryNudgeOn(y, today) && entryWho(y.f).indexOf(state.me) > -1 && !entryDone(state.me, y.f.id); })[0];
     if (!x) return '';
-    return '<button type="button" class="ent-nudge" data-go="group" data-entry-go>🛂 <span><b>' + esc(x.f.name) + ' is open.</b> Fill it in before you land' +
-      (x.at === today ? ' today' : ' on ' + esc(entryDate(x.at))) + '.</span></button>';
+    return '<button type="button" class="ent-nudge" data-go="group" data-entry-go>🛂 <span><b>' + esc(x.f.name) + '</b>. ' + esc(entryWhen(x, today)) + '</span></button>';
   }
   function entryFlight(at, home) {
     var legs = flightLegs((DATA.trip || {}).flights || []);
