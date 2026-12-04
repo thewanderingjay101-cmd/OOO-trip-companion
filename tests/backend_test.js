@@ -1632,5 +1632,94 @@ function tripsSheet(world, withOrganiser) {
   check(api('setEntry', ['t-one', '9999', 'KA', 'done:th-tdac', '1']).ok === false, 'ticks need the trip PIN');
 }
 
+// 31. My saved places (Saves.js, task 43 part 2): each person's saves kept across trips, and the Welcome back offer
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  check(Array.isArray(M.Saves) && M.Saves[0].join() === w.ctx.SAVES_COLS.join(), 'the Members sheet gets a Saves tab');
+  M.Members.push(['t-one', 'kat@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  const maps = 'https://www.google.com/maps/place/Arashiyama+Tofu';
+  const plans = { 't-one': { days: [{ date: '2026-11-12', label: '12 Nov', items: [{ name: 'Nishiki Market' }] }],
+    saved_food: [
+      { name: 'Arashiyama Tofu', info: [{ label: 'Area', value: 'Arashiyama, Kyoto' }, { label: 'From', value: 'TikTok, sent by JY' }], links: [{ text: 'Maps', url: maps }] },
+      { name: 'Kat Cafe', info: [{ label: 'From', value: 'a blog, sent by KA' }], links: [] },
+      { name: 'Weekenders Coffee', info: [{ label: 'Area', value: 'Kyoto' }], links: [] }],
+    saved_places: [{ name: 'Fushimi Inari', info: [{ label: 'Area', value: 'Fushimi, Kyoto' }], links: [] }] } };
+  let reads = 0;
+  w.ctx.getTripData_ = trip => { reads++; return { plan: plans[trip.key] || {} }; };
+  const tok = w.ctx.newSession_('organiser@example.com', 'x');
+  check(api('mySaves', ['0'.repeat(64)]).error === 'signin', 'only a signed-in person has saves');
+  let r = res(api('mySaves', [tok]));
+  const names = r.saves.map(x => x.name).sort().join();
+  check(names === 'Arashiyama Tofu,Fushimi Inari,Weekenders Coffee', 'the organiser gets theirs: sent by their label, or with no sender (' + names + ')');
+  const tofu = r.saves.find(x => x.name === 'Arashiyama Tofu');
+  check(tofu.city === 'Kyoto' && tofu.country === 'Japan' && tofu.kind === 'Food' && tofu.maps === maps && tofu.status === 'Not tried' && tofu.tripName === 'Trip One', 'city and country come from the area; still in a Saved list is Not tried');
+  check(r.saves.find(x => x.name === 'Fushimi Inari').kind === 'Place', 'Saved Places are places');
+  const kat = res(api('mySaves', [w.ctx.newSession_('kat@example.com', 'x')]));
+  check(kat.saves.length === 1 && kat.saves[0].name === 'Kat Cafe' && kat.saves[0].country === 'Japan', 'Kat only sees what Kat sent (no area: the trip\'s country)');
+  const n0 = M.Saves.length, r0 = reads;
+  res(api('mySaves', [tok]));
+  check(M.Saves.length === n0 && reads === r0, 'a trip is read again only after its wait, and no rows repeat');
+  // the plan moves on: Fushimi Inari went into a day that has passed, Weekenders left the list without being planned
+  plans['t-one'].days.push({ date: '2026-11-15', label: '15 Nov', items: [{ name: 'Fushimi Inari Taisha' }] });
+  plans['t-one'].saved_places = [];
+  plans['t-one'].saved_food = plans['t-one'].saved_food.slice(0, 2);
+  Object.keys(w.cacheStore).filter(k => /^svsync-/.test(k)).forEach(k => delete w.cacheStore[k]);
+  r = res(api('mySaves', [tok]));
+  check(r.saves.find(x => x.name === 'Fushimi Inari').status === 'Been' && r.saves.find(x => x.name === 'Weekenders Coffee').status === 'Not tried', 'planned on a day that has passed is Been; dropped and never planned stays Not tried');
+  check(M.Saves.length === n0, 'updates change cells, never add or remove rows');
+  // Welcome back: the city first, else the country
+  let m = res(api('mySaves', [tok, JSON.stringify({ name: 'Kyoto', place: 'Japan' })])).match;
+  check(m && m.level === 'city' && m.where === 'Kyoto' && m.n === 3 && m.been.join() === 'Fushimi Inari' && m.untried.length === 2 && m.trips.join() === 'Trip One', 'Welcome back to Kyoto: 3 saved, 1 been, 2 never got to');
+  m = res(api('mySaves', [tok, JSON.stringify({ name: 'Osaka', place: 'Japan' })])).match;
+  check(m && m.level === 'country' && m.where === 'Japan', 'no saves in Osaka: the ones in Japan are offered');
+  check(res(api('mySaves', [tok, JSON.stringify({ name: 'Paris', place: 'France' })])).match === null, 'nothing saved there: no offer');
+  // marks: Been, Not tried, Removed; only on your own saves
+  const wk = r.saves.find(x => x.name === 'Weekenders Coffee');
+  check(api('markSave', [w.ctx.newSession_('kat@example.com', 'x'), wk.id, 'been']).error === 'nothing', 'nobody can mark someone else\'s save');
+  r = res(api('markSave', [tok, wk.id, 'removed']));
+  check(!r.saves.some(x => x.name === 'Weekenders Coffee') && M.Saves.length === n0, 'Remove hides it (the row stays, marked Removed)');
+  r = res(api('markSave', [tok, tofu.id, 'been']));
+  check(r.saves.find(x => x.name === 'Arashiyama Tofu').status === 'Been', 'marked Been by hand');
+  Object.keys(w.cacheStore).filter(k => /^svsync-/.test(k)).forEach(k => delete w.cacheStore[k]);
+  check(res(api('mySaves', [tok])).saves.find(x => x.name === 'Arashiyama Tofu').status === 'Been', 'a hand mark wins over the doc');
+  res(api('markSave', [tok, tofu.id, '']));
+  // What your saves say
+  const likes = w.ctx.savesLikes_([{ name: 'Weekenders Coffee', area: '', kind: 'Food' }, { name: 'Nishiki Market', area: '', kind: 'Food' }, { name: '% Arabica', area: 'Higashiyama cafe', kind: 'Food' },
+    { name: 'Kinkaku-ji', area: '', kind: 'Place' }, { name: 'Ramen Sen no Kaze', area: '', kind: 'Food' }]);
+  check(likes[0] === 'A coffee stop every day' && likes.indexOf('Street food and markets') > -1 && likes.length <= 3, 'What your saves say: the most common first, 3 at most (' + likes.join('; ') + ')');
+  check(w.ctx.svCityIn_('Hoi An Old Town') === 'Hoi An' && w.ctx.svCityIn_('near Danang beach') === 'Da Nang' && w.ctx.svPlaceOf_('Gion', { name: 'Kansai', place: 'Japan' }).city === 'Kansai', 'towns are found in the area text, else the trip\'s');
+  // Start a trip > Use my saves: the picks go into the new doc's Saved lists, and the draft task builds around them
+  w.props.TEMPLATE_SHEET = 'tpl';
+  w.files.sx = { title: 'x', tabs: { Setup: [], Expenses: [[]] } };
+  let html = '';
+  const fold = { getId: () => 'fold1', createFile: () => ({ getId: () => 'f' }) };
+  w.ctx.setupFolder_ = () => ({ createFolder: () => fold });
+  w.ctx.createDocFromHtml_ = (name, h) => { html = h; return 'docnew000000000000000000'; };
+  w.ctx.DriveApp.getFileById = () => ({ makeCopy: () => ({ getId: () => 'sx' }) });
+  const base = { name: 'Kyoto', place: 'Japan', start: '2027-10-10', end: '2027-10-14', tz: 'Asia/Tokyo', local: 'JPY', people: [{ name: 'Jay', label: 'JY' }] };
+  let made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { saves: { untried: true, been: false } }))]));
+  check(made.saved === 1 && /<h2>Saved Food Options<\/h2><p><b>Arashiyama Tofu<\/b><\/p><p><i>Area: Arashiyama, Kyoto<\/i><\/p><p><i>From: Your saves \(Trip One, Nov 2026\), not tried yet<\/i><\/p><p><a href="https:\/\/www.google.com\/maps/.test(html) &&
+    !/Fushimi Inari/.test(html) && !/Kat Cafe/.test(html), 'Use my saves (not tried only): the doc gets them as a Saved list, in the layout the parser reads');
+  made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { name: 'Lisbon', place: 'Portugal', tz: 'Europe/Lisbon', local: 'EUR', saves: { untried: true, been: true } }))]));
+  check(made.saved === 0 && !/Saved Places/.test(html), 'a destination the saves don\'t match gets none');
+  made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { saves: { untried: true, been: true } }))]));
+  check(made.saved === 2 && /<h2>Saved Places<\/h2><p><b>Fushimi Inari<\/b>.*been before/.test(html), 'favourites worth a repeat go in too');
+  made = res(api('createTrip', [tok, JSON.stringify(base)]));
+  check(made.saved === 0 && !/Saved Food Options/.test(html), 'Start fresh: no Saved lists');
+  const fired = [];
+  w.props.DRAFT_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01DRAFT/fire'; w.props.DRAFT_FIRE_TOKEN = 'sk-ant-oat01-d';
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  w.ctx.DriveApp.getFolderById = () => fold;
+  made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { saves: { untried: true, been: true, likes: true }, draft: { mode: 'plan', brief: { pace: 'relaxed' } } }))]));
+  const T = w.ctx.getTrips_(true).find(t => t.key === made.key), IB = w.files[w.ctx.inboxId_(T, false)].tabs.Inbox;
+  check(made.draft === 'Started' && /hold 2 picks from the organiser's own saves: build the days around them first/.test(fired[0]) && /Start from my 2 saves/.test(IB[IB.length - 1][2]),
+    'Plan it for me with saves: the draft task builds the days around them');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
