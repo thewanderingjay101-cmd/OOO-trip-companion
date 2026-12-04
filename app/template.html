@@ -268,18 +268,25 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .gtk-row .i { font-size: 20px; width: 28px; text-align: center; flex: none; }
 .gtk-row b { color: var(--ink); font-weight: 600; }
 /* visa and entry (JY 4 Dec 2026) */
-.ent { border-top: 1px solid var(--line); padding: 10px 0 4px; display: flex; flex-direction: column; gap: 4px; }
-.ent.open .ent-h b { color: var(--persimmon); }
-.ent-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 15px; }
-.ent-w, .ent-who { margin: 0; font-size: 13px; color: var(--ink-2); }
-.ent-who { color: var(--ink-3); }
-.bk-btn.on { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.ent { border-top: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 2px; }
+.ent-visa { font-size: 13px; line-height: 1.45; }
+.ent-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; }
+.ent-h b { color: var(--ink); font-weight: 600; }
+.ent-pill { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
+.ent-pill.open { background: var(--persimmon-soft); color: var(--persimmon); }
+.ent-who { margin: 0; font-size: 12px; color: var(--ink-3); }
+.ent-who:empty { display: none; }
+.ent-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.ent-b { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.ent-b.on { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.ent-foot { margin: 6px 0 0; font-size: 12px; }
 .ent-nudge { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; border-radius: var(--r); padding: 10px 12px; background: var(--persimmon-soft); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; margin-bottom: 10px; }
-.ent-fs { display: flex; flex-direction: column; gap: 2px; }
-.ent-f { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
-.ent-f span { overflow-wrap: anywhere; }
-.ent-f small { display: block; font-size: 12px; color: var(--ink-3); }
-.ent-f .bk-btn { min-height: 34px; flex: none; }
+.ent-fs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
+.ent-f { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; min-width: 0; }
+.ent-f.wide { grid-column: 1 / -1; }
+.ent-f span { overflow-wrap: anywhere; min-width: 0; }
+.ent-f small { display: block; font-size: 11px; color: var(--ink-3); }
+.ent-f .bk-btn { min-height: 32px; flex: none; }
  width: 100%; box-sizing: border-box; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font: inherit; background: var(--surface); color: var(--ink); }
 .sheet-in { max-height: 88vh; overflow-y: auto; }
 .ppl { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -2272,38 +2279,49 @@ function startApp(DATA) {
     return '<b>Open now.</b> Fill it in before you land' + (n === 0 ? ' today.' : n === 1 ? ' tomorrow.' : ' on ' + entryDate(x.at) + '.');
   }
   function entryOpenNow(x, today) { var o = x.f.open ? isoAdd(x.at, -x.f.open) : null; return !x.f.ok && o && today >= o && today <= x.at; }
+  // the short status beside a form's name: Open now / Opens 5 Dec / Any time / Before you fly
+  function entryPill(x, today) {
+    var f = x.f, opens = f.open ? isoAdd(x.at, -f.open) : null;
+    if (f.ok) return ['Before you fly', ''];
+    if (!opens) return ['Any time', ''];
+    return today < opens ? ['Opens ' + entryDate(opens), ''] : ['Open now', ' open'];
+  }
+  /* Compact layout (JY 4 Dec 2026, "clear but less space"): one line per country with the passport date folded in,
+     then one card per form: name and status on one line, who's done on the next, three small buttons. When it opens
+     and the notes moved into the Fill-in helper. */
   function entryHtml() {
     var first = days[0], last = days[days.length - 1], today = tokyoToday();
     if (!first || today > last.date) return '';
     if (state.entry === undefined) { state.entry = null; loadEntry(); }
-    var stops = entryStops(), forms = entryForms(), rows = [], names = travellers(), mine = meOk() ? entryPassport(state.me) : 'SG';
+    var stops = entryStops(), forms = entryForms(), names = travellers(), mine = meOk() ? entryPassport(state.me) : 'SG';
     var others = names.filter(function (n) { return entryPassport(n) !== 'SG'; });
     if (!stops.length && !forms.length) return '';
-    stops.forEach(function (s) {
-      var visa = s.E ? (mine === 'SG' ? s.E.sg : 'Visa rules depend on your passport.') : 'Check the visa rules for your passport.';
-      if (s.E && mine === 'SG' && others.length) visa += ' ' + andList(others) + (others.length === 1 ? ' has' : ' have') + ' another passport: check their rules.';
-      rows.push(['🛂', '<b>' + esc(s.name) + '</b>: ' + esc(visa) + (mine !== 'SG' || !s.E || others.length ? ' <a href="' + ENTRY_OTHER + '" target="_blank" rel="noopener">Check by passport</a>' : '')]);
+    var lines = stops.map(function (s) {
+      var visa = s.E ? (mine === 'SG' ? s.E.sg : 'visa rules depend on your passport.') : 'check the visa rules for your passport.';
+      var chk = mine !== 'SG' || !s.E || others.length;
+      return '<b>' + esc(s.name) + '</b>: ' + esc(visa) + (s.E && mine === 'SG' && others.length ? ' ' + esc(andList(others)) + ': check theirs.' : '') +
+        (chk ? ' <a href="' + ENTRY_OTHER + '" target="_blank" rel="noopener">Check by passport</a>' : '');
     });
-    rows.push(['📘', 'Passports need 6 months left after you land. Valid to at least <b>' + esc(fmtDay(isoAdd(last.date, 183))) + '</b> is safe.']);
-    var h = '<section class="section" id="entry"><div class="sec-h"><h3>Visa and entry</h3><span class="hint" style="margin:0">Checked ' + ENTRY_CHECKED + '</span></div><div class="gtk">' +
-      rows.map(function (r) { return '<div class="gtk-row"><span class="i" aria-hidden="true">' + r[0] + '</span><span>' + r[1] + '</span></div>'; }).join('') + '</div>';
+    lines.push('Passports valid to at least <b>' + esc(fmtDay(isoAdd(last.date, 183))) + '</b> (6 months after you land).');
+    var h = '<section class="section" id="entry"><div class="sec-h"><h3>Visa and entry</h3><span class="hint" style="margin:0">Checked ' + ENTRY_CHECKED + '</span></div>' +
+      '<div class="gtk-row ent-visa"><span class="i" aria-hidden="true">🛂</span><span>' + lines.join('<br>') + '</span></div>';
     forms.forEach(function (x) {
       if (x.at < today) return;
       var f = x.f, who = entryWho(f);
       if (!who.length && names.length) return;
       var done = who.filter(function (n) { return entryDone(n, f.id); }), todo = who.filter(function (n) { return !entryDone(n, f.id); });
-      var meIn = meOk() && who.indexOf(state.me) > -1, meDone = meIn && entryDone(state.me, f.id);
-      h += '<div class="ent' + (entryOpenNow(x, today) && !meDone ? ' open' : '') + '"><div class="ent-h"><b>' + esc(f.name) + '</b>' + (x.s ? '' : '<span class="hint" style="margin:0">Coming home</span>') + '</div>' +
-        '<p class="ent-w">' + entryWhen(x, today) + ' Free.' + (f.note ? ' ' + esc(f.note) : '') + '</p>' +
-        (state.entry && names.length ? '<p class="ent-who">' + (done.length ? '✓ ' + esc(andList(done)) : '') + (done.length && todo.length ? ' · ' : '') + (todo.length ? 'Still to do: ' + esc(andList(todo)) : '') + '</p>' : '') +
-        '<div class="bk-acts"><a class="bk-btn" href="' + esc(f.url) + '" target="_blank" rel="noopener">' + icon('arrow', 15) + 'Official site</a>' +
-        '<button type="button" class="bk-btn" data-entry-fill="' + esc(f.id) + '">' + icon('copy', 15) + 'Fill-in helper</button>' +
-        (meIn && CAN_RUN && !DATA.demo && state.entry ? '<button type="button" class="bk-btn' + (meDone ? ' on' : '') + '" data-entry-done="' + esc(f.id) + '" aria-pressed="' + meDone + '">' + (meDone ? '✓ Done' : 'Mark mine done') + '</button>' : '') +
+      var meIn = meOk() && who.indexOf(state.me) > -1, meDone = meIn && entryDone(state.me, f.id), pill = entryPill(x, today);
+      var whoTxt = state.entry && names.length ? (done.length ? '✓ ' + esc(andList(done)) : '') + (done.length && todo.length ? ' · ' : '') + (todo.length ? 'To do: ' + esc(andList(todo)) : '') : '';
+      h += '<div class="ent' + (pill[1] && !meDone ? ' open' : '') + '"><div class="ent-h"><b>' + esc(f.name) + '</b><span class="ent-pill' + pill[1] + '">' + esc(pill[0]) + '</span></div>' +
+        '<p class="ent-who">' + (x.s ? '' : 'Coming home' + (whoTxt ? ' · ' : '')) + whoTxt + '</p>' +
+        '<div class="ent-acts"><a class="ent-b" href="' + esc(f.url) + '" target="_blank" rel="noopener">Official site ↗</a>' +
+        '<button type="button" class="ent-b" data-entry-fill="' + esc(f.id) + '">Details</button>' +
+        (meIn && CAN_RUN && !DATA.demo && state.entry ? '<button type="button" class="ent-b' + (meDone ? ' on' : '') + '" data-entry-done="' + esc(f.id) + '" aria-pressed="' + meDone + '">' + (meDone ? '✓ Done' : 'Mark done') + '</button>' : '') +
         '</div></div>';
     });
-    h += '<p class="hint">Use the official sites only: they are free, and look-alike sites charge fees. ' +
-      (meOk() ? 'Your passport: <b>' + (mine === 'SG' ? 'Singapore' : 'another country') + '</b>. ' + (CAN_RUN && !DATA.demo && state.entry ? '<button type="button" class="linkbtn" data-entry-pass>Change</button>' : '') :
-        'Tell us which one is you in <a href="#me" data-go="me">Me</a> to tick your forms.') + '</p>';
+    h += '<p class="hint ent-foot">Free on the official sites; look-alikes charge fees. ' +
+      (meOk() ? 'Passport: ' + (mine === 'SG' ? 'Singapore' : 'another country') + (CAN_RUN && !DATA.demo && state.entry ? ' <button type="button" class="linkbtn" data-entry-pass>Change</button>' : '') :
+        'Pick your name in <a href="#me" data-go="me">Me</a> to tick forms.') + '</p>';
     return h + '</section>';
   }
   // the Plan's nudge when a form I still have to do is open (the 3 days before landing)
@@ -2332,23 +2350,23 @@ function startApp(DATA) {
   // only the long ones get a Copy button (hotel name, address, phone; JY 4 Dec 2026): the rest are quicker to type
   function entryRow(label, val, copy) {
     if (!val) return '';
-    return '<div class="ent-f"><span><small>' + esc(label) + '</small>' + esc(val) + '</span>' +
+    return '<div class="ent-f' + (copy ? ' wide' : '') + '"><span><small>' + esc(label) + '</small>' + esc(val) + '</span>' +
       (copy ? '<button type="button" class="bk-btn" data-copy="' + esc(val) + '">' + icon('copy', 15) + 'Copy</button>' : '') + '</div>';
   }
   function entryFillSheet(id) {
     var x = entryForms().filter(function (y) { return y.f.id === id; })[0];
     if (!x) return;
-    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">Everything the form asks about the trip, in one place. Copy the hotel details; the rest is quick to type. Have your passport handy. Nothing is sent from here.</p>';
+    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">' + entryWhen(x, tokyoToday()) + ' Free.' + (f.note ? ' ' + esc(f.note) : '') + ' Have your passport handy. Nothing is sent from here.</p>';
     h += '<a class="btn primary" style="justify-content:center" href="' + esc(f.url) + '" target="_blank" rel="noopener">Open the official site</a><div class="ent-fs">';
     if (s) {
       var fl = entryFlight(s.from, false), ho = entryHotel(s), b = (ho && ho.book) || {}, n = nights(s.from, s.to) + 1;
       h += entryRow('Arrival date', fmtDay(s.from)) +
         (fl ? entryRow(fl.ferry ? 'Ferry' : 'Flight number', fl.no) + entryRow('Arriving at', fl.to) + entryRow('From', fl.from) : '') +
-        entryRow('Length of stay', n + (n === 1 ? ' day' : ' days')) + entryRow('Purpose', 'Holiday (tourism)') +
-        (ho ? entryRow('Where you stay', ho.name, 1) + entryRow('Address', b.address, 1) + entryRow('Phone', b.phone, 1) : '');
+        entryRow('Length of stay', n + (n === 1 ? ' day' : ' days')) + entryRow('Purpose', 'Holiday (tourism)');
       var out = entryStops().filter(function (y) { return y.from > s.from; })[0], back = out ? out.from : days[days.length - 1].date;
       var fo = entryFlight(back, !out);
-      h += entryRow('Leaving on', fmtDay(back)) + (fo ? entryRow('Leaving by', fo.no) : '');
+      h += entryRow('Leaving on', fmtDay(back)) + (fo ? entryRow('Leaving by', fo.no) : '')
+      if (ho) h += entryRow('Where you stay', ho.name, 1) + entryRow('Address', b.address, 1) + entryRow('Phone', b.phone, 1);
     } else {
       var fh = entryFlight(x.at, true);
       h += entryRow('Arrival date', fmtDay(x.at)) + (fh ? entryRow(fh.ferry ? 'Ferry' : 'Flight number', fh.no) + entryRow('Coming from', fh.from) : '');
