@@ -1609,6 +1609,29 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.founder_('founder@example.com') && !w.ctx.founder_('newbie@example.com') && !w.ctx.founder_('mate@example.com'), 'founder_: organised a trip before 1 March 2027');
 }
 
+// Visa and entry (Entry.js, JY 4 Dec 2026): passports and done ticks per trip, nothing else
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, false);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  let e = JSON.parse(api('getEntry', ['t-one', '1111']).result);
+  check(JSON.stringify(e) === '{"passports":{},"done":{}}', 'a trip starts with no passports or ticks');
+  e = JSON.parse(api('setEntry', ['t-one', '1111', 'KA', 'done:th-tdac', '1']).result);
+  check(/^\d{4}-\d{2}-\d{2}$/.test(e.done.KA['th-tdac']), 'ticking a form done saves the date');
+  e = JSON.parse(api('setEntry', ['t-one', '1111', 'MW', 'passport', 'XX']).result);
+  check(e.passports.MW === 'XX' && e.done.KA['th-tdac'], 'a passport is saved beside the ticks');
+  e = JSON.parse(api('setEntry', ['t-one', '1111', 'MW', 'passport', 'SG']).result);
+  check(!('MW' in e.passports), 'Singapore (the default) is not stored');
+  e = JSON.parse(api('setEntry', ['t-one', '1111', 'KA', 'done:th-tdac', '']).result);
+  check(!('KA' in e.done), 'unticking removes it');
+  check(M['Trip settings'].filter(x => x[0] === 't-one' && x[1] === 'Entry').length === 1, 'one Trip settings row per trip, changed in place');
+  check(api('setEntry', ['t-one', '1111', 'KA', 'passport', 'A1234567']).ok === false, 'only a passport country code is accepted, never a passport number');
+  check(api('setEntry', ['t-one', '1111', 'KA', 'notes', 'x']).ok === false && api('setEntry', ['t-one', '1111', 'KA', 'done:<b>', '1']).ok === false, 'other fields and odd form ids are refused');
+  check(api('setEntry', ['t-one', '9999', 'KA', 'done:th-tdac', '1']).ok === false, 'ticks need the trip PIN');
+}
+
 // 31. My saved places (Saves.js, task 43 part 2): each person's saves kept across trips, and the Welcome back offer
 {
   const w = makeWorld({ APP_ENV: 'test' });

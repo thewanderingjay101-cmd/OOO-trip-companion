@@ -289,7 +289,10 @@ var API_FNS = {
   retryDraft: function (a) { return retryDraft(a[0], a[1]); },
   // My saved places and the Welcome back offer (Saves.js, task 43 part 2)
   mySaves: function (a) { return mySaves(a[0], a[1]); },
-  markSave: function (a) { return markSave(a[0], a[1], a[2]); }
+  markSave: function (a) { return markSave(a[0], a[1], a[2]); },
+  // visa and entry in Good to know (Entry.js): passports and done ticks
+  getEntry: function (a) { return getEntry(a[0], a[1]); },
+  setEntry: function (a) { return setEntry(a[0], a[1], a[2], a[3], a[4]); }
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
