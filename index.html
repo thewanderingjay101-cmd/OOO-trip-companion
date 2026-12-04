@@ -660,8 +660,10 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .gp .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); color: var(--ink-3); font-size: 18px; }
 .gp[aria-pressed="true"] .av { background: var(--duck); color: var(--on-duck); border-color: var(--duck); }
 .gp .gn { font-size: 12px; font-weight: 600; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stepper { display: inline-flex; align-items: center; gap: 12px; }
-.stepper b { min-width: 2ch; text-align: center; font-size: 20px; }
+.gift-amt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gift-amt label { font-weight: 600; }
+.wal-f .gift-amt input { width: 5.5em; text-align: center; font-size: 20px; padding: 6px 8px; }
+.gift-pre { display: flex; flex-wrap: wrap; gap: 8px; }
 .vote { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .vote-k { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
 .vote-k .when { color: var(--amber); }
@@ -3118,8 +3120,30 @@ function startApp(DATA) {
   }
   // credits a person can gift: bought ones and ones friends gave them, not welcome or unlimited ones (abuse review, 26 Nov 2026)
   function giftMax() { var W = state.wallet || {}; return W.giftable === undefined ? (W.balance || 0) : W.giftable; }
+  // most a person can gift in one go: what they can gift, and never more than the backend's GIFT_MAX (100)
+  function giftCap() { return Math.max(1, Math.min(100, giftMax() || 1)); }
+  // quick picks under the amount box (JY, 4 Dec 2026): 1, 5, 10, 25 (wallet packs are 10, 25 and 60), any above
+  // the cap left out, then "All N" for the cap itself when it isn't already one of them
+  function giftPresets() {
+    var cap = giftCap(), out = [1, 5, 10, 25].filter(function (v) { return v < cap; });
+    out.push(cap); return out;
+  }
+  function giftPresetHtml(n) {
+    var cap = giftCap();
+    return giftPresets().map(function (v) {
+      return '<button type="button" class="chip" data-gift-pre="' + v + '" aria-pressed="' + (n === v) + '">' + (v === cap && cap > 1 ? 'All ' + v : v) + '</button>';
+    }).join('');
+  }
+  // the amount box: whole numbers only, never above the cap (a bigger number is brought down to it as it's typed)
+  function giftReadN(el) {
+    var raw = String(el.value || '').replace(/[^0-9]/g, ''), cap = giftCap();
+    if (!raw) return 0;
+    var v = Math.min(cap, parseInt(raw, 10) || 0);
+    if (String(v) !== el.value) el.value = v || '';
+    return v;
+  }
   function giftSheet(msg) {
-    var W = state.wallet || {}, n = Math.min(state.giftN || 1, giftMax() || 1);
+    var W = state.wallet || {}, n = Math.min(state.giftN === undefined ? 1 : state.giftN, giftCap());
     state.giftN = n;
     var ppl = W.people || [], pick = state.giftPick || (ppl.length ? '' : 'other');
     sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You can gift ' + credN(giftMax()) +
@@ -3130,8 +3154,9 @@ function startApp(DATA) {
       }).join('') +
       '<button type="button" class="gp" data-gift-p="other" aria-pressed="' + (pick === 'other') + '"><span class="av dash">+</span><span class="gn">Other</span></button></div>' +
       (pick === 'other' ? '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email" value="' + esc(state.giftTo || '') + '" required>' : '') +
-      '<div class="stepper"><button type="button" class="btn" data-gift-n="-1" aria-label="One fewer">−</button><b id="gift-n">' + n + '</b><button type="button" class="btn" data-gift-n="1" aria-label="One more">+</button><span class="hint" style="margin:0">' + (n === 1 ? 'credit' : 'credits') + '</span></div>' +
-      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : 'Gift ' + credN(n)) + '</button>' +
+      '<div class="gift-amt"><label for="gift-n">How many?</label><input id="gift-n" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="3" value="' + (n || '') + '" aria-describedby="gift-cap"><span class="hint" id="gift-cap" style="margin:0">up to ' + giftCap() + '</span></div>' +
+      '<div class="gift-pre" role="group" aria-label="Quick amounts">' + giftPresetHtml(n) + '</div>' +
+      '<button type="submit" id="gift-go" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy || !n ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : n ? 'Gift ' + credN(n) : 'Gift credits') + '</button>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
   }
   // one request is one change (abuse review, 26 Nov 2026). The box doesn't stop typing or cut a paste: sending says so instead
@@ -3278,10 +3303,9 @@ function startApp(DATA) {
       if (state.giftPick === 'other') { var ge1 = document.getElementById('gift-e'); if (ge1) ge1.focus(); }
       return true;
     }
-    if ((el = e.target.closest('[data-gift-n]'))) {
+    if ((el = e.target.closest('[data-gift-pre]'))) {
       var ge = document.getElementById('gift-e'); if (ge) state.giftTo = ge.value;
-      var max = Math.max(1, Math.min(100, giftMax() || 1));
-      state.giftN = Math.max(1, Math.min(max, (state.giftN || 1) + Number(el.getAttribute('data-gift-n')))); giftSheet(); return true;
+      state.giftN = Math.min(giftCap(), Number(el.getAttribute('data-gift-pre')) || 1); giftSheet(); return true;
     }
     if ((el = e.target.closest('[data-wal-pack]'))) {
       if (state.walBusy) return true;
@@ -3302,11 +3326,13 @@ function startApp(DATA) {
   document.addEventListener('submit', function (e) {
     if (!e.target || e.target.id !== 'gift-f') return;
     e.preventDefault();
-    var ge = document.getElementById('gift-e'), n = state.giftN || 1, to;
+    var ge = document.getElementById('gift-e'), gn = document.getElementById('gift-n'), n = gn ? giftReadN(gn) : (state.giftN || 1), to;
+    state.giftN = n;
     if (state.giftPick && state.giftPick !== 'other') to = 'p:' + state.giftPick;
     else { to = ge ? (ge.value || '').trim() : ''; state.giftTo = to; }
     if (!state.giftPick && !to) { giftSheet('Pick someone first.'); return; }
     if (!to) { giftSheet('Type their email.'); return; }
+    if (!n) { giftSheet('Type how many credits to gift.'); return; }
     state.walBusy = true; giftSheet();
     callServer('giftCredits', [window.__tripKey || META.key, window.__tripCred, to, n],
       function (json) {
@@ -4086,6 +4112,14 @@ function startApp(DATA) {
         return '<button type="button" class="chip" data-ask-close="' + o[0] + '" aria-pressed="' + (state.askClose === o[0]) + '">' + o[1] + '</button>';
       }).join('') : '');
   }
+  // typing in the Gift sheet's amount box: keep the button and quick picks in step without redrawing (which would close the keyboard)
+  document.addEventListener('input', function (e) {
+    if (e.target.id !== 'gift-n') return;
+    var n = giftReadN(e.target), go = document.getElementById('gift-go');
+    state.giftN = n;
+    if (go && !state.walBusy) { go.disabled = !n; go.textContent = n ? 'Gift ' + credN(n) : 'Gift credits'; }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-gift-pre]'), function (b) { b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-gift-pre')) === n)); });
+  });
   document.addEventListener('input', function (e) {
     if (e.target.id !== 'chat-text') return;
     var had = !!(state.draft || '').trim(), wasAsk = askingClaude();
