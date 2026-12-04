@@ -79,8 +79,9 @@ function startDraft_(t, spec, draft, upload, email) {
   var id = inboxId_(trip, true);
   ensureAttachHead_(id);
   var label = (spec.people && spec.people[0] && spec.people[0].label) || (spec.travellers && spec.travellers[0]) || 'Organiser';
-  var msg = (draft.mode === 'upload' ? 'Write the first draft of the plan from my plan (in the trip folder), and fill the gaps.' :
-    'Write the first draft of the plan. ' + briefText_(draft.brief)).slice(0, MSG_MAX);
+  var sv = draft.saves ? draft.saves.food.length + draft.saves.places.length : 0;
+  var msg = ((draft.mode === 'upload' ? 'Write the first draft of the plan from my plan (in the trip folder), and fill the gaps.' :
+    'Write the first draft of the plan. ' + briefText_(draft.brief)) + (sv ? ' Start from my ' + sv + ' saves in the doc\'s Saved lists.' : '')).slice(0, MSG_MAX);
   var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
   Sheets.Spreadsheets.Values.append({ values: [[now, label, msg, 'Drafting', '', '', '', link]] }, id, 'Inbox!A:H', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
   var rows = inboxRows_(id), row = rows.length ? rows[rows.length - 1].row : '';
@@ -95,7 +96,7 @@ function fireDraft_(trip, id, row, draft, label, email, status) {
       'Trip: ' + trip.name + ' (key ' + trip.key + ', ' + trip.start + ' to ' + trip.end + ', time zone ' + trip.tz + (trip.place ? ', ' + trip.place : '') + '). ' +
       'Itinerary doc id: ' + trip.doc + '. Expense sheet id: ' + trip.sheet + '. Inbox spreadsheet id: ' + id + '. Drafting row: ' + row + '. ' +
       'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their plan is the file or files linked in column H of that row; keep what they planned and tag it [Yours], tag what you add [Added])'
-        : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + placePassText_(trip) + 'Write the draft now, whatever the time.');
+        : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + savesDraftText_(draft.saves) + placePassText_(trip) + 'Write the draft now, whatever the time.');
     if (!session) throw new Error('DRAFT_FIRE_URL is not set');
   } catch (err) {
     status = 'Failed'; note = String(err && err.message || err).slice(0, 300);

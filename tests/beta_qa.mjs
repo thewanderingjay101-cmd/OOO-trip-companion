@@ -195,6 +195,49 @@ async function switchTo(label, wantSignedIn) {
   return ok;
 }
 
+// My saved places and Welcome back (task 43 part 2). Read-only: the Start a trip form is never sent, so no trip is made.
+// The QA account's saves come from the Saved lists in the 03 Test docs (TEST Kansai holds Kyoto and Osaka samples).
+async function savesChecks() {
+  await rest(OPEN_REST_MS, 'Google Sheets read limit');
+  await check('Signed in', 'My saved places', async () => {
+    await tab('me');
+    await expectIn('#view [data-ms-open]', 'Me > Your places > My saved places');
+    await page.click('#view [data-ms-open]');
+    await page.waitForFunction(() => /My saved places/.test(document.getElementById('view').textContent) &&
+      !/Reading your saves/.test(document.getElementById('view').textContent), null, { timeout: OPEN_MS });
+    await page.waitForTimeout(300);
+    if (await page.locator('#view [data-ms-retry]').count()) throw new Error('My saved places could not load: ' + ((await page.textContent('#view .section .hint')) || '').trim());
+    const rows = await page.locator('#view .ms-row').count();
+    const cities = await page.locator('#view details.ms-city').count();
+    if (!rows) return { warn: 'nothing saved for the QA account (add a Saved lists entry to a 03 Test doc)' };
+    return { note: rows + ' saves in ' + cities + (cities === 1 ? ' city' : ' cities') };
+  });
+  if (await page.locator('#view [data-ms-back]').count()) await page.click('#view [data-ms-back]');
+  await rest(OPEN_REST_MS, 'Google Sheets read limit');
+  await check('Signed in', 'Welcome back in Start a trip', async () => {
+    await page.goto(URL0 + '?trips=1&new=1&st=' + SESSION, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-st-door="blank"], [data-st-next], #st-n, #yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
+    if (await page.locator('#signin:not([hidden])').count()) throw new Error('Start a trip showed the sign-in screen');
+    if (!(await page.locator('[data-st-door="blank"], [data-st-next], #st-n').count())) return { warn: 'Start a trip is not open to the QA account' };
+    if (!(await page.locator('#st-n').count())) await page.locator('[data-st-door="blank"], [data-st-next]').first().click();
+    await page.waitForSelector('#st-n', { timeout: 10000 });
+    const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    await page.fill('#st-n', 'Kyoto');
+    await page.selectOption('#st-c', 'Japan');
+    await page.fill('#st input[name="start"]', day(90));
+    await page.fill('#st input[name="end"]', day(94));
+    await page.click('#st button[type="submit"]');  // Next after The trip: only reads the saves
+    await page.waitForFunction(() => !document.getElementById('st-n') || /\S/.test((document.getElementById('nt-msg') || {}).textContent || ''), null, { timeout: OPEN_MS });
+    await page.waitForTimeout(300);
+    if (await page.locator('#st-n').count()) throw new Error('The trip step did not move on: ' + ((await page.textContent('#nt-msg')) || '').trim());
+    if (!(await page.locator('#st .st-wb').count())) return { warn: 'no Welcome back card for Kyoto (the QA account has no Kyoto or Japan saves, or reading them failed)' };
+    const wb = ((await page.textContent('#st .st-wb')) || '').replace(/\s+/g, ' ').trim();
+    if (!/Welcome back to (Kyoto|Japan)/.test(wb)) throw new Error('the card says "' + wb.slice(0, 80) + '"');
+    if (!(await page.locator('#st [data-st-fresh]').count())) throw new Error('no Start fresh button');
+    return { note: wb.slice(0, 90) };
+  });
+}
+
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'en-GB', timezoneId: 'Asia/Singapore' });
 page = await ctx.newPage();
@@ -270,6 +313,7 @@ if (SESSION) {
     });
     await tour('Signed in');
     await switchTo('Signed in', true);
+    await savesChecks();
   }
 }
 

@@ -73,7 +73,8 @@ function tripDocHtml_(spec) {
     h += '</table>';
   });
   h += '<h2>Back-up Food List</h2><p><i>Back-up places go here: the name in bold, then italic lines starting with "For: ' +
-    esc_(first.short) + ' lunch" and any opening hours, ratings and booking notes.</i></p></body></html>';
+    esc_(first.short) + ' lunch" and any opening hours, ratings and booking notes.</i></p>' +
+    savedSectionsHtml_(spec.savedPicks) + '</body></html>';  // the organiser's own saves they chose to start from (Saves.js)
   return h;
 }
 
@@ -185,7 +186,10 @@ function createTrip_(spec) {
   if (!tpl) throw new Error('notemplate');
   // the template's layout sets the limits: a classic template takes 7 travellers and 3 groups, an open one any number
   var L = sheetLayout_(tpl);
+  var pick = spec.saves;
   spec = cleanSpec_(spec, L);
+  // Start a trip > Use my saves (Saves.js): the picks are read again from the organiser's own saves, never from the page
+  try { spec.savedPicks = savesForNewTrip_(spec.organiser, spec, pick); } catch (err) { spec.savedPicks = null; logError_(err, { fn: 'savesForNewTrip', person: spec.organiser }); }
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -220,7 +224,8 @@ function createTrip_(spec) {
       });
     }
     CacheService.getScriptCache().remove('trips-list');
-    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId, invited: invited, pin: pin };
+    var sp = spec.savedPicks, saved = sp ? sp.food.length + sp.places.length : 0;
+    return { key: key, folder: folder.getId(), doc: docId, sheet: sheetId, invited: invited, pin: pin, saved: saved, savedPicks: sp };
   } finally { lock.releaseLock(); }
 }
 
@@ -254,6 +259,7 @@ function createTrip(token, specJson, upload) {
   var t = createTrip_(spec);
   var sent = 0, drafting = '';
   if (draft) {
+    draft.saves = t.savedPicks || null;
     try { drafting = startDraft_(t, spec, draft, upload, s.email); }
     catch (err) { drafting = 'Failed'; logError_(err, { fn: 'startDraft', trip: t.key }); }
   }
@@ -265,7 +271,7 @@ function createTrip(token, specJson, upload) {
       try { sendInvite_(trip, e, from); sent++; } catch (err) { if (err.message !== 'mailcap') logError_(err, { fn: 'createTrip', trip: t.key }); }
     });
   }
-  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email), invited: (t.invited || []).length, sent: sent, draft: drafting });
+  return JSON.stringify({ key: t.key, trips: myTripsFor_(s.email), invited: (t.invited || []).length, sent: sent, draft: drafting, saved: t.saved || 0 });
 }
 
 /**
