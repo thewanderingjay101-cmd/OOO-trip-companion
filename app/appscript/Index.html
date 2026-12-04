@@ -2315,7 +2315,6 @@ function startApp(DATA) {
     return '<button type="button" class="ent-nudge" data-go="group" data-entry-go>🛂 <span><b>' + esc(x.f.name) + ' is open.</b> Fill it in before you land' +
       (x.at === today ? ' today' : ' on ' + esc(entryDate(x.at))) + '.</span></button>';
   }
-  function entryDMY(iso) { var a = String(iso || '').split('-'); return a.length === 3 ? a[2] + '/' + a[1] + '/' + a[0] : ''; }
   function entryFlight(at, home) {
     var legs = flightLegs((DATA.trip || {}).flights || []);
     function legDay(l) { return dateOf((l.arr || l.dep || l.single).date); }
@@ -2330,27 +2329,29 @@ function startApp(DATA) {
     var hs = ((DATA.trip || {}).hotels || []).filter(function (x) { var d = dateOf(x.date); return d && d >= s.from && d <= s.to; });
     return hs[0] || ((DATA.trip || {}).hotels || [])[0] || null;
   }
+  // only the long ones get a Copy button (hotel name, address, phone; JY 4 Dec 2026): the rest are quicker to type
   function entryRow(label, val, copy) {
     if (!val) return '';
-    return '<div class="ent-f"><span><small>' + esc(label) + '</small>' + esc(val) + '</span><button type="button" class="bk-btn" data-copy="' + esc(copy || val) + '">' + icon('copy', 15) + 'Copy</button></div>';
+    return '<div class="ent-f"><span><small>' + esc(label) + '</small>' + esc(val) + '</span>' +
+      (copy ? '<button type="button" class="bk-btn" data-copy="' + esc(val) + '">' + icon('copy', 15) + 'Copy</button>' : '') + '</div>';
   }
   function entryFillSheet(id) {
     var x = entryForms().filter(function (y) { return y.f.id === id; })[0];
     if (!x) return;
-    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">Tap Copy, then paste into the form on the official site. Have your passport handy for the rest. Nothing is sent from here.</p>';
+    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">Everything the form asks about the trip, in one place. Copy the hotel details; the rest is quick to type. Have your passport handy. Nothing is sent from here.</p>';
     h += '<a class="btn primary" style="justify-content:center" href="' + esc(f.url) + '" target="_blank" rel="noopener">Open the official site</a><div class="ent-fs">';
     if (s) {
       var fl = entryFlight(s.from, false), ho = entryHotel(s), b = (ho && ho.book) || {}, n = nights(s.from, s.to) + 1;
-      h += entryRow('Arrival date', fmtDay(s.from), entryDMY(s.from)) +
+      h += entryRow('Arrival date', fmtDay(s.from)) +
         (fl ? entryRow(fl.ferry ? 'Ferry' : 'Flight number', fl.no) + entryRow('Arriving at', fl.to) + entryRow('From', fl.from) : '') +
-        entryRow('Length of stay', n + (n === 1 ? ' day' : ' days'), String(n)) + entryRow('Purpose', 'Holiday (tourism)', 'Tourism') +
-        (ho ? entryRow('Where you stay', ho.name) + entryRow('Address', b.address) + entryRow('Phone', b.phone) : '');
+        entryRow('Length of stay', n + (n === 1 ? ' day' : ' days')) + entryRow('Purpose', 'Holiday (tourism)') +
+        (ho ? entryRow('Where you stay', ho.name, 1) + entryRow('Address', b.address, 1) + entryRow('Phone', b.phone, 1) : '');
       var out = entryStops().filter(function (y) { return y.from > s.from; })[0], back = out ? out.from : days[days.length - 1].date;
       var fo = entryFlight(back, !out);
-      h += entryRow('Leaving on', fmtDay(back), entryDMY(back)) + (fo ? entryRow('Leaving by', fo.no) : '');
+      h += entryRow('Leaving on', fmtDay(back)) + (fo ? entryRow('Leaving by', fo.no) : '');
     } else {
       var fh = entryFlight(x.at, true);
-      h += entryRow('Arrival date', fmtDay(x.at), entryDMY(x.at)) + (fh ? entryRow(fh.ferry ? 'Ferry' : 'Flight number', fh.no) + entryRow('Coming from', fh.from) : '');
+      h += entryRow('Arrival date', fmtDay(x.at)) + (fh ? entryRow(fh.ferry ? 'Ferry' : 'Flight number', fh.no) + entryRow('Coming from', fh.from) : '');
     }
     h += '</div>';
     sheetOpen(h + '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
