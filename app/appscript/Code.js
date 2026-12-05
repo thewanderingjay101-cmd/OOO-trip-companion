@@ -227,7 +227,7 @@ function doGet(e) {
  * The deployment must stay Execute as: Me, Who has access: Anyone, so the page can call it without a Google sign-in.
  */
 var API_FNS = {
-  openTrip: function (a) { return openTrip(a[0], a[1], a[2], a[3] === true); },  // never 'cache' from outside
+  openTrip: function (a) { return openTrip(a[0], a[1], a[2], a[3] === true, a[4]); },  // never 'cache' from outside
   refreshTrip: function (a) { return refreshTrip(a[0], a[1]); },
   getInbox: function (a) { return getInbox(a[0], a[1], a[2]); },
   // Claude spend page for admins (Spend.js, task 40)
@@ -456,7 +456,9 @@ function tripForPin_(trips, pin) {
  * fast (newer pages): true may return the last good copy, flagged stale, so the page shows at once and
  * calls again with false for fresh data. 'cache' (doGet only) returns null instead of reading the files.
  */
-function openTrip(key, cred, saved, fast) {
+function openTrip(key, cred, saved, fast, pick) {
+  // pick: 'pick:<phone's date>' when the person chose this trip by hand (a trip card, an email link), else 'day:<date>'
+  var pm = /^(pick|day):(\d{4}-\d\d-\d\d)$/.exec(String(pick || ''));
   var trips = getTrips_();
   if (!trips.length) throw new Error('setup');
   key = String(key || '');
@@ -470,7 +472,13 @@ function openTrip(key, cred, saved, fast) {
     session = checkSession_(cred.slice(2));
     if (!session) throw new Error('signin');
     var theirs = myTripsFor_(session.email, true).map(function (x) { return findTrip_(x.key); }).filter(Boolean);
-    if (!key) { var pick = pickTrip_(theirs); if (!pick) throw new Error('notrips'); key = pick.key; }
+    // no trip asked for: the trip this phone picked by hand today (a Home Screen app can forget its own storage),
+    // else the trip on now, else the next one
+    if (!key && pm) {
+      var held0 = pickedToday_(cred.slice(2), pm[2]);
+      if (held0 && (theirs.concat(mine)).some(function (t) { return t.key === held0; })) key = held0;
+    }
+    if (!key) { var first = pickTrip_(theirs); if (!first) throw new Error('notrips'); key = first.key; }
     try { trip = checkAccess_(key, cred); }
     catch (err) {
       // signed in, but not a member of this trip (a friend's trip shared by PIN only): open it with the key this
@@ -494,6 +502,7 @@ function openTrip(key, cred, saved, fast) {
     if (add && !mine.some(function (m) { return m.key === t.key; })) mine.push(t);
   });
   mine.sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
+  if (session && pm && pm[1] === 'pick') savePick_(cred.slice(2), trip.key, pm[2]);
   var data = getTripData_(trip, false, fast);
   if (!data) return null;
   if (!data.stale && fast !== 'cache') ensureInbox_(trip);
@@ -506,6 +515,18 @@ function openTrip(key, cred, saved, fast) {
     if (pinOpen_(t) && (savedTrips_([t], saved).length || (typed && cred === String(t.pin).trim()) || (t.key === trip.key && (ACCESS.kind === 'pin' || ACCESS.kind === 'key')))) data.keys[t.key] = deviceKey_(t);
   });
   return JSON.stringify(data);
+}
+
+/* The trip a signed-in phone picked by hand today (JY, 5 Dec 2026). Kept on the server, per session, because a
+ * Home Screen app can lose its storage when it is closed. One script property per session ('pick-<token hash>'
+ * = '<trip key>|<phone's date>'), overwritten by the next pick; only the hash of the token is used. */
+function pickedToday_(token, day) {
+  var v = String(PropertiesService.getScriptProperties().getProperty('pick-' + tokenHash_(token)) || '').split('|');
+  return v.length === 2 && v[1] === day ? v[0] : '';
+}
+function savePick_(token, key, day) {
+  var p = PropertiesService.getScriptProperties(), k = 'pick-' + tokenHash_(token), v = key + '|' + day;
+  try { if (p.getProperty(k) !== v) p.setProperty(k, v); } catch (err) { /* remembering the pick is optional */ }
 }
 
 /** Older pages (before 11 Nov 2026) call this; same check as before. */

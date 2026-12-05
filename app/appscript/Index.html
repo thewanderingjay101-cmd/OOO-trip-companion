@@ -3589,7 +3589,7 @@ function startApp(DATA) {
         var when = on ? '<span class="ytwhen now">Happening now</span>' : done ? '' :
           '<span class="ytwhen">' + (until === 1 ? 'Tomorrow' : until < 60 ? 'In ' + until + ' days' : 'In ' + Math.round(until / 30) + ' months') + '</span>';
         var role = x.role === 'Organiser' ? '<span class="orgchip">Organiser</span>' : '';
-        return '<a class="ytcard' + (done ? ' past' : '') + '" href="' + esc(B.url + '?trip=' + encodeURIComponent(t.key) + ksq) + '" target="_top">' +
+        return '<a class="ytcard' + (done ? ' past' : '') + '" href="' + esc(B.url + '?trip=' + encodeURIComponent(t.key) + '&go=1' + ksq) + '" target="_top">' +
           window.TRIPICON({ key: t.key, name: t.name, place: t.place || x.place || '', icon: x.icon || '' }) +
           '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(rangeText(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
           (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
@@ -4936,7 +4936,9 @@ function startApp(DATA) {
     boot = { api: boot.api, pages: true, url: here, launcher: here, any: true,
       trip: /^[A-Za-z0-9_.-]{1,64}$/.test(q.get('trip') || '') ? q.get('trip') : null,
       k: /^[A-Za-z0-9_-]{16,64}$/.test(q.get('k') || '') ? q.get('k') : null,
-      ks: ksMap, add: q.get('add') === '1', setup: q.get('setup') === '1' };
+      ks: ksMap, add: q.get('add') === '1', setup: q.get('setup') === '1',
+      // go=1: a trip card inside the app was tapped, so open exactly that trip
+      go: q.get('go') === '1' };
   }
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
   function esc(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -5050,8 +5052,9 @@ function startApp(DATA) {
   function localDay() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function saveLast(d) {
     if (!boot.pages || d.demo) return;
-    // day: when this trip was last opened, so the first open of a new day can switch to a trip happening now
-    try { var c = JSON.parse(JSON.stringify(d)); delete c.boot; c.day = localDay(); localStorage.setItem('ooo-last', JSON.stringify(c)); } catch (e) {}
+    // day: when this trip was last opened; picked: it was chosen by hand that day (a trip card, an email link),
+    // not just reopened. Both let the app open a trip happening now instead of an old one (see below).
+    try { var c = JSON.parse(JSON.stringify(d)); delete c.boot; c.day = localDay(); c.picked = !!pickedNow; localStorage.setItem('ooo-last', JSON.stringify(c)); } catch (e) {}
   }
   function forgetLast() { store('ooo-last', null); }
   window.__tripSaveLast = function (nd) { if (boot.pages && !nd.demo) { try { var c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); if (c && c.meta && nd.meta && c.meta.key === nd.meta.key) { nd.deviceKey = c.deviceKey; nd.mine = c.mine; nd.keys = c.keys; saveLast(nd); delete nd.mine; delete nd.keys; } } catch (e) {} } };
@@ -5108,7 +5111,7 @@ function startApp(DATA) {
       sub.textContent = 'Checking for changes…';
       var all = savedCreds(), fresh = SESSION ? 's:' + SESSION : cred;
       // signed in: check with the session (the server falls back to this device's key for trips they aren't on)
-      callServer('openTrip', [key, fresh, all, false],
+      callServer('openTrip', [key, fresh, all, false, pickArg()],
         function (json) { if (json) opened(JSON.parse(json), cred, all); },
         function (err) {
           var m = String(err && err.message || err);
@@ -5126,7 +5129,7 @@ function startApp(DATA) {
     if (!canCallServer()) { showSplash(false); msg.textContent = 'Open this page from its web app link.'; return; }
     var saved = savedCreds();
     btn.disabled = true; msg.textContent = auto ? 'Opening…' : 'Checking…';
-    callServer('openTrip', [want, pin, saved, true],
+    callServer('openTrip', [want, pin, saved, true, pickArg()],
       function (json) { opened(JSON.parse(json), pin, saved); },
       function (err) {
         btn.disabled = false;
@@ -5218,7 +5221,7 @@ function startApp(DATA) {
     if (x[1] !== y[1]) return x[2] + ' ' + M[x[1] - 1] + ' – ' + y[2] + ' ' + M[y[1] - 1] + ' ' + y[0];
     return x[2] + '–' + y[2] + ' ' + M[y[1] - 1] + ' ' + y[0];
   }
-  function tripLink(k) { return location.pathname + '?trip=' + encodeURIComponent(k) + (SESSION ? '&st=' + SESSION : ''); }
+  function tripLink(k) { return location.pathname + '?trip=' + encodeURIComponent(k) + '&go=1' + (SESSION ? '&st=' + SESSION : ''); }
   function showTrips(r, justIn) {
     var today = localDay(), mine = (r.trips || []).slice();
     var now = mine.filter(function (t) { return t.end >= today; }), past = mine.filter(function (t) { return t.end < today; }).reverse();
@@ -5697,19 +5700,28 @@ function startApp(DATA) {
     if (boot.signin) document.getElementById('si-em').value = boot.signin;
     screen('signin');
   }
-  // A trip happening now opens first (JY, 5 Dec 2026). The phone reopens the last trip it showed, and its own link
-  // names that trip too, so once a new trip starts the app kept opening the old one. On the first open of a day,
-  // if another of this phone's trips is on today, open that one instead. A trip picked today stays picked today,
-  // and a link to a different trip (an invite, a card under Other trips) is always followed.
+  // A trip happening now opens first (JY, 5 Dec 2026). The page writes the trip it shows into its own link, so a
+  // Home Screen icon or bookmark keeps naming that trip (Danang), and a Home Screen app may forget its storage when
+  // closed. So when the app is opened from its own link (it carries st= or k=) or from no link:
+  // - a trip picked by hand on this phone today stays (picked by a trip card or an email link);
+  // - else a trip of yours that is on today opens (the one already shown, if it is on);
+  // - else, signed in and with nothing saved, the backend picks (the trip on now, else the next one).
+  // A trip card tapped inside the app (go=1) and a plain ?trip= link from an email are always followed.
+  var pickedNow = false;
+  // tells the backend whether this open was a pick by hand, so a signed-in phone's pick lasts the day there too
+  function pickArg() { return (pickedNow ? 'pick:' : 'day:') + localDay(); }
   (function () {
     if (!boot.pages || boot.add || boot.demo || boot.trips) return;
+    if (boot.go || (want && !stQ && !boot.k)) { pickedNow = true; return; }
     var c = null; try { c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); } catch (e) {}
-    if (!c || !c.meta) return;
-    var today = localDay(), k = c.meta.key;
-    if (c.day === today || (want && want !== k)) return;
-    var on = (c.mine || []).filter(function (t) { return t.start <= today && t.end >= today; });
-    if (!on.length || on.some(function (t) { return t.key === k; })) return;
-    want = on[0].key; boot.k = null;  // the link's key is for the old trip
+    if (c && !c.meta) c = null;
+    var today = localDay(), pick = null;
+    var on = c ? (c.mine || []).filter(function (t) { return t.start <= today && t.end >= today; }) : [];
+    if (c && c.day === today && c.picked) { pick = c.meta.key; pickedNow = true; }
+    else if (on.length) pick = on.some(function (t) { return t.key === c.meta.key; }) ? c.meta.key : on[0].key;
+    else if (!c && want && SESSION) pick = '';
+    if (pick === null || pick === want) return;
+    want = pick; boot.k = null;  // the link's key is for the trip it named
   })();
   var first = boot.k && want ? 'k:' + boot.k : '';
   var creds = savedCreds();
