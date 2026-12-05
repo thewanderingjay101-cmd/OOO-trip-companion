@@ -1721,5 +1721,38 @@ function tripsSheet(world, withOrganiser) {
     'Plan it for me with saves: the draft task builds the days around them');
 }
 
+// 22. Start a trip, I already have a plan: readPlan turns an uploaded file into text so where and when fill in (JY 5 Dec 2026)
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const tok = w.ctx.newSession_('organiser@example.com', 'x');
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes) => ({ getBytes: () => Array.from(Buffer.from(String(bytes))), getDataAsString: () => Buffer.from(bytes).toString('utf8') });
+  const calls = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    calls.push({ url, method: (o && o.method) || 'get' });
+    if (/upload\/drive/.test(url)) return { getResponseCode: () => 200, getContentText: () => '{"id":"tmp1"}' };
+    if (/export/.test(url)) return { getResponseCode: () => 200, getContentText: () => 'Osaka 15 January 2027 to 19 January 2027' };
+    return { getResponseCode: () => 204, getContentText: () => '' };
+  } };
+  const pdf = { name: 'plan.pdf', mime: 'application/pdf', data: Buffer.from('%PDF fake').toString('base64') };
+  check(api('readPlan', [tok, pdf]).error === 'draftoff', 'readPlan is off until drafts are switched on');
+  w.props.DRAFT_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01DRAFT/fire'; w.props.DRAFT_FIRE_TOKEN = 'sk-ant-oat01-d';
+  check(api('readPlan', ['0'.repeat(64), pdf]).error === 'signin', 'only a signed-in person can have a plan read');
+  let r = res(api('readPlan', [tok, pdf]));
+  check(r.text === 'Osaka 15 January 2027 to 19 January 2027', 'a PDF comes back as its text');
+  check(calls.length === 3 && /ocrLanguage=en/.test(calls[0].url) && calls[2].method === 'delete' && /files\/tmp1$/.test(calls[2].url), 'imported as a Google Doc, exported, then the copy is deleted');
+  calls.length = 0;
+  r = res(api('readPlan', [tok, { name: 'p.txt', mime: 'text/plain', data: Buffer.from('Seoul 2027-03-02').toString('base64') }]));
+  check(r.text === 'Seoul 2027-03-02' && !calls.length, 'a text file is read as it is, without Drive');
+  check(api('readPlan', [tok, { name: 'x.exe', mime: 'application/x-msdownload', data: 'AAAA' }]).error === 'badfile', 'other file types are refused');
+  w.ctx.UrlFetchApp = { fetch(url) { calls.push({ url, method: 'x' }); return /upload/.test(url) ? { getResponseCode: () => 400, getContentText: () => 'bad' } : { getResponseCode: () => 200, getContentText: () => '' }; } };
+  r = res(api('readPlan', [tok, pdf]));
+  check(r.text === '', 'a file Drive can\'t read gives no text instead of an error, so the person types where and when');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

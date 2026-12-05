@@ -797,6 +797,10 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .st-hero { text-align: center; display: flex; flex-direction: column; gap: 12px; margin-top: 8vh; }
 .st-hero h2 { margin: 0; font-size: 26px; }
 .st-duck { font-size: 44px; line-height: 1; }
+.dw-duck { animation: dw-bob 1.6s ease-in-out infinite; }
+@keyframes dw-bob { 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .dw-duck { animation: none; } }
+.dw-pts { text-align: left; align-self: center; }
 .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .st-chip { min-height: 40px; min-width: 52px; padding: 6px 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .st-chip.on { background: var(--duck); border-color: var(--duck); color: var(--on-duck, #1B2340); }
@@ -2634,8 +2638,37 @@ function startApp(DATA) {
     var r = draftRow(), was = state.draftWas;
     state.draftWas = r ? rowStatus(r) : '';
     if (was === 'drafting' && state.draftWas === 'done' && CAN_RUN && window.__tripCred) {
+      state.tab = 'plan'; state.saved = false;
       callServer('refreshTrip', [window.__tripKey || META.key, window.__tripCred], function (json) { window.__tripApp.update(JSON.parse(json)); }, function () {});
     }
+  }
+  /* Writing your plan (JY 5 Dec 2026): while the first draft is being written the organiser sees only this screen, not
+     an empty app they wouldn't know what to do with. It checks every 30 seconds while open; when the draft is in, the
+     app opens on Plan with the Draft card (what we found, what to fill in, Share with the group). */
+  function draftWriting() {
+    if (DATA.draft !== 'private' || DATA.demo) return false;
+    if (!state.inbox) return !!CAN_RUN;  // until the requests load
+    var r = draftRow();
+    return !!r && rowStatus(r) === 'drafting';
+  }
+  function renderWriting() {
+    var r = state.inbox ? draftRow() : null, B = DATA.boot;
+    var stuck = r && (/^couldn't start/i.test(r.reply || '') || (Date.now() - new Date(String(r.time).replace(' ', 'T') + ':00').getTime() > 45 * 60e3));
+    document.getElementById('eyebrow').textContent = 'Draft · only you can see it';
+    document.getElementById('title').textContent = tripTitle();
+    document.getElementById('days').hidden = true;
+    document.getElementById('saved-btn').hidden = true;
+    document.querySelector('nav.tabbar').hidden = true;
+    var bar = document.getElementById('chatbar'); bar.hidden = true; document.body.classList.remove('has-chat');
+    view.innerHTML = '<section class="gate st-hero dw" data-draft-writing><div class="st-duck dw-duck" aria-hidden="true">🦆</div>' +
+      '<h2>Writing your plan…</h2><p class="hint" role="status" aria-live="polite">' +
+      esc(stuck && /^couldn't start/i.test(r.reply || '') ? r.reply : 'We\'re turning ' + (/from my plan/i.test(r && r.text || '') ? 'your plan' : 'your brief') +
+        ' into day-by-day plans with vetted food picks. Usually 10 to 20 minutes.') + '</p>' +
+      '<ul class="st-pts dw-pts"><li>Your trip opens here as soon as it\'s ready</li><li>You can close the app meanwhile</li><li>Nobody else sees it until you share it</li></ul>' +
+      (stuck ? '<button type="button" class="btn duck" data-draft-retry style="justify-content:center;min-height:48px">Try again</button>' : '') +
+      (B && B.url && B.st ? '<p class="alt"><a href="' + esc(B.url + '?trips=1&st=' + B.st) + '" target="_top">Your trips</a></p>' : '') + '</section>';
+    clearTimeout(renderWriting.tm);
+    renderWriting.tm = setTimeout(function () { if (document.visibilityState === 'visible' && draftWriting()) loadInbox(); else if (draftWriting()) renderWriting(); }, 30000);
   }
   function draftCard() {
     if (DATA.draft !== 'private') return '';
@@ -4646,6 +4679,8 @@ function startApp(DATA) {
   }
   var TABS = ['group', 'bookings', 'plan', 'expenses', 'me'];
   function render() {
+    if (draftWriting()) { renderWriting(); return; }
+    document.querySelector('nav.tabbar').hidden = false;
     var t = state.tab, n = travellers().length;
     if (t === 'manage' && !isOrganiser()) t = state.tab = 'group';
     if (t === 'expenses' && isViewer()) t = state.tab = 'plan';
@@ -5215,8 +5250,9 @@ function startApp(DATA) {
       if (p.auto || !p.label) { p.label = stLabel(p.name); p.auto = true; }
     });
   }
-  /* I already have a plan: fill in where and when from the pasted text (or a .txt file) on the phone, no Claude.
-     Only empty boxes are filled, and the person checks them on the next step. PDFs, Word files and photos are read later by the draft task. */
+  /* I already have a plan: fill in where and when from the plan, no Claude. Pasted text and .txt files are read on the phone;
+     a PDF, Word file or photo is turned into text by the backend first (readPlan, JY 5 Dec 2026), so the person isn't asked
+     for what their plan already says. Only empty boxes are filled, and the person checks them on the next step. */
   var ST_CITIES = {
     'Tokyo': 'Japan', 'Osaka': 'Japan', 'Kyoto': 'Japan', 'Nara': 'Japan', 'Kobe': 'Japan', 'Kansai': 'Japan', 'Hokkaido': 'Japan', 'Sapporo': 'Japan', 'Fukuoka': 'Japan', 'Okinawa': 'Japan', 'Nagoya': 'Japan', 'Hiroshima': 'Japan',
     'Seoul': 'South Korea', 'Busan': 'South Korea', 'Jeju': 'South Korea', 'Taipei': 'Taiwan', 'Kaohsiung': 'Taiwan', 'Taichung': 'Taiwan',
@@ -5247,6 +5283,8 @@ function startApp(DATA) {
     while ((m = re.exec(t))) (m[3] ? ds : yl).push([+m[3] || 0, mon(m[1]), +m[2]]);
     re = /\b(20\d\d)-(\d\d)-(\d\d)\b/g;
     while ((m = re.exec(t))) ds.push([+m[1], +m[2], +m[3]]);
+    re = /\b(\d{1,2})[\/.](\d{1,2})[\/.](20\d\d)\b/g;  // 15/01/2027: day first, unless only month first makes sense
+    while ((m = re.exec(t))) ds.push(+m[2] > 12 && +m[1] <= 12 ? [+m[3], +m[1], +m[2]] : [+m[3], +m[2], +m[1]]);
     if (!ds.length && yl.length) {  // no year written: the next time that date comes round
       var ty = +today.slice(0, 4);
       ds = yl.map(function (x) { var a = iso(ty, x[1], x[2]); return [a && a < today ? ty + 1 : ty, x[1], x[2]]; });
@@ -5271,11 +5309,11 @@ function startApp(DATA) {
     var text = st.plan || '';
     if (st.file && st.file.mime === 'text/plain') {
       try { text += '\n' + decodeURIComponent(escape(atob(st.file.data))); } catch (e) { }
-    }
+    } else if (st.file && st.file.text) text += '\n' + st.file.text;
     var g = stGleanText(text, new Date().toISOString().slice(0, 10)), got = [];
     ['name', 'country', 'start', 'end'].forEach(function (k) { if (g[k] && !st[k]) { st[k] = g[k]; got.push(k); } });
     st.gleaned = got.length ? 'We filled in what we found in your plan. Check it and change anything that\'s off.' :
-      st.file && !String(st.plan || '').trim() ? 'We read your file properly when we write the draft. For now, tell us where and when.' : '';
+      st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' : '';
   }
   var ST_LIKES = ['Food', 'Temples and shrines', 'Museums', 'Nature', 'Shopping', 'Nightlife', 'Theme parks', 'Hot springs', 'Kids', 'Photo spots'];
   // Which screen each step shows (JY 27 Nov 2026: I already have a plan starts with the plan, then the trip details filled in from it)
@@ -5411,7 +5449,7 @@ function startApp(DATA) {
           '<label class="st-l" for="st-fo">Food notes (optional)</label><input id="st-fo" name="food" maxlength="300" placeholder="e.g. no raw fish, one vegetarian" value="' + esc(B.food) + '">' +
           '<label class="st-l" for="st-no">Anything else (optional)</label><textarea id="st-no" name="notes" rows="2" maxlength="600" placeholder="e.g. travelling with a toddler, no early starts">' + esc(B.notes) + '</textarea>';
       } else if (stV() === 'upload') {
-        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps. If you paste it, we fill in where and when for you.</p>' +
+        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps. We fill in where and when from it for you.</p>' +
           '<label class="st-l" for="st-up">File (optional)</label><input id="st-up" name="file" type="file" accept=".pdf,.docx,.txt,image/*,application/pdf,text/plain">' +
           (st.file ? '<p class="hint" style="margin:0">' + esc(st.file.name) + ' is ready.</p>' : '') +
           '<label class="st-l" for="st-pl">Or paste it (optional)</label><textarea id="st-pl" name="plan" rows="7" maxlength="20000" placeholder="Day 1: land 3pm, check in near Shinjuku…">' + esc(st.plan) + '</textarea>';
@@ -5441,7 +5479,7 @@ function startApp(DATA) {
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
         (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' :
-          stV() === 'saves' ? 'Use my saves' : st.busy ? 'Checking your saves…' : 'Next') + '</button>' +
+          stV() === 'saves' ? 'Use my saves' : st.busy ? (stV() === 'upload' ? 'Reading your plan…' : 'Checking your saves…') : 'Next') + '</button>' +
         (stV() === 'saves' ? '<button type="button" class="btn" data-st-fresh style="justify-content:center;min-height:48px">Start fresh</button>' : '') + '</form>';
     }
     yourtrips.innerHTML = h;
@@ -5484,6 +5522,14 @@ function startApp(DATA) {
     var bad = stCheck();
     if (bad) { st.msg = bad; stDraw(); return; }
     st.msg = '';
+    // a PDF, Word file or photo: read its text first (once per file), so where and when come from it
+    if (stV() === 'upload' && st.file && st.file.mime !== 'text/plain' && st.file.text == null) {
+      if (st.busy) return;
+      var rf = st.file, done = function (text) { rf.text = text || ''; st.busy = false; if (st.file === rf && stV() === 'upload') stNext(); else stDraw(); };
+      st.busy = true; st.msg = 'Reading your plan…'; stDraw();
+      callServer('readPlan', [SESSION, rf], function (json) { done(JSON.parse(json).text); }, function () { done(''); });
+      return;
+    }
     if (stV() === 'upload') stGlean();
     // after The trip: look for saves in that city or country once per destination (Welcome back, task 43 part 2)
     var svKey = st.name.toLowerCase() + '|' + st.country;

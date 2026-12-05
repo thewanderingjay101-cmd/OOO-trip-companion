@@ -287,6 +287,7 @@ var API_FNS = {
   // a first draft (Draft.js, tasks 25b to 29)
   shareDraft: function (a) { return shareDraft(a[0], a[1]); },
   retryDraft: function (a) { return retryDraft(a[0], a[1]); },
+  readPlan: function (a) { return readPlan(a[0], a[1]); },
   // My saved places and the Welcome back offer (Saves.js, task 43 part 2)
   mySaves: function (a) { return mySaves(a[0], a[1]); },
   markSave: function (a) { return markSave(a[0], a[1], a[2]); },
@@ -332,7 +333,7 @@ function doPost(e) {
       }) : [];
       // Start a trip with a first draft: the spec (2nd arg) may carry a pasted plan, and the 3rd arg is the uploaded plan
       if (req.fn === 'createTrip' && i === 1) return String(v == null ? '' : v).slice(0, DRAFT_TEXT_MAX + 6000);
-      if (req.fn === 'createTrip' && i === 2) return v && typeof v === 'object' && !Array.isArray(v) ?
+      if ((req.fn === 'createTrip' && i === 2) || (req.fn === 'readPlan' && i === 1)) return v && typeof v === 'object' && !Array.isArray(v) ?
         { name: String(v.name || '').slice(0, 200), mime: String(v.mime || '').slice(0, 120), data: String(v.data || '').slice(0, UPLOAD_DATA_MAX + 1) } : null;
       // the plan's booking codes for Show booking (listBookings, 3rd arg)
       if (req.fn === 'listBookings' && i === 2) return Array.isArray(v) ? v.slice(0, 40).map(function (c) { return String(c == null ? '' : c).slice(0, 40); }) : [];

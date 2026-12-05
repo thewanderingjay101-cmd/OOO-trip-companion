@@ -108,6 +108,53 @@ function fireDraft_(trip, id, row, draft, label, email, status) {
   return status;
 }
 
+/**
+ * API, signed in: the text of an uploaded plan, so Start a trip can fill in where and when from it (JY 5 Dec 2026:
+ * asking for them after an upload was annoying). Text files are read as they are; a PDF, Word file or photo is
+ * imported into a Google Doc by Drive (OCR for PDFs and photos), read as plain text and deleted straight away.
+ * Nothing is kept and no Claude is used. Never throws on a file Drive can't read: returns {text: ''} and the person
+ * types where and when as before. Returns {text}.
+ */
+var PLAN_READ_MAX = 20000;
+function readPlan(token, upload) {
+  var s = checkSession_(token);
+  if (!s) throw new Error('signin');
+  if (!canCreateTrips_(s.email)) throw new Error('notallowed');
+  if (!draftOn_()) throw new Error('draftoff');
+  upload = upload && typeof upload === 'object' && upload.data ? upload : null;
+  if (!upload) throw new Error('empty');
+  var mime = String(upload.mime || '').toLowerCase(), data = String(upload.data);
+  if (!DRAFT_TYPES[mime] || /[^A-Za-z0-9+/=_-]/.test(data)) throw new Error('badfile');
+  if (data.length > UPLOAD_DATA_MAX) throw new Error('toobig');
+  rateLimit_('readplan-' + emailHash_(canonEmail_(s.email) || s.email), 10, 3600, 'toomany');
+  var bytes = Utilities.base64Decode(data.replace(/-/g, '+').replace(/_/g, '/'));
+  if (mime === 'text/plain') return JSON.stringify({ text: Utilities.newBlob(bytes).getDataAsString('UTF-8').slice(0, PLAN_READ_MAX) });
+  var text = '';
+  try { text = planText_(bytes, mime); } catch (err) { logError_(err, { fn: 'readPlan' }); }
+  return JSON.stringify({ text: text.slice(0, PLAN_READ_MAX) });
+}
+
+/** Imports the file as a Google Doc (Drive converts it), exports it as plain text, then deletes the copy for good. */
+function planText_(bytes, mime) {
+  var auth = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, b = 'jf' + Utilities.getUuid().replace(/-/g, '');
+  var head = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
+    JSON.stringify({ name: 'Just Follow plan reading (deleted straight away)', mimeType: 'application/vnd.google-apps.document' }) +
+    '\r\n--' + b + '\r\nContent-Type: ' + mime + '\r\n\r\n';
+  var body = Utilities.newBlob(head).getBytes().concat(bytes, Utilities.newBlob('\r\n--' + b + '--').getBytes());
+  var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=en&fields=id', {
+    method: 'post', contentType: 'multipart/related; boundary=' + b, payload: body, headers: auth, muteHttpExceptions: true
+  });
+  if (res.getResponseCode() >= 300) throw new Error('Plan import failed ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200));
+  var id = JSON.parse(res.getContentText()).id;
+  try {
+    var out = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=text%2Fplain', { headers: auth, muteHttpExceptions: true });
+    if (out.getResponseCode() >= 300) throw new Error('Plan export failed ' + out.getResponseCode());
+    return out.getContentText('UTF-8');
+  } finally {
+    UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id, { method: 'delete', headers: auth, muteHttpExceptions: true });
+  }
+}
+
 /** The trip's draft: 'private', 'shared' or '' (getTrips_ reads Trip settings "Draft" into trip.draft). */
 function tripDraft_(trip) { return String(trip && trip.draft || '').toLowerCase(); }
 
