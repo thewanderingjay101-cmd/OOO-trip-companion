@@ -76,12 +76,13 @@ function lastAskStart_(trip, qrows) {
  */
 function inboxFor_(trip, rows, me, qrows) {
   var who = ACCESS && ACCESS.kind === 'session' ? String(ACCESS.name || '') : String(me || '').trim();
-  var qs = {};
-  (qrows || membersRows_('Questions')).forEach(function (r) {
+  var qs = {}, frows = null;
+  if (!qrows) { var both = membersRowsMany_(['Questions', 'Feedback']); qrows = both.Questions; frows = both.Feedback; }  // one read, not two
+  qrows.forEach(function (r) {
     if (r.Trip !== trip.key) return;
     String(r.Row || '').split(',').forEach(function (n) { n = Math.floor(Number(n) || 0); if (n) qs[n] = true; });
   });
-  var flagged = flaggedRows_(trip);  // "Not right?" flags (Feedback.js)
+  var flagged = flaggedRows_(trip, frows);  // "Not right?" flags (Feedback.js)
   return rows.filter(function (m) {
     // a photo or file being read, read or dropped (Upload.js) stays private to its sender until they send it
     var st = String(m.status).trim().toLowerCase();

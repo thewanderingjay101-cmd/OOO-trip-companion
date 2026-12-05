@@ -116,6 +116,28 @@ function membersRows_(tab) {
   });
 }
 
+/**
+ * Rows of several tabs in one Sheets call (speed, JY 5 Dec 2026): {tab: rows}, each row as membersRows_ gives it.
+ * Every Sheets call costs a round trip of a few hundred ms, so reads that always go together share one.
+ */
+function membersRowsMany_(tabs) {
+  var id = membersId_(true);
+  membersReady_(id);
+  var res = Sheets.Spreadsheets.Values.batchGet(id, {
+    ranges: tabs.map(function (t) { return "'" + t + "'!A1:Z"; }), valueRenderOption: 'UNFORMATTED_VALUE' });
+  var out = {};
+  tabs.forEach(function (t, k) {
+    var rows = ((res.valueRanges || [])[k] || {}).values || [];
+    var head = (rows[0] || []).map(String);
+    out[t] = rows.slice(1).map(function (r, i) {
+      var o = { _row: i + 2 };
+      head.forEach(function (h, j) { o[h] = r[j] == null ? '' : r[j]; });
+      return o;
+    });
+  });
+  return out;
+}
+
 /** Appends one row to a tab, placing values by header name (columns it doesn't know stay empty). */
 function membersAppend_(tab, obj) {
   var id = membersId_(true);

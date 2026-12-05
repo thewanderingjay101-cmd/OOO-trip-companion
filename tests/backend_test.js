@@ -53,7 +53,11 @@ function makeWorld(props) {
         update(body, id, range) { setCells(id, range, body.values); },
         batchUpdate(body, id) { body.data.forEach(d => setCells(id, d.range, d.values)); },
         append(body, id, range) { const { tab } = tabOf(range); body.values.forEach(r => files[id].tabs[tab].push(r.slice())); },
-        batchGet() { throw new Error('trip files are not read in this test'); }
+        batchGet(id, o) {
+          // the app's own sheets (Members) are read several tabs at a time; trip files are never read here
+          if (!files[id]) throw new Error('trip files are not read in this test');
+          return { valueRanges: o.ranges.map(r => ({ range: r, values: Sheets.Spreadsheets.Values.get(id, r).values })) };
+        }
       }
     }
   };
@@ -352,6 +356,19 @@ function tripsSheet(world, withOrganiser) {
   api('postInbox', ['t-one', E, 'Someone else', 'Dinner at 7']);
   const inbox = w.files[w.props['INBOX_t-one']].tabs.Inbox;
   check(inbox[inbox.length - 1][1] === 'KA', 'a signed-in message is sent under the linked name');
+  // speed (JY, 5 Dec 2026): count the Sheets calls behind a send and an inbox read; each is a round trip
+  {
+    const V = w.ctx.Sheets.Spreadsheets.Values, orig = {}, calls = [];
+    ['get', 'append', 'batchGet', 'update', 'batchUpdate'].forEach(k => { orig[k] = V[k]; V[k] = function (...a) { calls.push(k + ' ' + (typeof a[1] === 'string' ? a[1] : (a[1] && a[1].ranges || []).join(','))); return orig[k].apply(this, a); }; });
+    const count = f => { calls.length = 0; f(); return calls.filter(c => !/^get '(Questions|Feedback)'!A1:Z$/.test(c) || !calls.some(x => /^batchGet/.test(x))).slice(); };
+    let c = count(() => api('getInbox', ['t-one', E]));
+    check(c.length === 2 && /^batchGet 'Questions'!A1:Z,'Feedback'!A1:Z$/.test(c[1]), 'reading the inbox takes 2 Sheets calls: the inbox, then Questions and Feedback together (' + c.join('; ') + ')');
+    c = count(() => api('postInbox', ['t-one', E, 'KA', 'Coffee at 9']));
+    check(c.filter(x => /^get Inbox/.test(x)).length === 1 && c.length === 3, 'a send reads the inbox once, with 3 Sheets calls in all (' + c.join('; ') + ')');
+    c = count(() => w.ctx.myTripsFor_('ev@example.com', true));
+    check(!c.some(x => /Trip settings/.test(x)), 'opening a signed-in trip skips the trip pictures');
+    Object.assign(V, orig);
+  }
   check(api('removePerson', ['t-one', S, 'organiser@example.com']).error === 'self', 'the organiser cannot remove themselves');
   api('removePerson', ['t-one', S, 'ev@example.com']);
   check(api('getInbox', ['t-one', E]).error === 'nomember', 'a removed person loses the trip at once');

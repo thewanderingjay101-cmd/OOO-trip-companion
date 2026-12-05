@@ -468,7 +468,7 @@ function openTrip(key, cred, saved, fast) {
     // signed in: open the trip asked for, else the current or next of this person's trips
     session = checkSession_(cred.slice(2));
     if (!session) throw new Error('signin');
-    var theirs = myTripsFor_(session.email).map(function (x) { return findTrip_(x.key); }).filter(Boolean);
+    var theirs = myTripsFor_(session.email, true).map(function (x) { return findTrip_(x.key); }).filter(Boolean);
     if (!key) { var pick = pickTrip_(theirs); if (!pick) throw new Error('notrips'); key = pick.key; }
     try { trip = checkAccess_(key, cred); }
     catch (err) {
@@ -688,8 +688,11 @@ function postInbox(key, cred, from, text, re) {
   // a leading = + - @ would be read as a formula; RAW input keeps it as text anyway
   Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Waiting', '', '', re]] }, id, 'Inbox!A:G',
     { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
-  autoApply_(trip, id);  // the 15th waiting request starts a run for whoever switched auto-apply on (Credits.js)
-  return JSON.stringify(inboxFor_(trip, inboxRows_(id), from));
+  var rows = inboxRows_(id);
+  // the 15th waiting request starts a run for whoever switched auto-apply on (Credits.js); it reuses the rows just
+  // read, and only a run that starts makes the inbox worth reading again
+  if (autoApply_(trip, id, rows)) rows = inboxRows_(id);
+  return JSON.stringify(inboxFor_(trip, rows, from));
 }
 
 /** The place a Google Maps link in a message points to, as "Name (lat, lng)", or '' when there is none or it can't be
