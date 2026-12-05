@@ -2643,11 +2643,11 @@ function startApp(DATA) {
     var fromPlan = /from my plan/i.test(r && r.text || '');
     var steps = [[0, fromPlan ? 'Read your plan' : 'Read your brief'], [2, 'Hunting down dinners worth flying for'],
       [7, 'Checking opening hours (no closed-on-Mondays surprises)'], [12, 'Lining up the days']];
-    var place = String(META.place || '').trim();
+    var place = String(META.place || '').trim(), quips = fromPlan ? DW_QUIPS : DW_QUIPS.slice(1);  // Plan it for me has no plan to read
     dwChrome('Draft · only you can see it');
     view.innerHTML = '<section class="gate dw" data-draft-writing><div class="dw-hd"><div class="st-duck dw-duck" aria-hidden="true">🦆</div>' +
       '<h2>' + (failed ? 'Our ducks got in a muddle' : 'Getting our ducks in a row…') + '</h2>' +
-      '<p class="hint dw-quip" id="dw-quip" role="status" aria-live="polite">' + esc(failed ? r.reply : stuck ? 'This one\'s taking longer than usual. Give it a nudge.' : DW_QUIPS[0]) + '</p></div>' +
+      '<p class="hint dw-quip" id="dw-quip" role="status" aria-live="polite">' + esc(failed ? r.reply : stuck ? 'This one\'s taking longer than usual. Give it a nudge.' : quips[0]) + '</p></div>' +
       (failed ? '' : '<div class="dw-bar" aria-hidden="true"><i style="width:' + Math.round(Math.min(92, 8 + mins / 20 * 84)) + '%"></i></div>' +
         '<ul class="dw-ticks">' + steps.map(function (s, i) {
           var next = steps[i + 1], cls = next && mins >= next[0] ? 'done' : mins >= s[0] ? 'now' : 'next';
@@ -2665,7 +2665,7 @@ function startApp(DATA) {
       renderWriting.qi = setInterval(function () {
         var q = document.getElementById('dw-quip');
         if (!q) { clearInterval(renderWriting.qi); return; }
-        qi = (qi + 1) % DW_QUIPS.length; q.textContent = DW_QUIPS[qi];
+        qi = (qi + 1) % quips.length; q.textContent = quips[qi];
       }, 5000);
     }
     clearTimeout(renderWriting.tm);
