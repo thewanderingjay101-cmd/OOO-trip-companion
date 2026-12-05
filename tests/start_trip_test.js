@@ -27,5 +27,9 @@ g = ctx.glean('just some notes', T);
 check(!g.name && !g.country && !g.start, 'nothing found: nothing filled');
 g = ctx.glean('30 February 2027 Paris', T);
 check(!g.start && g.name === 'Paris', 'an impossible date is ignored');
+g = ctx.glean('Flight SQ618 15/01/2027 to Osaka, return 19/01/2027', T);
+check(g.start === '2027-01-15' && g.end === '2027-01-19' && g.name === 'Osaka', 'day/month/year dates, as in booking PDFs: ' + g.start + ' to ' + g.end);
+g = ctx.glean('Booked 03/11/2026. Check in 12/24/2026, Seoul', T);
+check(g.start === '2026-12-24' && g.end === '2026-12-24', 'a date that only reads month first is read that way, and a past booking date is ignored');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }
 console.log('all start trip checks passed');

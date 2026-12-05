@@ -812,6 +812,38 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .st-hero { text-align: center; display: flex; flex-direction: column; gap: 12px; margin-top: 8vh; }
 .st-hero h2 { margin: 0; font-size: 26px; }
 .st-duck { font-size: 44px; line-height: 1; }
+.dw-duck { animation: dw-bob 1.6s ease-in-out infinite; }
+@keyframes dw-bob { 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .dw-duck { animation: none; } }
+.dw { display: flex; flex-direction: column; gap: 12px; margin-top: 3vh; }
+.dw-hd { text-align: center; display: flex; flex-direction: column; gap: 6px; }
+.dw h2 { margin: 0; font-size: 24px; line-height: 1.15; text-wrap: balance; }
+.dw-quip { margin: 0; min-height: 3em; }
+.dw-bar { height: 8px; border-radius: 8px; background: var(--line); overflow: hidden; }
+.dw-bar i { display: block; height: 100%; background: var(--duck, #f4b92f); border-radius: 8px; transition: width .6s; }
+.dw-ticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.dw-ticks li::before { display: inline-block; width: 22px; font-weight: 700; }
+.dw-ticks .done::before { content: "✓"; color: var(--good); }
+.dw-ticks .now::before { content: "•"; color: var(--duck, #f4b92f); font-size: 22px; line-height: 0; }
+.dw-ticks .next { color: var(--ink-2); }
+.dw-ticks .next::before { content: "○"; }
+.dw-wy { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+.dw-k { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; font: inherit; font-size: 14px; line-height: 1.35; color: var(--ink);
+  background: var(--surface, #fff); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; cursor: pointer; min-height: 44px; }
+.dw-k b { display: block; font-size: 15px; }
+.dw-ic { width: 36px; height: 36px; border-radius: 10px; background: rgba(244, 185, 47, .2); display: grid; place-items: center; flex: none; font-size: 18px; }
+.dw-go { margin-left: auto; font-weight: 700; color: var(--persimmon); flex: none; }
+.dw-sm { text-align: center; font-size: 13px; margin: 0; }
+.dw-hatch { text-align: center; margin-top: 8vh; gap: 14px; }
+.dw-hatch h2 { font-size: 28px; }
+.dw-hatch > .hint { margin: 0; }
+.dw-flock { font-size: 36px; letter-spacing: 4px; }
+.dw-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dw-stats div { border: 1px solid var(--line); border-radius: 14px; padding: 10px 6px; background: var(--surface, #fff); }
+.dw-stats b { display: block; font-size: 26px; line-height: 1.1; }
+.dw-stats span { font-size: 12px; color: var(--ink-2); }
+.dw-back { position: fixed; left: 0; right: 0; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); margin: 0; display: flex; justify-content: center; z-index: 30; pointer-events: none; }
+.dw-back .btn { pointer-events: auto; min-height: 48px; box-shadow: 0 6px 18px rgba(27, 35, 64, .18); }
 .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .st-chip { min-height: 40px; min-width: 52px; padding: 6px 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .st-chip.on { background: var(--duck); border-color: var(--duck); color: var(--on-duck, #1B2340); }
@@ -2649,8 +2681,90 @@ function startApp(DATA) {
     var r = draftRow(), was = state.draftWas;
     state.draftWas = r ? rowStatus(r) : '';
     if (was === 'drafting' && state.draftWas === 'done' && CAN_RUN && window.__tripCred) {
+      state.tab = 'plan'; state.saved = false;
       callServer('refreshTrip', [window.__tripKey || META.key, window.__tripCred], function (json) { window.__tripApp.update(JSON.parse(json)); }, function () {});
     }
+  }
+  /* Writing your plan (JY 5 Dec 2026, screens agreed on the mockup "Draft waiting screens"): while the first draft is
+     written the organiser sees only this screen, not an empty app they wouldn't know what to do with. A witty headline,
+     a line that changes every few seconds, progress ticks on a timer from when the draft started (the task doesn't
+     report its stages), and things to do meanwhile that open without leaving it: Round up your flock (Manage people)
+     and Visa and entry. It checks every 30 seconds while open. When the draft is in, the Hatched screen shows once per
+     trip on this phone (Waddle in), then Plan opens with the draft card. The duck quiz joins "While you wait" once built. */
+  var DW_QUIPS = ['Reading your plan. Even the bits in the margins.', 'Asking the locals where they actually eat.',
+    'Making sure nobody\'s dinner is at a place that closed in 2019.', 'Measuring walks so nobody\'s feet file a complaint.',
+    'Putting the ducks in a row. One is being difficult.', 'Leaving room for naps. We\'re not monsters.'];
+  function draftWriting() {
+    if (DATA.draft !== 'private' || DATA.demo || state.dwPeek) return false;
+    if (!state.inbox) return !!CAN_RUN;  // until the requests load
+    var r = draftRow();
+    return !!r && rowStatus(r) === 'drafting';
+  }
+  function dwChrome(eyebrow) {
+    document.getElementById('eyebrow').textContent = eyebrow;
+    document.getElementById('title').textContent = tripTitle();
+    document.getElementById('days').hidden = true;
+    document.getElementById('saved-btn').hidden = true;
+    document.querySelector('nav.tabbar').hidden = true;
+    var bar = document.getElementById('chatbar'); bar.hidden = true; document.body.classList.remove('has-chat');
+  }
+  function renderWriting() {
+    var r = state.inbox ? draftRow() : null, B = DATA.boot;
+    var started = r ? new Date(String(r.time).replace(' ', 'T') + ':00').getTime() : NaN;
+    var mins = isNaN(started) ? 0 : Math.max(0, (Date.now() - started) / 60e3);
+    var failed = r && /^couldn't start/i.test(r.reply || ''), stuck = r && (failed || mins > 45);
+    var fromPlan = /from my plan/i.test(r && r.text || '');
+    var steps = [[0, fromPlan ? 'Read your plan' : 'Read your brief'], [2, 'Hunting down dinners worth flying for'],
+      [7, 'Checking opening hours (no closed-on-Mondays surprises)'], [12, 'Lining up the days']];
+    var place = String(META.place || '').trim(), quips = fromPlan ? DW_QUIPS : DW_QUIPS.slice(1);  // Plan it for me has no plan to read
+    dwChrome('Draft · only you can see it');
+    view.innerHTML = '<section class="gate dw" data-draft-writing><div class="dw-hd"><div class="st-duck dw-duck" aria-hidden="true">🦆</div>' +
+      '<h2>' + (failed ? 'Our ducks got in a muddle' : 'Getting our ducks in a row…') + '</h2>' +
+      '<p class="hint dw-quip" id="dw-quip" role="status" aria-live="polite">' + esc(failed ? r.reply : stuck ? 'This one\'s taking longer than usual. Give it a nudge.' : quips[0]) + '</p></div>' +
+      (failed ? '' : '<div class="dw-bar" aria-hidden="true"><i style="width:' + Math.round(Math.min(92, 8 + mins / 20 * 84)) + '%"></i></div>' +
+        '<ul class="dw-ticks">' + steps.map(function (s, i) {
+          var next = steps[i + 1], cls = next && mins >= next[0] ? 'done' : mins >= s[0] ? 'now' : 'next';
+          return '<li class="' + cls + '">' + esc(s[1]) + '</li>';
+        }).join('') + '</ul>') +
+      (stuck ? '<button type="button" class="btn duck" data-draft-retry style="justify-content:center;min-height:48px">Try again</button>' : '') +
+      '<p class="dw-wy">While you wait</p>' +
+      '<button type="button" class="dw-k" data-dw-peek="manage"><span class="dw-ic" aria-hidden="true">✉️</span><span><b>Round up your flock</b>Add everyone\'s email, so the plan reaches them the moment you share it.</span><span class="dw-go">Add</span></button>' +
+      (place ? '<button type="button" class="dw-k" data-dw-peek="entry"><span class="dw-ic" aria-hidden="true">🛂</span><span><b>Visa and entry for ' + esc(place) + '</b>Visa, arrival form or neither? Find out in a minute.</span><span class="dw-go">Check</span></button>' : '') +
+      '<p class="hint dw-sm">About 10 to 20 minutes. Close the app if you like: we\'ll keep paddling. Nobody else sees it until you share it.</p>' +
+      (B && B.url && B.st ? '<p class="alt"><a href="' + esc(B.url + '?trips=1&st=' + B.st) + '" target="_top">Your trips</a></p>' : '') + '</section>';
+    clearInterval(renderWriting.qi);
+    if (!failed && !stuck && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      var qi = 0;
+      renderWriting.qi = setInterval(function () {
+        var q = document.getElementById('dw-quip');
+        if (!q) { clearInterval(renderWriting.qi); return; }
+        qi = (qi + 1) % quips.length; q.textContent = quips[qi];
+      }, 5000);
+    }
+    clearTimeout(renderWriting.tm);
+    renderWriting.tm = setTimeout(function () { if (!draftWriting()) return; if (document.visibilityState === 'visible') loadInbox(); else renderWriting(); }, 30000);
+  }
+  // the draft is in: shown once per trip on this phone, before the app
+  function draftHatch() {
+    if (DATA.draft !== 'private' || DATA.demo || state.dwPeek || store(SK + 'hatched')) return false;
+    var r = state.inbox ? draftRow() : null;
+    return !!r && rowStatus(r) === 'done';
+  }
+  function renderHatch() {
+    var items = [].concat.apply([], days.map(function (d) { return d.items || []; }));
+    var tag = function (it, t) { return (it.tags || []).indexOf(t) > -1; };
+    var kept = items.filter(function (it) { return tag(it, 'YOURS'); }).length;
+    var food = items.filter(function (it) { return (it.kind === 'Meal' || it.kind === 'Snack') && !tag(it, 'YOURS'); }).length;
+    var tb = (DATA.trip && DATA.trip.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1; }).length;
+    var tiles = [[days.length, days.length === 1 ? 'day planned' : 'days planned'], [kept, kept === 1 ? 'of your stops kept' : 'of your stops kept'],
+      [food, food === 1 ? 'food pick, vetted' : 'food picks, all vetted'], [tb, 'still to book']].filter(function (t, i) { return i === 0 || t[0]; });
+    clearInterval(renderWriting.qi); clearTimeout(renderWriting.tm);
+    dwChrome('Draft · only you can see it');
+    view.innerHTML = '<section class="gate dw dw-hatch"><div class="dw-flock" aria-hidden="true">🦆🐥🐥🐥</div>' +
+      '<h2>Quack! Your plan has hatched.</h2><p class="hint">' + days.length + (days.length === 1 ? ' day' : ' days') + ', sorted. All you have to do is follow.</p>' +
+      '<div class="dw-stats">' + tiles.map(function (t) { return '<div><b>' + t[0] + '</b><span>' + esc(t[1]) + '</span></div>'; }).join('') + '</div>' +
+      '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">Waddle in</button>' +
+      '<p class="hint dw-sm">Only you can see it until you share it with the group.</p></section>';
   }
   function draftCard() {
     if (DATA.draft !== 'private') return '';
@@ -2661,16 +2775,26 @@ function startApp(DATA) {
       return h + '<div class="bk-nm">Writing your plan…</div><div class="bk-ln">' + esc(r.reply || 'Usually 10 to 20 minutes. It shows here when it\'s ready, and you can close the app meanwhile.') + '</div>' +
         (stuck ? '<div class="bk-acts"><button type="button" class="bk-btn" data-draft-retry>Try again</button></div>' : '') + '</section>';
     }
-    var lines = String(r.reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim(); }).filter(Boolean);
+    var lines = String(r.reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim().replace(/^what we found:?$/i, 'We kept:').replace(/^to fill in:?$/i, 'Over to you:'); }).filter(Boolean);
     var tb = (DATA.trip && DATA.trip.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1; }).length;
-    return h + '<div class="bk-nm">Your first draft is ready</div>' +
+    return h + '<div class="bk-nm">Fresh out of the egg</div>' +
       (lines.length ? '<ul class="notes">' + lines.slice(0, 14).map(function (l) { return /:$/.test(l) ? '<li><b>' + esc(l) + '</b></li>' : '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' : '') +
       (tb ? '<div class="bk-ln">' + tb + ' still to book. Bookings has Find it for each.</div>' : '') +
-      '<div class="bk-ln">Items tagged Yours came from your plan; Added ones are our suggestions. Change anything with a request first, or share it now.</div>' +
+      '<div class="bk-ln">Yours came from your plan, Added are our picks. Change anything with a message below. Happy with it? Bring in the flock.</div>' +
       '<div class="bk-acts"><button type="button" class="btn duck" data-draft-share>Share with the group</button></div></section>';
   }
   function draftClick(e) {
-    var el = e.target.closest('[data-draft-share]');
+    var el;
+    if ((el = e.target.closest('[data-dw-peek]'))) {
+      var to = el.getAttribute('data-dw-peek');
+      clearInterval(renderWriting.qi); clearTimeout(renderWriting.tm);
+      state.dwPeek = true; goTab(to === 'entry' ? 'group' : 'manage');
+      if (to === 'entry') { var en = document.getElementById('entry'); if (en) window.scrollTo(0, en.getBoundingClientRect().top + window.scrollY - 110); }
+      return true;
+    }
+    if (e.target.closest('[data-dw-back]')) { state.dwPeek = false; state.tab = 'plan'; render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-dw-in]')) { store(SK + 'hatched', '1'); state.tab = 'plan'; state.saved = false; render(); window.scrollTo(0, 0); return true; }
+    el = e.target.closest('[data-draft-share]');
     if (el) {
       el.disabled = true;
       callServer('shareDraft', [window.__tripKey || META.key, window.__tripCred], function (json) {
@@ -3679,7 +3803,9 @@ function startApp(DATA) {
     // a photo or file sent to be read (task 30): Reading, then Read (check it and Send), or Cancelled
     reading: ['Reading', 'asking'], read: ['Check and send', 'ask'], cancelled: ['Cancelled', 'no'],
     // a trip started with a first draft (tasks 25b to 29): the organiser's row while the draft is written
-    drafting: ['Writing the draft', 'asking']
+    drafting: ['Writing the draft', 'asking'],
+    // shown on this phone only while a message is on its way to the server (sendDraft)
+    sending: ['Sending…', 'wait']
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
   // Urgent (task 20): the sender ticks Urgent and the message is saved starting "Urgent: ", so the run and Choose… see it
@@ -3723,7 +3849,8 @@ function startApp(DATA) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
-    if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
+    if (m.sending) res = 'Saving it to the trip.';
+    else if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'asking' && rowStatus(m) === 'drafting') res = m.reply || 'Writing the first draft of your plan. Usually 10 to 20 minutes.';
     else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
@@ -4099,19 +4226,32 @@ function startApp(DATA) {
       return;
     }
     var urgent = !!(DATA.credits && state.urgent && !state.replyTo && state.tab !== 'expenses');
-    callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, (urgent ? 'Urgent: ' : '') + text, state.replyTo || 0],
+    var re = state.replyTo || 0, was = { askClaude: state.askClaude, urgent: state.urgent };
+    // Sending shows at once (speed, JY 5 Dec 2026): the box clears and the message is listed as Sending… while the
+    // server saves it, so nobody waits on the round trip. If it fails, the text goes back in the box.
+    state.draft = ''; state.replyTo = 0; state.askClaude = null; state.urgent = false;
+    state.toast = 'Sending…';
+    var ta0 = document.getElementById('chat-text'); if (ta0) { ta0.value = ''; ta0.style.height = ''; }
+    if (state.inbox) state.inbox = state.inbox.concat([{ row: 0, time: '', from: state.me, text: (urgent ? 'Urgent: ' : '') + text, status: 'Sending', reply: '', sending: true }]);
+    render();
+    callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, (urgent ? 'Urgent: ' : '') + text, re],
       function (json) {
-        state.sending = false; state.draft = ''; state.replyTo = 0; state.askClaude = null; state.urgent = false; state.inbox = JSON.parse(json);
+        state.sending = false; state.inbox = JSON.parse(json);
         state.toast = 'Got it. Logged. Quack. It’ll be applied when your organiser runs the updates.';
         if (DATA.credits) { state.toast = urgent ? 'Got it, marked urgent.' : 'Got it. Quack.'; state.offerApply = Date.now(); state.wallet = undefined; }
-        var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render();
       },
       function (err) {
         state.sending = false;
+        if (state.inbox) state.inbox = state.inbox.filter(function (m) { return !m.sending; });
+        // put the message back for another try, unless something new has been typed since
+        if (!(state.draft || '').trim()) {
+          state.draft = text; state.replyTo = re; state.askClaude = was.askClaude; state.urgent = was.urgent;
+          var ta = document.getElementById('chat-text'); if (ta) ta.value = text;
+        }
         var em = String(err && err.message || err);
-        state.toast = /toolong/.test(em) ? TOOLONG : /busy/.test(em) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again." + refT(err);
-        drawChat();
+        state.toast = /toolong/.test(em) ? TOOLONG : /busy/.test(em) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Your message is back in the box. Check your connection and try again." + refT(err);
+        render();
       });
   }
   // the chat bar is drawn once and only updated here, so typing is never interrupted by a re-render
@@ -4661,6 +4801,10 @@ function startApp(DATA) {
   }
   var TABS = ['group', 'bookings', 'plan', 'expenses', 'me'];
   function render() {
+    if (draftWriting()) { renderWriting(); return; }
+    if (draftHatch()) { renderHatch(); return; }
+    clearInterval(renderWriting.qi);
+    document.querySelector('nav.tabbar').hidden = !!state.dwPeek;  // a look from Writing your plan: Back, no tabs
     var t = state.tab, n = travellers().length;
     if (t === 'manage' && !isOrganiser()) t = state.tab = 'group';
     if (t === 'expenses' && isViewer()) t = state.tab = 'plan';
@@ -4682,9 +4826,11 @@ function startApp(DATA) {
       t === 'me' ? renderMe() : t === 'requests' ? renderRequests() : t === 'manage' ? renderManage() : renderExpenses();
     if (DATA.demo) body = '<div class="demo-bar"><b>Demo trip.</b> Made-up names and amounts. Look around: nothing here can be changed. <a href="' + esc((DATA.boot && DATA.boot.url) || '') + '" target="_top">Sign in</a></div>' + body;
     body += '<div class="foot"><div class="trailrow" aria-hidden="true"><i></i>' + DUCKS('pair', 22) + '</div><span class="tag">We plan. You just follow.</span><span>' + esc(refreshedText()) + (LIVE ? ' · Pull down to refresh' : '') + '</span></div>';
+    if (state.dwPeek) body = '<p class="dw-back"><button type="button" class="btn duck" data-dw-back>‹ Back to your plan</button></p>' + body;
     view.innerHTML = body;
     document.getElementById('group-dot').hidden = !needsMyVote();
     drawChat();
+    if (state.dwPeek) { document.getElementById('chatbar').hidden = true; document.body.classList.remove('has-chat'); }
   }
   // old links: #trip was the Trip tab (now Bookings), #inbox the inbox (now Messages)
   function fromHash() {
@@ -5230,8 +5376,9 @@ function startApp(DATA) {
       if (p.auto || !p.label) { p.label = stLabel(p.name); p.auto = true; }
     });
   }
-  /* I already have a plan: fill in where and when from the pasted text (or a .txt file) on the phone, no Claude.
-     Only empty boxes are filled, and the person checks them on the next step. PDFs, Word files and photos are read later by the draft task. */
+  /* I already have a plan: fill in where and when from the plan, no Claude. Pasted text and .txt files are read on the phone;
+     a PDF, Word file or photo is turned into text by the backend first (readPlan, JY 5 Dec 2026), so the person isn't asked
+     for what their plan already says. Only empty boxes are filled, and the person checks them on the next step. */
   var ST_CITIES = {
     'Tokyo': 'Japan', 'Osaka': 'Japan', 'Kyoto': 'Japan', 'Nara': 'Japan', 'Kobe': 'Japan', 'Kansai': 'Japan', 'Hokkaido': 'Japan', 'Sapporo': 'Japan', 'Fukuoka': 'Japan', 'Okinawa': 'Japan', 'Nagoya': 'Japan', 'Hiroshima': 'Japan',
     'Seoul': 'South Korea', 'Busan': 'South Korea', 'Jeju': 'South Korea', 'Taipei': 'Taiwan', 'Kaohsiung': 'Taiwan', 'Taichung': 'Taiwan',
@@ -5262,6 +5409,8 @@ function startApp(DATA) {
     while ((m = re.exec(t))) (m[3] ? ds : yl).push([+m[3] || 0, mon(m[1]), +m[2]]);
     re = /\b(20\d\d)-(\d\d)-(\d\d)\b/g;
     while ((m = re.exec(t))) ds.push([+m[1], +m[2], +m[3]]);
+    re = /\b(\d{1,2})[\/.](\d{1,2})[\/.](20\d\d)\b/g;  // 15/01/2027: day first, unless only month first makes sense
+    while ((m = re.exec(t))) ds.push(+m[2] > 12 && +m[1] <= 12 ? [+m[3], +m[1], +m[2]] : [+m[3], +m[2], +m[1]]);
     if (!ds.length && yl.length) {  // no year written: the next time that date comes round
       var ty = +today.slice(0, 4);
       ds = yl.map(function (x) { var a = iso(ty, x[1], x[2]); return [a && a < today ? ty + 1 : ty, x[1], x[2]]; });
@@ -5286,11 +5435,11 @@ function startApp(DATA) {
     var text = st.plan || '';
     if (st.file && st.file.mime === 'text/plain') {
       try { text += '\n' + decodeURIComponent(escape(atob(st.file.data))); } catch (e) { }
-    }
+    } else if (st.file && st.file.text) text += '\n' + st.file.text;
     var g = stGleanText(text, new Date().toISOString().slice(0, 10)), got = [];
     ['name', 'country', 'start', 'end'].forEach(function (k) { if (g[k] && !st[k]) { st[k] = g[k]; got.push(k); } });
     st.gleaned = got.length ? 'We filled in what we found in your plan. Check it and change anything that\'s off.' :
-      st.file && !String(st.plan || '').trim() ? 'We read your file properly when we write the draft. For now, tell us where and when.' : '';
+      st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' : '';
   }
   var ST_LIKES = ['Food', 'Temples and shrines', 'Museums', 'Nature', 'Shopping', 'Nightlife', 'Theme parks', 'Hot springs', 'Kids', 'Photo spots'];
   // Which screen each step shows (JY 27 Nov 2026: I already have a plan starts with the plan, then the trip details filled in from it)
@@ -5426,7 +5575,7 @@ function startApp(DATA) {
           '<label class="st-l" for="st-fo">Food notes (optional)</label><input id="st-fo" name="food" maxlength="300" placeholder="e.g. no raw fish, one vegetarian" value="' + esc(B.food) + '">' +
           '<label class="st-l" for="st-no">Anything else (optional)</label><textarea id="st-no" name="notes" rows="2" maxlength="600" placeholder="e.g. travelling with a toddler, no early starts">' + esc(B.notes) + '</textarea>';
       } else if (stV() === 'upload') {
-        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps. If you paste it, we fill in where and when for you.</p>' +
+        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps. We fill in where and when from it for you.</p>' +
           '<label class="st-l" for="st-up">File (optional)</label><input id="st-up" name="file" type="file" accept=".pdf,.docx,.txt,image/*,application/pdf,text/plain">' +
           (st.file ? '<p class="hint" style="margin:0">' + esc(st.file.name) + ' is ready.</p>' : '') +
           '<label class="st-l" for="st-pl">Or paste it (optional)</label><textarea id="st-pl" name="plan" rows="7" maxlength="20000" placeholder="Day 1: land 3pm, check in near Shinjuku…">' + esc(st.plan) + '</textarea>';
@@ -5456,7 +5605,7 @@ function startApp(DATA) {
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
         (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' :
-          stV() === 'saves' ? 'Use my saves' : st.busy ? 'Checking your saves…' : 'Next') + '</button>' +
+          stV() === 'saves' ? 'Use my saves' : st.busy ? (stV() === 'upload' ? 'Reading your plan…' : 'Checking your saves…') : 'Next') + '</button>' +
         (stV() === 'saves' ? '<button type="button" class="btn" data-st-fresh style="justify-content:center;min-height:48px">Start fresh</button>' : '') + '</form>';
     }
     yourtrips.innerHTML = h;
@@ -5499,6 +5648,14 @@ function startApp(DATA) {
     var bad = stCheck();
     if (bad) { st.msg = bad; stDraw(); return; }
     st.msg = '';
+    // a PDF, Word file or photo: read its text first (once per file), so where and when come from it
+    if (stV() === 'upload' && st.file && st.file.mime !== 'text/plain' && st.file.text == null) {
+      if (st.busy) return;
+      var rf = st.file, done = function (text) { rf.text = text || ''; st.busy = false; if (st.file === rf && stV() === 'upload') stNext(); else stDraw(); };
+      st.busy = true; st.msg = 'Reading your plan…'; stDraw();
+      callServer('readPlan', [SESSION, rf], function (json) { done(JSON.parse(json).text); }, function () { done(''); });
+      return;
+    }
     if (stV() === 'upload') stGlean();
     // after The trip: look for saves in that city or country once per destination (Welcome back, task 43 part 2)
     var svKey = st.name.toLowerCase() + '|' + st.country;

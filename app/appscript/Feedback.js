@@ -61,9 +61,9 @@ function flagRequest(key, cred, me, row, note) {
 }
 
 /** Inbox row numbers flagged on this trip. */
-function flaggedRows_(trip) {
+function flaggedRows_(trip, frows) {
   var f = {};
-  membersRows_('Feedback').forEach(function (r) { if (r.Trip === trip.key) f[Number(r.Row)] = true; });
+  (frows || membersRows_('Feedback')).forEach(function (r) { if (r.Trip === trip.key) f[Number(r.Row)] = true; });
   return f;
 }
 

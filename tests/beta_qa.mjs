@@ -192,6 +192,17 @@ async function switchTo(label, wantSignedIn) {
     await tab('me');
     to = (await cards.first().locator('.tn').textContent() || '').trim();
     await Promise.all([page.waitForNavigation({ timeout: OPEN_MS }), cards.first().click()]);
+    // a first draft shows only the Writing your plan screen, or once it's in the Hatched screen (no tabs); either counts as opened
+    try {
+      await page.waitForSelector('nav.tabbar:not([hidden]) #tab-plan, #view [data-draft-writing], #view [data-dw-in]', { state: 'visible', timeout: OPEN_MS });
+    } catch (e) { throw new Error('the other trip did not open: ' + (await gateMessage() || e.message)); }
+    if (await page.locator('#view [data-draft-writing], #view [data-dw-in]').count()) {
+      const shown = (await page.textContent('#title') || '').trim();
+      if (to && shown.indexOf(to) !== 0) throw new Error('opened "' + shown + '" instead of "' + to + '"');
+      await page.goBack({ waitUntil: 'domcontentloaded' });  // back to the trip we came from, for the checks after this
+      try { await appOpen(); } catch (e) { throw new Error('opened ' + to + ' (a draft still being written), but going back failed: ' + e.message); }
+      return { note: 'now on ' + to + ', a draft (Writing your plan or Hatched screen), then back' };
+    }
     try { await appOpen(); } catch (e) { throw new Error('the other trip did not open: ' + (await gateMessage() || e.message)); }
     await tab('group');
     const now = await title();
