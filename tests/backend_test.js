@@ -1532,6 +1532,20 @@ function tripsSheet(world, withOrganiser) {
   inbox['Draft plan'] = keep;
   res(api('getInbox', [made.key, S]));
   check(docs.length === 2 && !oldDoc.trashed && oldDoc.name === 'Tokyo Itinerary (before first draft)', 'a doc changed since setup is kept, renamed, never binned');
+  // their plan is the truth (JY 5 Dec 2026): days past the trip's end move the end date, in the Trips tab and the expense sheet
+  r[3] = 'Plan ready';
+  inbox['Draft plan'].push(['2027-03-05', '0900', 'Flight', 'Departure from Haneda Airport [Yours]', 'NH 841 departs 09:00']);
+  const sheetWrites = [];
+  const upd = w.ctx.Sheets.Spreadsheets.Values.update;
+  w.ctx.Sheets.Spreadsheets.Values.update = (body, id, range, o) => { if (id === trip.sheet) sheetWrites.push([range, body.values]); return upd(body, id, range, o); };
+  res(api('getInbox', [made.key, S]));
+  w.ctx.Sheets.Spreadsheets.Values.update = upd;
+  const html3 = docs[docs.length - 1][1], moved = w.ctx.getTrips_(true).find(t => t.key === made.key);
+  check(/5 March 2027 Friday/.test(html3) && /Departure from Haneda Airport \[Yours\]/.test(html3) && /4 March 2027 Thursday/.test(html3), 'a plan that runs past the trip\'s end: the doc runs to the plan\'s last day');
+  check(moved.start === '2027-03-01' && moved.end === '2027-03-05' && reg[th.indexOf('End')] === '2027-03-05', 'the trip\'s end date moves to fit the plan');
+  check(sheetWrites.length === 1 && sheetWrites[0][0] === 'Setup!C35:C36' && sheetWrites[0][1][1][0] === '2027-03-05', 'the expense sheet\'s dates move too');
+  check(/The trip now runs 1 Mar 2027 to 5 Mar 2027, to fit your plan\./.test(r[4]) && /1 planned item was outside/.test(r[4]), 'the reply says the dates moved (a row it can\'t place is still left out)');
+  check(w.ctx.draftSpan_([[], ['2027-01-01', '', '', 'x'], ['2027-03-01', '', '', 'y']], '2027-01-01', '2027-01-02').end === '2027-01-31', 'never more than 31 days');
   // Try again empties the Draft plan tab of the earlier attempt
   r[3] = 'Plan ready';
   w.ctx.membersRows_('Runs').forEach(x => { M.Runs[x._row - 1][0] = '2020-01-01T00:00:00Z'; });

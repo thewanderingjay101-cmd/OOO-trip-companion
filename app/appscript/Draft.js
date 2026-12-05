@@ -326,6 +326,29 @@ var DRAFT_TYPE_LINE = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner'
   shopping: 'Shopping', show: 'Show', train: 'Train', transfer: 'Transfer', transport: 'Transport' };
 var DRAFT_NO_LINE = ['drive', 'car', 'check-out', 'checkout', 'other'];
 
+/**
+ * The trip's dates widened to cover every dated (YYYY-MM-DD) row of the Draft plan, at most SETUP_MAX_DAYS days:
+ * {start, end}. Their uploaded plan is the truth, so a plan that runs past the dates typed in moves the trip.
+ * A plan longer than the limit keeps its first days.
+ */
+function draftSpan_(values, start, end) {
+  var lo = start, hi = end;
+  (values || []).slice(1, DRAFT_MAX_ROWS + 1).forEach(function (r) {
+    var d = String((r || [])[0] || '').trim(), n = String((r || [])[3] || '').trim();
+    if (!n || !/^\d{4}-\d{2}-\d{2}$/.test(d) || isNaN(Date.parse(d + 'T12:00:00Z'))) return;
+    if (d < lo) lo = d;
+    if (d > hi) hi = d;
+  });
+  var max = new Date(Date.parse(lo + 'T12:00:00Z') + (SETUP_MAX_DAYS - 1) * 864e5).toISOString().slice(0, 10);
+  return { start: lo, end: hi > max ? max : hi };
+}
+
+/** "2027-01-03" -> "3 Jan 2027". */
+function draftDateText_(iso) {
+  var d = new Date(iso + 'T12:00:00Z');
+  return d.getUTCDate() + ' ' + MONTH_ABBR[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+}
+
 /** One plan item as the three cells of a Kansai-layout row: [time, activity, notes] HTML. */
 function draftCells_(it) {
   function p(html) { return '<p>' + html + '</p>'; }
@@ -387,8 +410,17 @@ function writeDraftPlan_(trip, id, rows) {
     var reg = membersRows_('Trips').filter(function (r) { return String(r.Key) === trip.key; })[0];
     if (!reg) throw new Error('draft trip not on the Members Trips tab: ' + trip.key);
     var res = Sheets.Spreadsheets.Values.get(id, "'" + DRAFT_TAB + "'!A1:G" + (DRAFT_MAX_ROWS + 1), { valueRenderOption: 'FORMATTED_VALUE' });
-    var plan = draftPlanRows_(res.values, trip.start, trip.end);
+    // their plan is the truth (JY 5 Dec 2026): when its days run outside the trip's dates, the trip moves to fit
+    var span = draftSpan_(res.values, trip.start, trip.end), moved = span.start !== trip.start || span.end !== trip.end;
+    var plan = draftPlanRows_(res.values, span.start, span.end);
     if (!plan.used) throw new Error('the Draft plan tab is empty');
+    if (moved) {
+      membersUpdate_('Trips', reg._row, { 'Start': span.start, 'End': span.end });
+      trip.start = span.start; trip.end = span.end;
+      try {
+        if (trip.sheet) Sheets.Spreadsheets.Values.update({ values: [[span.start], [span.end]] }, trip.sheet, 'Setup!C35:C36', { valueInputOption: 'USER_ENTERED' });
+      } catch (e3) { logError_(e3, { fn: 'writeDraftPlan sheet dates', trip: trip.key }); }
+    }
     var old = DriveApp.getFileById(trip.doc), folderId = String(reg.Folder || '') || old.getParents().next().getId();
     var spec = { name: trip.name, start: trip.start, end: trip.end, place: trip.place || trip.name };
     var newId = createDocFromHtml_(old.getName(), tripDocHtml_(spec, plan), folderId);
@@ -403,6 +435,7 @@ function writeDraftPlan_(trip, id, rows) {
     // the draft is the starting point: no "changes since this morning" for every stop it wrote (Changes.js)
     try { PropertiesService.getScriptProperties().deleteProperty('SNAP_' + trip.key); } catch (e2) { /* optional */ }
     var reply = String(m.reply || '');
+    if (moved) reply += (reply ? '\n' : '') + 'The trip now runs ' + draftDateText_(span.start) + ' to ' + draftDateText_(span.end) + ', to fit your plan.';
     if (plan.skipped) reply += (reply ? '\n' : '') + plan.skipped + ' planned item' + (plan.skipped > 1 ? 's were' : ' was') + ' outside the trip dates and left out.';
     Sheets.Spreadsheets.Values.update({ values: [['Done', reply]] }, id, 'Inbox!D' + m.row + ':E' + m.row, { valueInputOption: 'RAW' });
     m.status = 'Done'; m.reply = reply;
