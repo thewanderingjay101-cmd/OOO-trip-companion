@@ -2440,10 +2440,31 @@ function startApp(DATA) {
     return '<div class="ent-f' + (copy ? ' wide' : '') + '"><span><small>' + esc(label) + '</small>' + esc(val) + '</span>' +
       (copy ? '<button type="button" class="bk-btn" data-copy="' + esc(val) + '">' + icon('copy', 15) + 'Copy</button>' : '') + '</div>';
   }
+  /* A hotel's street address when the plan doesn't give one: OpenStreetMap's free place search (Nominatim, no key,
+     called from the phone; only the hotel name and country are sent), kept on the phone (`jf-addr-<name>`). The sheet
+     redraws when it arrives if it is still open. '' when nothing is found. */
+  function entryAddr(name, where, id) {
+    var A = state.entryAddr = state.entryAddr || {}, k = 'jf-addr-' + name.toLowerCase();
+    if (A[name] === undefined) { var c = store(k); if (c != null) A[name] = c; }
+    if (A[name] !== undefined) return A[name] || '';
+    A[name] = 0;
+    if (!window.fetch) return '';
+    getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=en&q=' + encodeURIComponent(name + (where && !/europe/i.test(where) ? ', ' + where : ''))).then(function (r) {
+      var d = r && r[0] && String(r[0].display_name || ''), parts = d ? d.split(', ') : [];
+      if (parts.length > 2 && wxNorm(parts[0]) === wxNorm(name)) parts.shift();
+      return parts.join(', ');
+    }).catch(function () { return null; }).then(function (a) {
+      A[name] = a || '';
+      if (a !== null) store(k, a);  // a failed call isn't kept, so the next visit tries again
+      var sh = document.getElementById('sheet');
+      if (sh && !sh.hidden && sh.querySelector('[data-entry-sheet="' + id + '"]')) entryFillSheet(id);
+    });
+    return '';
+  }
   function entryFillSheet(id) {
     var x = entryForms().filter(function (y) { return y.f.id === id; })[0];
     if (!x) return;
-    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">Your trip details, all in one place. ' + esc(entryWhen(x, tokyoToday())) + (f.note ? ' ' + esc(f.note) : '') + '</p>';
+    var f = x.f, s = x.s, h = '<h3 data-entry-sheet="' + esc(id) + '">' + esc(f.name) + '</h3><p class="hint">Your trip details, all in one place. ' + esc(entryWhen(x, tokyoToday())) + (f.note ? ' ' + esc(f.note) : '') + '</p>';
     h += '<a class="btn primary" style="justify-content:center" href="' + esc(f.url) + '" target="_blank" rel="noopener">Open the official site</a><div class="ent-fs">';
     if (s) {
       var fl = entryFlight(s.from, false), ho = entryHotel(s), b = (ho && ho.book) || {}, n = nights(s.from, s.to) + 1;
@@ -2453,7 +2474,12 @@ function startApp(DATA) {
       var out = entryStops().filter(function (y) { return y.from > s.from; })[0], back = out ? out.from : days[days.length - 1].date;
       var fo = entryFlight(back, !out);
       h += entryRow('Leaving on', fmtDay(back)) + (fo ? entryRow('Leaving by', fo.no) : '')
-      if (ho) h += entryRow('Where you stay', ho.name, 1) + entryRow('Address', b.address, 1) + entryRow('Phone', b.phone, 1);
+      if (ho) {
+        // the booking's "Address (local):" line, else the address looked up from the hotel's name (JY 5 Dec 2026)
+        var adr = b.address || entryAddr(ho.name, s.name, id);
+        h += entryRow('Where you stay', ho.name, 1) + (adr ? entryRow(b.address ? 'Address' : 'Address (from the map, check it)', adr, 1) :
+          state.entryAddr && state.entryAddr[ho.name] === 0 ? '<div class="ent-f wide"><span><small>Address</small>Looking it up\u2026</span></div>' : '') + entryRow('Phone', b.phone, 1);
+      }
     } else {
       var fh = entryFlight(x.at, true);
       h += entryRow('Arrival date', fmtDay(x.at)) + (fh ? entryRow(fh.ferry ? 'Ferry' : 'Flight number', fh.no) + entryRow('Coming from', fh.from) : '');
