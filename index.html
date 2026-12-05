@@ -4927,9 +4927,12 @@ function startApp(DATA) {
   }
   function showSplash(on) { screen(on ? 'splash' : 'pin'); }
   // Pages copy: the last trip opened on this device, shown at once next time while the server checks for changes
+  // the phone's own date (not UTC), so "happening now" flips at the traveller's midnight
+  function localDay() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function saveLast(d) {
     if (!boot.pages || d.demo) return;
-    try { var c = JSON.parse(JSON.stringify(d)); delete c.boot; localStorage.setItem('ooo-last', JSON.stringify(c)); } catch (e) {}
+    // day: when this trip was last opened, so the first open of a new day can switch to a trip happening now
+    try { var c = JSON.parse(JSON.stringify(d)); delete c.boot; c.day = localDay(); localStorage.setItem('ooo-last', JSON.stringify(c)); } catch (e) {}
   }
   function forgetLast() { store('ooo-last', null); }
   window.__tripSaveLast = function (nd) { if (boot.pages && !nd.demo) { try { var c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); if (c && c.meta && nd.meta && c.meta.key === nd.meta.key) { nd.deviceKey = c.deviceKey; nd.mine = c.mine; nd.keys = c.keys; saveLast(nd); delete nd.mine; delete nd.keys; } } catch (e) {} } };
@@ -5098,7 +5101,7 @@ function startApp(DATA) {
   }
   function tripLink(k) { return location.pathname + '?trip=' + encodeURIComponent(k) + (SESSION ? '&st=' + SESSION : ''); }
   function showTrips(r, justIn) {
-    var today = new Date().toISOString().slice(0, 10), mine = (r.trips || []).slice();
+    var today = localDay(), mine = (r.trips || []).slice();
     var now = mine.filter(function (t) { return t.end >= today; }), past = mine.filter(function (t) { return t.end < today; }).reverse();
     function days(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
     function card(t) {
@@ -5564,6 +5567,20 @@ function startApp(DATA) {
     if (boot.signin) document.getElementById('si-em').value = boot.signin;
     screen('signin');
   }
+  // A trip happening now opens first (JY, 5 Dec 2026). The phone reopens the last trip it showed, and its own link
+  // names that trip too, so once a new trip starts the app kept opening the old one. On the first open of a day,
+  // if another of this phone's trips is on today, open that one instead. A trip picked today stays picked today,
+  // and a link to a different trip (an invite, a card under Other trips) is always followed.
+  (function () {
+    if (!boot.pages || boot.add || boot.demo || boot.trips) return;
+    var c = null; try { c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); } catch (e) {}
+    if (!c || !c.meta) return;
+    var today = localDay(), k = c.meta.key;
+    if (c.day === today || (want && want !== k)) return;
+    var on = (c.mine || []).filter(function (t) { return t.start <= today && t.end >= today; });
+    if (!on.length || on.some(function (t) { return t.key === k; })) return;
+    want = on[0].key; boot.k = null;  // the link's key is for the old trip
+  })();
   var first = boot.k && want ? 'k:' + boot.k : '';
   var creds = savedCreds();
   if (boot.demo) { screen('splash'); attempt('demo', true); }
