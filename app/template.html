@@ -5111,7 +5111,7 @@ function startApp(DATA) {
       sub.textContent = 'Checking for changes…';
       var all = savedCreds(), fresh = SESSION ? 's:' + SESSION : cred;
       // signed in: check with the session (the server falls back to this device's key for trips they aren't on)
-      callServer('openTrip', [key, fresh, all, false],
+      callServer('openTrip', [key, fresh, all, false, pickArg()],
         function (json) { if (json) opened(JSON.parse(json), cred, all); },
         function (err) {
           var m = String(err && err.message || err);
@@ -5129,7 +5129,7 @@ function startApp(DATA) {
     if (!canCallServer()) { showSplash(false); msg.textContent = 'Open this page from its web app link.'; return; }
     var saved = savedCreds();
     btn.disabled = true; msg.textContent = auto ? 'Opening…' : 'Checking…';
-    callServer('openTrip', [want, pin, saved, true],
+    callServer('openTrip', [want, pin, saved, true, pickArg()],
       function (json) { opened(JSON.parse(json), pin, saved); },
       function (err) {
         btn.disabled = false;
@@ -5708,6 +5708,8 @@ function startApp(DATA) {
   // - else, signed in and with nothing saved, the backend picks (the trip on now, else the next one).
   // A trip card tapped inside the app (go=1) and a plain ?trip= link from an email are always followed.
   var pickedNow = false;
+  // tells the backend whether this open was a pick by hand, so a signed-in phone's pick lasts the day there too
+  function pickArg() { return (pickedNow ? 'pick:' : 'day:') + localDay(); }
   (function () {
     if (!boot.pages || boot.add || boot.demo || boot.trips) return;
     if (boot.go || (want && !stQ && !boot.k)) { pickedNow = true; return; }
