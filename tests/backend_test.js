@@ -332,6 +332,12 @@ function tripsSheet(world, withOrganiser) {
   check(api('openTrip', ['t-two', S, { 't-two': 'k:wrongwrongwrongwrong' }, false]).error === 'nomember', 'a wrong saved key is still refused');
   o = JSON.parse(api('openTrip', ['t-one', S, { 't-one': 'k:' + w.ctx.deviceKey_(w.ctx.getTrips_().find(t => t.key === 't-one')) }, false]).result);
   check(o.me && o.me.role === 'Organiser' && !o.deviceKey, 'a member with a saved key for the trip opens it signed in');
+  // a trip picked by hand today is remembered for the session, so an open that names no trip gets it back that day
+  api('openTrip', ['t-two', S, { 't-two': k2 }, false, 'pick:2030-01-02']);
+  check(JSON.parse(api('openTrip', ['', S, { 't-two': k2 }, false, 'day:2030-01-02']).result).deviceKey === k2.slice(2), 'no trip asked for: the trip picked today opens');
+  check(JSON.parse(api('openTrip', ['', S, { 't-two': k2 }, false, 'day:2030-01-03']).result).me.role === 'Organiser', 'the next day the pick no longer counts');
+  api('openTrip', ['t-one', S, {}, false, 'day:2030-01-02']);
+  check(JSON.parse(api('openTrip', ['', S, { 't-two': k2 }, false, 'day:2030-01-02']).result).deviceKey === k2.slice(2), 'an open that is not a pick leaves the pick as it is');
 
   // 8: invite, join, link name, remove, organiser-only
   r = api('invitePeople', ['t-one', S, 'ev@example.com, KA@example.com, bad']);
