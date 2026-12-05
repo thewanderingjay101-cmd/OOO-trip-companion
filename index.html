@@ -3664,7 +3664,9 @@ function startApp(DATA) {
     // a photo or file sent to be read (task 30): Reading, then Read (check it and Send), or Cancelled
     reading: ['Reading', 'asking'], read: ['Check and send', 'ask'], cancelled: ['Cancelled', 'no'],
     // a trip started with a first draft (tasks 25b to 29): the organiser's row while the draft is written
-    drafting: ['Writing the draft', 'asking']
+    drafting: ['Writing the draft', 'asking'],
+    // shown on this phone only while a message is on its way to the server (sendDraft)
+    sending: ['Sending…', 'wait']
   };
   function reqState(m) { return REQ[String(m.status || 'Waiting').trim().toLowerCase()] || ['Waiting', 'wait']; }
   // Urgent (task 20): the sender ticks Urgent and the message is saved starting "Urgent: ", so the run and Choose… see it
@@ -3708,7 +3710,8 @@ function startApp(DATA) {
     var st = reqState(m), tv = voteForRow(m.row);
     if (tv && tv.status === 'Tie' && st[1] === 'ask') st = ['Tied vote', 'vote'];  // the organiser decides; nothing for the sender to answer
     var orig = m.re ? inboxRow(m.re) : null, res = '';
-    if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
+    if (m.sending) res = 'Saving it to the trip.';
+    else if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'asking' && rowStatus(m) === 'drafting') res = m.reply || 'Writing the first draft of your plan. Usually 10 to 20 minutes.';
     else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
@@ -4084,19 +4087,32 @@ function startApp(DATA) {
       return;
     }
     var urgent = !!(DATA.credits && state.urgent && !state.replyTo && state.tab !== 'expenses');
-    callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, (urgent ? 'Urgent: ' : '') + text, state.replyTo || 0],
+    var re = state.replyTo || 0, was = { askClaude: state.askClaude, urgent: state.urgent };
+    // Sending shows at once (speed, JY 5 Dec 2026): the box clears and the message is listed as Sending… while the
+    // server saves it, so nobody waits on the round trip. If it fails, the text goes back in the box.
+    state.draft = ''; state.replyTo = 0; state.askClaude = null; state.urgent = false;
+    state.toast = 'Sending…';
+    var ta0 = document.getElementById('chat-text'); if (ta0) { ta0.value = ''; ta0.style.height = ''; }
+    if (state.inbox) state.inbox = state.inbox.concat([{ row: 0, time: '', from: state.me, text: (urgent ? 'Urgent: ' : '') + text, status: 'Sending', reply: '', sending: true }]);
+    render();
+    callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, (urgent ? 'Urgent: ' : '') + text, re],
       function (json) {
-        state.sending = false; state.draft = ''; state.replyTo = 0; state.askClaude = null; state.urgent = false; state.inbox = JSON.parse(json);
+        state.sending = false; state.inbox = JSON.parse(json);
         state.toast = 'Got it. Logged. Quack. It’ll be applied when your organiser runs the updates.';
         if (DATA.credits) { state.toast = urgent ? 'Got it, marked urgent.' : 'Got it. Quack.'; state.offerApply = Date.now(); state.wallet = undefined; }
-        var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render();
       },
       function (err) {
         state.sending = false;
+        if (state.inbox) state.inbox = state.inbox.filter(function (m) { return !m.sending; });
+        // put the message back for another try, unless something new has been typed since
+        if (!(state.draft || '').trim()) {
+          state.draft = text; state.replyTo = re; state.askClaude = was.askClaude; state.urgent = was.urgent;
+          var ta = document.getElementById('chat-text'); if (ta) ta.value = text;
+        }
         var em = String(err && err.message || err);
-        state.toast = /toolong/.test(em) ? TOOLONG : /busy/.test(em) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again." + refT(err);
-        drawChat();
+        state.toast = /toolong/.test(em) ? TOOLONG : /busy/.test(em) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Your message is back in the box. Check your connection and try again." + refT(err);
+        render();
       });
   }
   // the chat bar is drawn once and only updated here, so typing is never interrupted by a re-render

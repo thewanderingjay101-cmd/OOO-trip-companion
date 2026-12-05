@@ -117,9 +117,10 @@ function autoName_(trip, email, names) {
 }
 
 /** The trips an email is on, for Your trips: [{key, name, start, end, role}], soonest first. */
-function myTripsFor_(email) {
+function myTripsFor_(email, noIcons) {
   var rows = memberRowsFor_(email), trips = getTrips_();
-  var out = [], icons = rows.length ? tripIcons_() : {};
+  // noIcons: openTrip only needs the keys, and the pictures are the biggest read on the Members sheet
+  var out = [], icons = rows.length && !noIcons ? tripIcons_() : {};
   trips.forEach(function (t) {
     var r = rows.filter(function (m) { return m.Trip === t.key; })[0];
     // a private first draft (Draft.js) isn't listed for anyone but its organiser until it is shared

@@ -504,9 +504,9 @@ function expenseOn_() {
   return !!(String(p.getProperty('EXPENSE_FIRE_URL') || '').trim() && String(p.getProperty('EXPENSE_FIRE_TOKEN') || '').trim());
 }
 
-/** The trip's Waiting rows, oldest first: [{row, text}]. */
-function waitingRows_(id) {
-  return id ? inboxRows_(id).filter(function (m) { return String(m.status || 'Waiting').trim().toLowerCase() === 'waiting'; })
+/** The trip's Waiting rows, oldest first: [{row, text}]. rows: the inbox rows when they were just read (saves a read). */
+function waitingRows_(id, rows) {
+  return id ? (rows || inboxRows_(id)).filter(function (m) { return String(m.status || 'Waiting').trim().toLowerCase() === 'waiting'; })
     .map(function (m) { return { row: m.row, text: m.text }; }) : [];
 }
 
@@ -639,11 +639,11 @@ function setAutoApply(key, cred, on) {
  * auto-applies a day (credit abuse review, JY 26 Nov 2026), so 15 junk requests from a phone with the trip PIN
  * can't spend someone else's credits.
  */
-function autoApply_(trip, id) {
+function autoApply_(trip, id, rows) {
   var lock = null;
   try {
     if (!creditsOn_() || !ACCESS || ACCESS.kind !== 'session') return '';
-    var waiting = waitingRows_(id);
+    var waiting = waitingRows_(id, rows);
     if (waiting.length < RUN_BATCH) return '';
     var a = autoApplyList_(trip);
     if (!a.emails.length) return '';
