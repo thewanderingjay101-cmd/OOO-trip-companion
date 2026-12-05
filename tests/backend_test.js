@@ -338,6 +338,9 @@ function tripsSheet(world, withOrganiser) {
   check(JSON.parse(api('openTrip', ['', S, { 't-two': k2 }, false, 'day:2030-01-03']).result).me.role === 'Organiser', 'the next day the pick no longer counts');
   api('openTrip', ['t-one', S, {}, false, 'day:2030-01-02']);
   check(JSON.parse(api('openTrip', ['', S, { 't-two': k2 }, false, 'day:2030-01-02']).result).deviceKey === k2.slice(2), 'an open that is not a pick leaves the pick as it is');
+  check(JSON.parse(api('openTrip', ['t-one', S, { 't-two': k2 }, false, 'day:2030-01-02']).result).deviceKey === k2.slice(2), 'the app\'s own link or a cached copy naming another trip still gets the trip picked today');
+  check(JSON.parse(api('openTrip', ['t-one', S, { 't-two': k2 }, false, 'pick:2030-01-02']).result).me.role === 'Organiser', 'a new pick by hand opens that trip');
+  check(JSON.parse(api('openTrip', ['', S, {}, false, 'day:2030-01-02']).result).me.role === 'Organiser', 'and replaces the earlier pick');
 
   // 8: invite, join, link name, remove, organiser-only
   r = api('invitePeople', ['t-one', S, 'ev@example.com, KA@example.com, bad']);
