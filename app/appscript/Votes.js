@@ -10,7 +10,8 @@
  *     setting its Status to Waiting (do it) or Skipped (keep the plan). The app never lets a name decide a tie: the
  *     trip PIN is shared, so a name picked on a phone can't prove who is holding it (until email sign-in, task 7).
  * Votes close at their time when anyone opens the trip (getVotes) and from the closeVotes trigger
- * (Triggers > closeVotes, time-driven, every 5 or 10 minutes) for when nobody does.
+ * (Triggers > closeVotes, time-driven, every 5 or 10 minutes) for when nobody does. The trigger only reads the
+ * sheet when a vote is due (or once an hour), see VOTES_NEXT_CLOSE below.
  *
  * Storage: the app's own Members sheet, tabs Votes and Ballots (columns matched by name; the extra columns
  * "Inbox row" on Votes and "Name" on Ballots are added at the end the first time they are needed). Until email
@@ -100,10 +101,40 @@ function finishVote_(trip, v, winner, counts) {
   else setInboxRow_(trip, v['Inbox row'], 'Skipped', 'The group kept the plan (' + countText_(counts) + ').');
 }
 
+/**
+ * The closeVotes trigger skips the sheet while no vote is due (JY, 5 Dec 2026: Google's "We're sorry, a server
+ * error occurred" failure emails, which hit a Sheets read every 5 minutes far more often than needed).
+ * Script property VOTES_NEXT_CLOSE = {next: ms of the soonest open vote's close (0: none), checked: ms of the
+ * last sheet check}. startVote deletes it, so the next trigger run reads the sheet. The sheet is still read at
+ * least hourly, so a lost update can only delay a close that nobody looks at, never skip it.
+ */
+var VOTES_NEXT_KEY = 'VOTES_NEXT_CLOSE';
+var VOTES_RECHECK_MS = 3600e3;
+
+function voteCheckNeeded_(now) {
+  var p = null;
+  try { p = JSON.parse(PropertiesService.getScriptProperties().getProperty(VOTES_NEXT_KEY) || 'null'); } catch (e) {}
+  if (!p || !(now - p.checked < VOTES_RECHECK_MS) || p.checked > now) return true;
+  return !!p.next && p.next <= now;
+}
+
+function noteNextClose_(rows, now) {
+  var next = 0;
+  rows.forEach(function (v) {
+    var t = new Date(v.Closes).getTime();
+    if (v.Status === 'Open' && t > now && (!next || t < next)) next = t;
+  });
+  PropertiesService.getScriptProperties().setProperty(VOTES_NEXT_KEY, JSON.stringify({ next: next, checked: now }));
+}
+
 /** Closes every open vote whose time has passed (all trips, or one). Returns how many it closed. */
 function closeDueVotes_(tripKey, now) {
   now = now || new Date();
-  var due = voteRows_(tripKey).filter(function (v) { return v.Status === 'Open' && new Date(v.Closes).getTime() <= now.getTime(); });
+  var rows = voteRows_(null);
+  if (!tripKey) noteNextClose_(rows, now.getTime());  // every vote's close is known: due ones close below
+  var due = rows.filter(function (v) {
+    return (!tripKey || v.Trip === tripKey) && v.Status === 'Open' && new Date(v.Closes).getTime() <= now.getTime();
+  });
   if (!due.length) return 0;
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -140,7 +171,7 @@ function settleTies_(trip, votes) {
 
 /** Trigger: Triggers > Add trigger > closeVotes, time-driven, every 5 or 10 minutes. */
 function closeVotes() {
-  try { closeDueVotes_(null); } catch (err) { logError_(err, { fn: 'closeVotes' }); }
+  try { if (voteCheckNeeded_(Date.now())) closeDueVotes_(null); } catch (err) { logError_(err, { fn: 'closeVotes' }); }
 }
 
 /** The trip's votes for the page: open ones, ties and those closed in the last 2 days. */
@@ -184,6 +215,7 @@ function startVote(key, cred, from, text, closes) {
   var vid = 'V' + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase();
   membersAppend_('Votes', { 'Vote': vid, 'Trip': trip.key, 'Question': text, 'Options': JSON.stringify(VOTE_OPTIONS),
     'Created by': from, 'Created': new Date().toISOString(), 'Closes': when.toISOString(), 'Status': 'Open', 'Result': '', 'Inbox row': row });
+  PropertiesService.getScriptProperties().deleteProperty(VOTES_NEXT_KEY);  // the trigger reads the sheet next time
   return JSON.stringify({ inbox: inboxFor_(trip, inboxRows_(id), from), vote: vid });
 }
 
