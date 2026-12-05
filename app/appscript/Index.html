@@ -267,6 +267,28 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .gtk-row:first-child { border-top: 0; padding-top: 2px; }
 .gtk-row .i { font-size: 20px; width: 28px; text-align: center; flex: none; }
 .gtk-row b { color: var(--ink); font-weight: 600; }
+/* visa and entry (JY 4 Dec 2026) */
+.ent { border-top: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 2px; }
+.ent-visa { font-size: 13px; line-height: 1.45; }
+.ent-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; }
+.ent-h b { color: var(--ink); font-weight: 600; }
+.ent-pill { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
+.ent-pill.open { background: var(--persimmon-soft); color: var(--persimmon); }
+.ent-who { margin: 0; font-size: 12px; color: var(--ink-3); }
+.ent-who:empty { display: none; }
+.ent-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.ent-b { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.ent-b.on { background: var(--good-soft); color: var(--good); border-color: transparent; }
+.ent-foot { margin: 6px 0 0; font-size: 12px; }
+.ent-nudge { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; border-radius: var(--r); padding: 10px 12px; background: var(--persimmon-soft); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; margin-bottom: 10px; }
+.ent-fs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
+.ent-f { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; min-width: 0; }
+.ent-f.wide { grid-column: 1 / -1; }
+.ent-f span { overflow-wrap: anywhere; min-width: 0; }
+.ent-f small { display: block; font-size: 11px; color: var(--ink-3); }
+.ent-f .bk-btn { min-height: 32px; flex: none; }
+ width: 100%; box-sizing: border-box; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; font: inherit; background: var(--surface); color: var(--ink); }
+.sheet-in { max-height: 88vh; overflow-y: auto; }
 .ppl { display: flex; flex-wrap: wrap; gap: 8px; }
 .ppl .av { width: 40px; height: 40px; border-radius: 20px; background: var(--chip); color: var(--on-chip); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
 .ppl .av.me { background: var(--duck); color: var(--on-duck); }
@@ -399,6 +421,21 @@ body.has-saved .top .eyebrow, body.has-saved .top h1, body.has-saved .top .sub {
 .sv-picks { display: flex; flex-direction: column; }
 .sv-pk { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); font-weight: 600; }
 .sv-pk input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); }
+/* My saved places (task 43 part 2): Me > Your places, and Start a trip's Welcome back card */
+.ms-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.ms-tag { padding: 6px 12px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.ms-city > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; }
+.ms-city > summary::-webkit-details-marker { display: none; }
+.ms-city > summary b { font-size: 18px; }
+.ms-city > summary .ms-trip { font-size: 13px; color: var(--ink-3); text-align: right; }
+.ms-city > summary small { grid-column: 1 / -1; font-size: 13px; color: var(--ink-3); }
+.ms-city > summary small::after { content: '›'; float: right; font-size: 20px; line-height: 14px; transition: transform .2s; }
+.ms-city[open] > summary small::after { transform: rotate(90deg); }
+.ms-list { display: flex; flex-direction: column; margin-top: 6px; }
+.ms-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.pill.ms-been { background: var(--good-soft); color: var(--good); }
+.pill.ms-not { background: var(--accent-soft); color: var(--amber); }
+.pill.ms-plan { background: var(--surface-2); color: var(--ink-2); }
 
 /* chat bar: just above the tab bar */
 body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(safe-area-inset-bottom, 0px) + 24px); }
@@ -565,8 +602,10 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .gp .av.dash { background: transparent; border: 1.5px dashed var(--ink-3); color: var(--ink-3); font-size: 18px; }
 .gp[aria-pressed="true"] .av { background: var(--duck); color: var(--on-duck); border-color: var(--duck); }
 .gp .gn { font-size: 12px; font-weight: 600; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stepper { display: inline-flex; align-items: center; gap: 12px; }
-.stepper b { min-width: 2ch; text-align: center; font-size: 20px; }
+.gift-amt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gift-amt label { font-weight: 600; }
+.wal-f .gift-amt input { width: 5.5em; text-align: center; font-size: 20px; padding: 6px 8px; }
+.gift-pre { display: flex; flex-wrap: wrap; gap: 8px; }
 .vote { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .vote-k { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
 .vote-k .when { color: var(--amber); }
@@ -739,6 +778,12 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .st-ph { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
 .st-pr { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em; gap: 8px; }
 .st-lab { text-transform: uppercase; text-align: center; }
+.st-wb { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 18px; background: var(--accent-soft); color: var(--ink); }
+.st-wb b { font-size: 18px; }
+.st-sv { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.st-sv input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ink); }
+.st-sv b { display: block; }
+.st-sv small { display: block; font-size: 14px; color: var(--ink-3); }
 .st-sum { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
 .st-chk { display: flex; gap: 8px; align-items: center; font-size: 15px; }
 .st-chk input { width: auto !important; }
@@ -1575,7 +1620,7 @@ function startApp(DATA) {
     else if (d.items.length) meta.push('<span class="meta ducks">' + DUCKS('kids', 13) + 'All set</span>');
     var h = '<section class="dayhead"><h2>' + esc(d.weekday) + ', ' + esc(d.label) + '</h2>' +
       '<div class="daymeta"><span class="meta">Day ' + (idx + 1) + ' of ' + days.length + '</span>' + meta.join('') + '</div></section>';
-    h = draftCard() + h + changesCard(d);
+    h = draftCard() + entryNudge() + h + changesCard(d);
     var vms = d.items.map(prepItem);
     // a saved pick suggested for this stop (task 43): a Switch? pill on its card
     vms.forEach(function (vm, k) { if (svSwitches(d.label, d.items[k].name).length) vm.sw = d.label; });
@@ -1646,7 +1691,7 @@ function startApp(DATA) {
         '<button type="button" class="linkbtn ov-more" data-ovmore>' + (state.ovMore ? 'Show less' : 'More about this trip') + '</button>';
     }
     h += '</section>';
-    h += weatherHtml() + goodToKnowHtml();
+    h += weatherHtml() + goodToKnowHtml() + entryHtml();
     return h;
   }
 
@@ -2159,6 +2204,267 @@ function startApp(DATA) {
       '<div class="gtk">' + rows.map(function (r) {
       return '<div class="gtk-row"><span class="i" aria-hidden="true">' + r[0] + '</span><span>' + r[1] + '</span></div>';
     }).join('') + '</div></section>';
+  }
+  /* ---------- Visa and entry (JY 4 Dec 2026): what each country on the trip, and the trip home, needs before
+     landing, for a Singapore passport (others get a check-the-rules link). Each arrival form gets its official link,
+     when it opens, a Fill-in helper with copy buttons for what the app already knows (flight, dates, hotel), and a Done tick per traveller (getEntry / setEntry, Entry.js).
+     Nothing is filled in or sent to an official site for anyone: none has an API or prefill link (checked 4 Dec 2026).
+     Rules checked on 4 Dec 2026; keep ENTRY_CHECKED in step when the table changes. ---------- */
+  var ENTRY_CHECKED = '4 Dec 2026';
+  var ENTRY_OTHER = 'https://www.iatatravelcentre.com/';
+  // form: { id, name, url, open: days before landing it opens (0 = any time before you fly), note, sgFree: Singapore
+  // passports skip it, only: a regex the city must match, ok: approval to get before flying (not an arrival card) }
+  var ENTRY = [
+    { re: /japan|kansai|osaka|kyoto|tokyo|hokkaido|okinawa|sapporo|fukuoka|nagoya|nara|kobe/, n: 'Japan', sg: 'Visa-free for up to 90 days.',
+      form: { id: 'jp-vjw', name: 'Visit Japan Web', url: 'https://www.vjw.digital.go.jp/', open: 0, note: 'One QR code for immigration and customs. One account can add up to 10 family members.' } },
+    { re: /korea|seoul|busan|jeju|incheon/, n: 'South Korea', sg: 'Visa-free for up to 90 days. No K-ETA needed until 31 Dec 2027.',
+      form: { id: 'kr-arrival', name: 'Korea e-Arrival Card', url: 'https://www.e-arrivalcard.go.kr/', open: 3, note: 'One phone can file for up to 9 people.' } },
+    { re: /taiwan|taipei|kaohsiung|taichung|tainan/, n: 'Taiwan', sg: 'Visa-free for up to 30 days.',
+      form: { id: 'tw-arrival', name: 'Taiwan Arrival Card', url: 'https://twac.immigration.gov.tw/', open: 2, note: 'One phone can add up to 10 travellers.' } },
+    { re: /hong kong/, n: 'Hong Kong', sg: 'Visa-free for up to 90 days. No arrival card any more.' },
+    { re: /china|beijing|shanghai|chengdu|guangzhou|shenzhen|xi'?an|hangzhou|chongqing/, n: 'China', sg: 'Visa-free for up to 30 days.',
+      form: { id: 'cn-arrival', name: 'China Online Arrival Card', url: 'https://s.nia.gov.cn/ArrivalCardFillingPhone/', open: 0, note: 'Also in the NIA 12367 app and WeChat or Alipay.' } },
+    { re: /thailand|bangkok|phuket|chiang|krabi|samui|pattaya|hua hin/, n: 'Thailand', sg: 'Visa-free for up to 30 days (since 15 Sep 2026).',
+      form: { id: 'th-tdac', name: 'Thailand Digital Arrival Card (TDAC)', url: 'https://tdac.immigration.go.th/', open: 3, note: '' } },
+    { re: /malaysia|kuala lumpur|penang|langkawi|malacca|melaka|johor|sabah|kota kinabalu|ipoh|genting/, n: 'Malaysia', sg: 'Visa-free for up to 30 days.',
+      form: { id: 'my-mdac', name: 'Malaysia Digital Arrival Card (MDAC)', url: 'https://imigresen-online.imi.gov.my/mdac/main', open: 3, sgFree: 1, note: 'Singapore passports don\'t need it.' } },
+    { re: /indonesia|bali|batam|bintan|jakarta|lombok|yogyakarta|bandung/, n: 'Indonesia', sg: 'Visa-free for up to 30 days.',
+      form: { id: 'id-allindonesia', name: 'All Indonesia arrival card', url: 'https://allindonesia.imigrasi.go.id/', open: 3, note: 'One form for immigration, customs and health. Also in the All Indonesia app. Ferries to Batam and Bintan need it too.' } },
+    { re: /vietnam|danang|da nang|hoi an|hanoi|saigon|ho chi minh|nha trang|phu quoc|hue|ha long|dalat|da lat/, n: 'Vietnam', sg: 'Visa-free for up to 30 days. Longer needs an e-visa (evisa.gov.vn).',
+      form: { id: 'vn-sgn', name: 'Vietnam pre-arrival declaration', url: 'https://prearrival.immigration.gov.vn/', open: 3, only: /saigon|ho chi minh|hcmc/, note: 'Only when landing in Ho Chi Minh City for now.' } },
+    { re: /philippines|manila|cebu|boracay|palawan|bohol|siargao/, n: 'Philippines', sg: 'Visa-free for up to 30 days.',
+      form: { id: 'ph-etravel', name: 'Philippines eTravel', url: 'https://etravel.gov.ph/', open: 3, note: '' } },
+    { re: /united kingdom|\buk\b|england|london|scotland|edinburgh|manchester|wales/, n: 'United Kingdom', sg: 'No visa, but an approved UK ETA is needed before you fly.',
+      form: { id: 'gb-eta', name: 'UK ETA', url: 'https://www.gov.uk/eta', open: 0, ok: 1, note: '£20 each, children too. Apply in the UK ETA app. Usually minutes, allow 3 working days. Lasts 2 years.' } },
+    { re: /france|paris|italy|rome|milan|venice|florence|spain|madrid|barcelona|portugal|lisbon|germany|berlin|munich|austria|vienna|netherlands|amsterdam|belgium|brussels|switzerland|zurich|geneva|iceland|norway|finland|sweden|denmark|greece|athens|czech|prague|hungary|budapest|poland|croatia|europe/,
+      n: 'Europe (Schengen)', sg: 'Visa-free for up to 90 days in any 180. Fingerprints and a photo at the border (EES), nothing to fill in. ETIAS isn\'t needed yet.' },
+    { re: /australia|sydney|melbourne|perth|brisbane|adelaide|gold coast|cairns/, n: 'Australia', sg: 'Needs an Australian ETA before you fly.',
+      form: { id: 'au-eta', name: 'Australian ETA', url: 'https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/electronic-travel-authority-601', open: 0, ok: 1, note: 'Apply in the Australian ETA app.' } },
+    { re: /new zealand|auckland|queenstown|christchurch|wellington|rotorua/, n: 'New Zealand', sg: 'Needs an NZeTA before you fly.',
+      form: { id: 'nz-eta', name: 'NZeTA', url: 'https://www.immigration.govt.nz/nzeta', open: 0, ok: 1, note: 'Apply in the NZeTA app. Allow 3 days.' } },
+    { re: /usa|united states|america|new york|california|hawaii|los angeles|san francisco|las vegas/, n: 'United States', sg: 'Needs an approved ESTA before you fly.',
+      form: { id: 'us-esta', name: 'ESTA', url: 'https://esta.cbp.dhs.gov/', open: 0, ok: 1, note: 'Apply at least 3 days before.' } },
+    { re: /canada|vancouver|toronto|montreal|banff/, n: 'Canada', sg: 'Needs an eTA before you fly (by air).',
+      form: { id: 'ca-eta', name: 'Canada eTA', url: 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/eta.html', open: 0, ok: 1, note: '' } }
+  ];
+  // coming home: everyone arriving in Singapore by air or sea files it, Singaporeans too (only land crossings skip it)
+  var ENTRY_HOME = { id: 'sg-sgac', name: 'SG Arrival Card', url: 'https://eservices.ica.gov.sg/sgarrivalcard/', open: 3, note: 'Everyone flying or sailing in files it, Singaporeans too. Also in the MyICA app.' };
+  function entryCountry(txt) { for (var i = 0; i < ENTRY.length; i++) if (ENTRY[i].re.test(txt)) return ENTRY[i]; return null; }
+  // the countries the trip goes to, in order, with the day it lands in each and the city text (for "only" forms)
+  function entryStops() {
+    var out = [], first = days[0], last = days[days.length - 1], PK = wxPicked();
+    if (!first) return out;
+    if (PK && PK.list.length > 1) {
+      PK.list.slice().sort(function (a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; }).forEach(function (c) {
+        var txt = stopText(c), E = entryCountry(txt), prev = out[out.length - 1];
+        if (prev && (E ? prev.E === E : wxNorm(prev.name) === wxNorm(c.country || c.loc))) { prev.to = c.to; prev.txt += ' ' + txt; return; }
+        out.push({ E: E, name: E ? E.n : (c.country || c.loc), from: c.from, to: c.to, txt: txt });
+      });
+    } else {
+      var txt = ((META.place || '') + ' ' + (META.name || '')).toLowerCase(), E = entryCountry(txt);
+      if (!E && /singapore/.test(txt)) return out;
+      out.push({ E: E, name: E ? E.n : (META.place || ''), from: first.date, to: last.date, txt: txt });
+    }
+    // the first country starts on day 1 (the flight there), whatever night the first hotel is
+    if (out.length) out[0].from = first.date;
+    return out.filter(function (s) { return s.name; });
+  }
+  function entryHome() { return localFx().base === 'SGD'; }
+  function entryFormFor(s) {
+    var f = s.E && s.E.form;
+    return f && (!f.only || f.only.test(s.txt)) ? f : null;
+  }
+  // every form the trip needs, in order, with its landing date: { f, s (stop or null for home), at }
+  function entryForms() {
+    var out = [];
+    entryStops().forEach(function (s) { var f = entryFormFor(s); if (f) out.push({ f: f, s: s, at: s.from }); });
+    if (entryHome() && days.length) out.push({ f: ENTRY_HOME, s: null, at: days[days.length - 1].date });
+    return out;
+  }
+  var entryLoading = false;
+  function loadEntry() {
+    if (entryLoading || !CAN_RUN || !window.__tripCred || DATA.demo) return;
+    entryLoading = true;
+    callServer('getEntry', [window.__tripKey || META.key, window.__tripCred],
+      function (json) { entryLoading = false; state.entry = JSON.parse(json); if (state.tab === 'group' || state.tab === 'plan') render(); },
+      function () { entryLoading = false; state.entry = state.entry || { passports: {}, done: {}, failed: true }; });
+  }
+  function entryPassport(n) { var E = state.entry; return (E && E.passports && E.passports[n]) || 'SG'; }
+  function entryDone(n, id) { var E = state.entry, d = E && E.done && E.done[n]; return !!(d && d[id]); }
+  // who a form is for: travellers on a passport that needs it
+  function entryWho(f) { return travellers().filter(function (n) { return !(f.sgFree && entryPassport(n) === 'SG'); }); }
+  function entryDate(iso) { return fmtDay(iso).replace(/ \d{4}$/, ''); }
+  // the Details sheet's one line, short and plain (JY 4 Dec 2026): "Your trip details, all in one place. Open until you land on 6 Dec."
+  function entryWhen(x, today) {
+    var f = x.f, opens = f.open ? isoAdd(x.at, -f.open) : null, n = dayDiff(today, x.at);
+    var land = n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'on ' + entryDate(x.at).replace(' ', '\u00a0');
+    if (f.ok) return 'Apply before you fly ' + land + '. Allow 3 days.';
+    if (opens && today < opens) return 'Fill it in from ' + entryDate(opens).replace(' ', '\u00a0') + ', ' + f.open + ' days before you land.';
+    return 'Fill it in anytime before you land ' + land + '.';
+  }
+  function entryOpenNow(x, today) { var o = x.f.open ? isoAdd(x.at, -x.f.open) : null; return !x.f.ok && o && today >= o && today <= x.at; }
+  // the short status beside a form's name: Open now / Opens 5 Dec / Any time / Before you fly
+  function entryPill(x, today) {
+    var f = x.f, opens = f.open ? isoAdd(x.at, -f.open) : null;
+    if (f.ok) return ['Before you fly', ''];
+    if (!opens) return ['Any time', ''];
+    return today < opens ? ['Opens ' + entryDate(opens), ''] : ['Open now', ' open'];
+  }
+  /* Compact layout (JY 4 Dec 2026, "clear but less space"): one line per country with the passport date folded in,
+     then one card per form: name and status on one line, who's done on the next, three small buttons. When it opens
+     and the notes moved into the Fill-in helper. */
+  function entryHtml() {
+    var first = days[0], last = days[days.length - 1], today = tokyoToday();
+    if (!first || today > last.date) return '';
+    if (state.entry === undefined) { state.entry = null; loadEntry(); }
+    var stops = entryStops(), forms = entryForms(), names = travellers(), mine = meOk() ? entryPassport(state.me) : 'SG';
+    var others = names.filter(function (n) { return entryPassport(n) !== 'SG'; });
+    if (!stops.length && !forms.length) return '';
+    var lines = stops.map(function (s) {
+      var visa = s.E ? (mine === 'SG' ? s.E.sg : 'visa rules depend on your passport.') : 'check the visa rules for your passport.';
+      var chk = mine !== 'SG' || !s.E || others.length;
+      return '<b>' + esc(s.name) + '</b>: ' + esc(visa) + (s.E && mine === 'SG' && others.length ? ' ' + esc(andList(others)) + ': check theirs.' : '') +
+        (chk ? ' <a href="' + ENTRY_OTHER + '" target="_blank" rel="noopener">Check by passport</a>' : '');
+    });
+    lines.push('Passports valid to at least <b>' + esc(fmtDay(isoAdd(last.date, 183))) + '</b> (6 months after you land).');
+    var h = '<section class="section" id="entry"><div class="sec-h"><h3>Visa and entry</h3><span class="hint" style="margin:0">Checked ' + ENTRY_CHECKED + '</span></div>' +
+      '<div class="gtk-row ent-visa"><span class="i" aria-hidden="true">🛂</span><span>' + lines.join('<br>') + '</span></div>';
+    forms.forEach(function (x) {
+      if (x.at < today) return;
+      var f = x.f, who = entryWho(f);
+      if (!who.length && names.length) return;
+      var done = who.filter(function (n) { return entryDone(n, f.id); }), todo = who.filter(function (n) { return !entryDone(n, f.id); });
+      var meIn = meOk() && who.indexOf(state.me) > -1, meDone = meIn && entryDone(state.me, f.id), pill = entryPill(x, today);
+      var whoTxt = state.entry && names.length ? (done.length ? '✓ ' + esc(andList(done)) : '') + (done.length && todo.length ? ' · ' : '') + (todo.length ? 'To do: ' + esc(andList(todo)) : '') : '';
+      h += '<div class="ent' + (pill[1] && !meDone ? ' open' : '') + '"><div class="ent-h"><b>' + esc(f.name) + '</b><span class="ent-pill' + pill[1] + '">' + esc(pill[0]) + '</span></div>' +
+        '<p class="ent-who">' + (x.s ? '' : 'Coming home' + (whoTxt ? ' · ' : '')) + whoTxt + '</p>' +
+        '<div class="ent-acts"><a class="ent-b" href="' + esc(f.url) + '" target="_blank" rel="noopener">Official site ↗</a>' +
+        '<button type="button" class="ent-b" data-entry-fill="' + esc(f.id) + '">Details</button>' +
+        (meIn && CAN_RUN && !DATA.demo && state.entry ? '<button type="button" class="ent-b' + (meDone ? ' on' : '') + '" data-entry-done="' + esc(f.id) + '" aria-pressed="' + meDone + '">' + (meDone ? '✓ Done' : 'Mark done') + '</button>' : '') +
+        '</div></div>';
+    });
+    h += '<p class="hint ent-foot">Free on the official sites; look-alikes charge fees. ' +
+      (meOk() ? 'Passport: ' + (mine === 'SG' ? 'Singapore' : 'another country') + (CAN_RUN && !DATA.demo && state.entry ? ' <button type="button" class="linkbtn" data-entry-pass>Change</button>' : '') :
+        'Pick your name in <a href="#me" data-go="me">Me</a> to tick forms.') + '</p>';
+    return h + '</section>';
+  }
+  // the Plan's nudge when a form I still have to do is open (the 3 days before landing)
+  // the Plan's reminder shows at most a week before landing (JY 4 Dec 2026): from when the form opens, or 7 days before
+  // for forms with no window and approvals to get before flying
+  function entryNudgeOn(x, today) {
+    var wk = isoAdd(x.at, -7), o = x.f.open ? isoAdd(x.at, -x.f.open) : wk;
+    return today >= (o > wk ? o : wk) && today <= x.at;
+  }
+  function entryNudge() {
+    if (!meOk() || !state.entry) return '';
+    var today = tokyoToday();
+    var x = entryForms().filter(function (y) { return entryNudgeOn(y, today) && entryWho(y.f).indexOf(state.me) > -1 && !entryDone(state.me, y.f.id); })[0];
+    if (!x) return '';
+    return '<button type="button" class="ent-nudge" data-go="group" data-entry-go>🛂 <span><b>' + esc(x.f.name) + '</b>. ' + esc(entryWhen(x, today)) + '</span></button>';
+  }
+  function entryFlight(at, home) {
+    var legs = flightLegs((DATA.trip || {}).flights || []);
+    function legDay(l) { return dateOf((l.arr || l.dep || l.single).date); }
+    var hit = legs.filter(function (l) { return legDay(l) === at; })[0] || legs.filter(function (l) { return legDay(l) === isoAdd(at, -1); })[0] ||
+      (home ? legs[legs.length - 1] : legs[0]);
+    if (!hit) return null;
+    var txt = hit.code || ((hit.single || {}).name + ' ' + ((hit.single || {}).detail || '')), m = /\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/.exec(txt);
+    var F = hit.single || hit.arr, from = hit.dep ? airport(hit.dep.name) : '', to = hit.arr ? airport(hit.arr.name) : '';
+    return { no: m ? m[1] + m[2] : '', from: from, to: to, time: (hit.arr || hit.single || {}).time || '', ferry: hit.ferry || FERRY_RE.test(txt + ' ' + (F && F.name || '')) };
+  }
+  function entryHotel(s) {
+    var hs = ((DATA.trip || {}).hotels || []).filter(function (x) { var d = dateOf(x.date); return d && d >= s.from && d <= s.to; });
+    return hs[0] || ((DATA.trip || {}).hotels || [])[0] || null;
+  }
+  // only the long ones get a Copy button (hotel name, address, phone; JY 4 Dec 2026): the rest are quicker to type
+  function entryRow(label, val, copy) {
+    if (!val) return '';
+    return '<div class="ent-f' + (copy ? ' wide' : '') + '"><span><small>' + esc(label) + '</small>' + esc(val) + '</span>' +
+      (copy ? '<button type="button" class="bk-btn" data-copy="' + esc(val) + '">' + icon('copy', 15) + 'Copy</button>' : '') + '</div>';
+  }
+  /* A hotel's street address and phone when the plan doesn't give them: OpenStreetMap's free place search (Nominatim,
+     no key, called from the phone; only the hotel name and country are sent), kept on the phone (`jf-place-<name>`).
+     The sheet redraws when it arrives if it is still open. Returns {a, p} ('' for what wasn't found), or 0 while looking. */
+  function entryPlace(name, where, id) {
+    var A = state.entryAddr = state.entryAddr || {}, k = 'jf-place-' + name.toLowerCase();
+    if (A[name] === undefined) { try { var c = JSON.parse(store(k) || 'null'); if (c && typeof c === 'object') A[name] = c; } catch (e) {} }
+    if (A[name] !== undefined) return A[name];
+    A[name] = 0;
+    if (!window.fetch) return (A[name] = { a: '', p: '' });
+    getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&extratags=1&accept-language=en&q=' + encodeURIComponent(name + (where && !/europe/i.test(where) ? ', ' + where : ''))).then(function (r) {
+      var x = r && r[0] || {}, d = String(x.display_name || ''), parts = d ? d.split(', ') : [], t = x.extratags || {};
+      if (parts.length > 2 && wxNorm(parts[0]) === wxNorm(name)) parts.shift();
+      return { a: parts.join(', '), p: String(t.phone || t['contact:phone'] || '').split(';')[0].trim() };
+    }).catch(function () { return null; }).then(function (v) {
+      A[name] = v || { a: '', p: '' };
+      if (v) store(k, JSON.stringify(v));  // a failed call isn't kept, so the next visit tries again
+      var sh = document.getElementById('sheet');
+      if (sh && !sh.hidden && sh.querySelector('[data-entry-sheet="' + id + '"]')) entryFillSheet(id);
+    });
+    return 0;
+  }
+  function entryFillSheet(id) {
+    var x = entryForms().filter(function (y) { return y.f.id === id; })[0];
+    if (!x) return;
+    var f = x.f, s = x.s, h = '<h3 data-entry-sheet="' + esc(id) + '">' + esc(f.name) + '</h3><p class="hint">Your trip details, all in one place. ' + esc(entryWhen(x, tokyoToday())) + (f.note ? ' ' + esc(f.note) : '') + '</p>';
+    h += '<a class="btn primary" style="justify-content:center" href="' + esc(f.url) + '" target="_blank" rel="noopener">Open the official site</a><div class="ent-fs">';
+    if (s) {
+      var fl = entryFlight(s.from, false), ho = entryHotel(s), b = (ho && ho.book) || {}, n = nights(s.from, s.to) + 1;
+      h += entryRow('Arrival date', fmtDay(s.from)) +
+        (fl ? entryRow(fl.ferry ? 'Ferry' : 'Flight number', fl.no) + entryRow('Arriving at', fl.to) + entryRow('From', fl.from) : '') +
+        entryRow('Length of stay', n + (n === 1 ? ' day' : ' days')) + entryRow('Purpose', 'Holiday (tourism)');
+      var out = entryStops().filter(function (y) { return y.from > s.from; })[0], back = out ? out.from : days[days.length - 1].date;
+      var fo = entryFlight(back, !out);
+      h += entryRow('Leaving on', fmtDay(back)) + (fo ? entryRow('Leaving by', fo.no) : '')
+      if (ho) {
+        // the booking's "Address (local):" and phone lines, else looked up from the hotel's name (JY 5 Dec 2026).
+        // Phone always shows, so people know to find it if neither has one.
+        var pl = b.address && b.phone ? null : entryPlace(ho.name, s.name, id), wait = pl === 0, mp = '(from the map, check it)';
+        var adr = b.address || (pl && pl.a), ph = b.phone || (pl && pl.p);
+        var look = function (l) { return '<div class="ent-f wide"><span><small>' + l + '</small>Looking it up\u2026</span></div>'; };
+        h += entryRow('Where you stay', ho.name, 1) +
+          (adr ? entryRow(b.address ? 'Address' : 'Address ' + mp, adr, 1) : wait ? look('Address') : '') +
+          (ph ? entryRow(b.phone ? 'Phone' : 'Phone ' + mp, ph, 1) : wait ? look('Phone') :
+            '<div class="ent-f wide"><span><small>Phone</small>Not in the plan. It\u2019s on your booking confirmation.</span></div>');
+      }
+    } else {
+      var fh = entryFlight(x.at, true);
+      h += entryRow('Arrival date', fmtDay(x.at)) + (fh ? entryRow(fh.ferry ? 'Ferry' : 'Flight number', fh.no) + entryRow('Coming from', fh.from) : '');
+    }
+    h += '</div>';
+    sheetOpen(h + '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+  }
+  function entrySet(field, value) {
+    if (!CAN_RUN || DATA.demo || !meOk()) return;
+    callServer('setEntry', [window.__tripKey || META.key, window.__tripCred, state.me, field, value],
+      function (json) { state.entry = JSON.parse(json); render(); },
+      function (err) { state.toast = (/viewonly/.test(String(err && err.message)) ? 'Viewers can\'t tick forms.' : "Couldn't save that. Try again.") + refT(err); render(); });
+  }
+  function entryClick(e) {
+    var t = e.target.closest('[data-entry-fill]');
+    if (t) { entryFillSheet(t.getAttribute('data-entry-fill')); return true; }
+    t = e.target.closest('[data-entry-done]');
+    if (t) {
+      var id = t.getAttribute('data-entry-done'), on = !entryDone(state.me, id);
+      // show it straight away; the server's answer replaces it
+      var E = state.entry; E.done = E.done || {}; E.done[state.me] = E.done[state.me] || {};
+      if (on) E.done[state.me][id] = tokyoToday(); else delete E.done[state.me][id];
+      render(); entrySet('done:' + id, on ? '1' : ''); return true;
+    }
+    if (e.target.closest('[data-entry-pass]')) {
+      sheetOpen('<h3>Your passport</h3><p class="hint">Visa rules and some forms depend on it. Only the country is saved, for the group to see.</p>' +
+        '<button type="button" class="btn primary" style="justify-content:center" data-entry-pass-set="SG">Singapore</button>' +
+        '<button type="button" class="btn" style="justify-content:center" data-entry-pass-set="XX">Another country</button>' +
+        '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Not now</button>');
+      return true;
+    }
+    t = e.target.closest('[data-entry-pass-set]');
+    if (t) {
+      var v = t.getAttribute('data-entry-pass-set'), P = state.entry.passports = state.entry.passports || {};
+      if (v === 'SG') delete P[state.me]; else P[state.me] = v;
+      sheetClose(); render(); entrySet('passport', v); return true;
+    }
+    return false;
   }
   /* ---------- Bookings: flights, hotels and the car (task 5 adds Tonight, check-in and Still to book) ---------- */
   function renderBookings() {
@@ -2787,8 +3093,30 @@ function startApp(DATA) {
   }
   // credits a person can gift: bought ones and ones friends gave them, not welcome or unlimited ones (abuse review, 26 Nov 2026)
   function giftMax() { var W = state.wallet || {}; return W.giftable === undefined ? (W.balance || 0) : W.giftable; }
+  // most a person can gift in one go: what they can gift, and never more than the backend's GIFT_MAX (100)
+  function giftCap() { return Math.max(1, Math.min(100, giftMax() || 1)); }
+  // quick picks under the amount box (JY, 4 Dec 2026): 1, 5, 10, 25 (wallet packs are 10, 25 and 60), any above
+  // the cap left out, then "All N" for the cap itself when it isn't already one of them
+  function giftPresets() {
+    var cap = giftCap(), out = [1, 5, 10, 25].filter(function (v) { return v < cap; });
+    out.push(cap); return out;
+  }
+  function giftPresetHtml(n) {
+    var cap = giftCap();
+    return giftPresets().map(function (v) {
+      return '<button type="button" class="chip" data-gift-pre="' + v + '" aria-pressed="' + (n === v) + '">' + (v === cap && cap > 1 ? 'All ' + v : v) + '</button>';
+    }).join('');
+  }
+  // the amount box: whole numbers only, never above the cap (a bigger number is brought down to it as it's typed)
+  function giftReadN(el) {
+    var raw = String(el.value || '').replace(/[^0-9]/g, ''), cap = giftCap();
+    if (!raw) return 0;
+    var v = Math.min(cap, parseInt(raw, 10) || 0);
+    if (String(v) !== el.value) el.value = v || '';
+    return v;
+  }
   function giftSheet(msg) {
-    var W = state.wallet || {}, n = Math.min(state.giftN || 1, giftMax() || 1);
+    var W = state.wallet || {}, n = Math.min(state.giftN === undefined ? 1 : state.giftN, giftCap());
     state.giftN = n;
     var ppl = W.people || [], pick = state.giftPick || (ppl.length ? '' : 'other');
     sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You can gift ' + credN(giftMax()) +
@@ -2799,8 +3127,9 @@ function startApp(DATA) {
       }).join('') +
       '<button type="button" class="gp" data-gift-p="other" aria-pressed="' + (pick === 'other') + '"><span class="av dash">+</span><span class="gn">Other</span></button></div>' +
       (pick === 'other' ? '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email" value="' + esc(state.giftTo || '') + '" required>' : '') +
-      '<div class="stepper"><button type="button" class="btn" data-gift-n="-1" aria-label="One fewer">−</button><b id="gift-n">' + n + '</b><button type="button" class="btn" data-gift-n="1" aria-label="One more">+</button><span class="hint" style="margin:0">' + (n === 1 ? 'credit' : 'credits') + '</span></div>' +
-      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : 'Gift ' + credN(n)) + '</button>' +
+      '<div class="gift-amt"><label for="gift-n">How many?</label><input id="gift-n" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="3" value="' + (n || '') + '" aria-describedby="gift-cap"><span class="hint" id="gift-cap" style="margin:0">up to ' + giftCap() + '</span></div>' +
+      '<div class="gift-pre" role="group" aria-label="Quick amounts">' + giftPresetHtml(n) + '</div>' +
+      '<button type="submit" id="gift-go" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy || !n ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : n ? 'Gift ' + credN(n) : 'Gift credits') + '</button>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
   }
   // one request is one change (abuse review, 26 Nov 2026). The box doesn't stop typing or cut a paste: sending says so instead
@@ -2947,10 +3276,9 @@ function startApp(DATA) {
       if (state.giftPick === 'other') { var ge1 = document.getElementById('gift-e'); if (ge1) ge1.focus(); }
       return true;
     }
-    if ((el = e.target.closest('[data-gift-n]'))) {
+    if ((el = e.target.closest('[data-gift-pre]'))) {
       var ge = document.getElementById('gift-e'); if (ge) state.giftTo = ge.value;
-      var max = Math.max(1, Math.min(100, giftMax() || 1));
-      state.giftN = Math.max(1, Math.min(max, (state.giftN || 1) + Number(el.getAttribute('data-gift-n')))); giftSheet(); return true;
+      state.giftN = Math.min(giftCap(), Number(el.getAttribute('data-gift-pre')) || 1); giftSheet(); return true;
     }
     if ((el = e.target.closest('[data-wal-pack]'))) {
       if (state.walBusy) return true;
@@ -2971,11 +3299,13 @@ function startApp(DATA) {
   document.addEventListener('submit', function (e) {
     if (!e.target || e.target.id !== 'gift-f') return;
     e.preventDefault();
-    var ge = document.getElementById('gift-e'), n = state.giftN || 1, to;
+    var ge = document.getElementById('gift-e'), gn = document.getElementById('gift-n'), n = gn ? giftReadN(gn) : (state.giftN || 1), to;
+    state.giftN = n;
     if (state.giftPick && state.giftPick !== 'other') to = 'p:' + state.giftPick;
     else { to = ge ? (ge.value || '').trim() : ''; state.giftTo = to; }
     if (!state.giftPick && !to) { giftSheet('Pick someone first.'); return; }
     if (!to) { giftSheet('Type their email.'); return; }
+    if (!n) { giftSheet('Type how many credits to gift.'); return; }
     state.walBusy = true; giftSheet();
     callServer('giftCredits', [window.__tripKey || META.key, window.__tripCred, to, n],
       function (json) {
@@ -2987,7 +3317,109 @@ function startApp(DATA) {
       function (err) { state.walBusy = false; giftSheet(walErr(err, 'Couldn\'t send the gift. Try again.')); });
   });
 
+  /* ---------- My saved places (task 43 part 2) ----------
+     Each person's own saves from every trip (the Members sheet's Saves tab, by email; Saves.js), under Me > Your places.
+     Signed in only, and only ever the person's own. Read once per page (mySaves), grouped by country and city. */
+  var MS_PILL = { 'Been': ['ms-been', 'Been'], 'Planned': ['ms-plan', 'In the plan'], 'Not tried': ['ms-not', 'Not tried'] };
+  function msToken() { var B = DATA.boot; return B && B.st && ME() ? B.st : ''; }
+  function loadMySaves() {
+    state.mySaves = null; state.msErr = '';
+    callServer('mySaves', [msToken()], function (json) { state.mySaves = JSON.parse(json); if (state.tab === 'me') render(); },
+      function (err) { state.mySaves = false; state.msErr = 'Couldn\'t read your saves.' + refT(err); if (state.tab === 'me') render(); });
+  }
+  function msCount(list) {
+    var cities = {}, not = 0;
+    list.forEach(function (x) { cities[(x.country + '|' + x.city).toLowerCase()] = 1; if (x.status !== 'Been') not++; });
+    return { n: list.length, cities: Object.keys(cities).length, not: not };
+  }
+  function msSummary() {
+    var S = state.mySaves;
+    if (!S) return S === false ? 'Couldn\'t read them just now' : 'Places and food you\'ve saved on every trip';
+    var c = msCount(S.saves || []);
+    if (!c.n) return 'Nothing saved yet';
+    return c.n + ' saved · ' + c.cities + (c.cities === 1 ? ' city' : ' cities') + ' · ' + c.not + ' not tried yet';
+  }
+  var MS_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function msMonth(iso) { return iso ? MS_MON[Number(iso.slice(5, 7)) - 1] + ' ' + iso.slice(0, 4) : ''; }
+  function renderMySaves() {
+    var S = state.mySaves, f = state.msF || 'all';
+    var h = '<section class="dayhead"><h2>My saved places</h2><div class="daymeta"><span class="meta">Only you see these</span>' +
+      '<button type="button" class="linkbtn" data-ms-back>Back to Me</button></div></section>' +
+      (state.msMsg ? '<p class="hint" role="status">' + esc(state.msMsg) + '</p>' : '');
+    state.msMsg = '';
+    if (S === null || S === undefined) return h + '<section class="section"><p class="hint">Reading your saves from every trip…</p></section>';
+    if (S === false) return h + '<section class="section"><p class="hint">' + esc(state.msErr) + '</p><button type="button" class="btn" data-ms-retry style="align-self:flex-start">Try again</button></section>';
+    var all = S.saves || [];
+    if (!all.length) return h + '<section class="section"><div class="empty-duck">' + DUCKS('pair', 28) + '<p class="hint">Nothing saved yet. Send a screenshot, a link or a note about somewhere to go or eat with + in the chat bar. ' +
+      'What you send lands in the trip\'s Saved lists and here, so it follows you to the next trip.</p></div></section>';
+    if (S.likes && S.likes.length) h += '<section class="section"><h3>What your saves say</h3><div class="ms-tags">' + S.likes.map(function (t) { return '<span class="ms-tag">' + esc(t) + '</span>'; }).join('') +
+      '</div><p class="hint">Used when you start a trip or ask us to plan one.</p></section>';
+    var been = all.filter(function (x) { return x.status === 'Been'; }).length;
+    h += '<div class="seg" role="group" aria-label="Show">' + [['all', 'All · ' + all.length], ['not', 'Not tried · ' + (all.length - been)], ['been', 'Been · ' + been]].map(function (o) {
+      return '<button type="button" data-ms-f="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+    var list = all.filter(function (x) { return f === 'all' || (f === 'been') === (x.status === 'Been'); });
+    if (!list.length) return h + '<section class="section"><p class="hint">' + (f === 'been' ? 'None marked Been yet.' : 'You\'ve been to every place you saved.') + '</p></section>';
+    // countries, then cities, in the order of their newest save
+    var countries = [], byC = {};
+    list.forEach(function (x) {
+      var c = x.country || 'Elsewhere', k = (x.city || x.tripName || 'Other').toLowerCase();
+      if (!byC[c]) { byC[c] = { order: [], cities: {} }; countries.push(c); }
+      if (!byC[c].cities[k]) { byC[c].cities[k] = { name: x.city || x.tripName || 'Other', items: [] }; byC[c].order.push(k); }
+      byC[c].cities[k].items.push(x);
+    });
+    var first = true;
+    countries.forEach(function (c) {
+      h += '<h2 class="subhead">' + esc(c) + '</h2>';
+      byC[c].order.forEach(function (k) {
+        var city = byC[c].cities[k], items = city.items, food = items.filter(function (x) { return x.kind === 'Food'; }).length;
+        var trips = [], not = items.filter(function (x) { return x.status !== 'Been'; }).length;
+        items.forEach(function (x) { var t = [x.tripName, msMonth(x.tripStart)].filter(Boolean).join(', '); if (t && trips.indexOf(t) < 0) trips.push(t); });
+        h += '<details class="section ms-city"' + (first ? ' open' : '') + '><summary><b>' + esc(city.name) + '</b><span class="ms-trip">' + esc(trips.slice(0, 2).join(' · ')) + '</span>' +
+          '<small>' + [food ? food + ' food' : '', items.length - food ? (items.length - food) + ((items.length - food) === 1 ? ' place' : ' places') : '', not ? not + ' not tried' : ''].filter(Boolean).join(' · ') + '</small></summary><div class="ms-list">' +
+          items.map(function (x) {
+            var pl = MS_PILL[x.status] || MS_PILL['Not tried'];
+            return '<button type="button" class="ms-row" data-ms-item="' + esc(x.id) + '"><span>' + esc(x.name) + '</span><span class="pill ' + pl[0] + '">' + pl[1] + '</span></button>';
+          }).join('') + '</div></details>';
+        first = false;
+      });
+    });
+    return h;
+  }
+  function msItem(id) { return ((state.mySaves && state.mySaves.saves) || []).filter(function (x) { return x.id === id; })[0]; }
+  function msSheet(id) {
+    var x = msItem(id);
+    if (!x) return;
+    var maps = x.maps ? safeUrl(x.maps) : null, been = x.status === 'Been';
+    sheetOpen('<h3>' + esc(x.name) + '</h3><p class="hint">' + esc([x.kind === 'Food' ? 'Food' : 'Place', x.area || x.city].filter(Boolean).join(' · ')) + '</p>' +
+      (x.from ? '<p class="hint" style="margin:0">From ' + esc(x.from.replace(/^from:\s*/i, '')) + '</p>' : '') +
+      '<p class="hint" style="margin:0">Saved on ' + esc([x.tripName, msMonth(x.tripStart)].filter(Boolean).join(', ')) + '</p>' +
+      '<div class="actions">' + (maps ? '<a class="btn" href="' + esc(maps) + '" target="_blank" rel="noopener">' + icon('pin') + 'Maps</a>' : '') +
+      '<button type="button" class="btn primary" data-ms-mark="' + (been ? 'not tried' : 'been') + '" data-ms-id="' + esc(x.id) + '">' + (been ? 'Mark as not tried' : 'Mark as been') + '</button></div>' +
+      '<button type="button" class="linkbtn" data-ms-mark="removed" data-ms-id="' + esc(x.id) + '" style="align-self:flex-start">Remove from my saves</button>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+  }
+  function msClick(e) {
+    if (e.target.closest('[data-ms-open]')) { state.msOpen = true; if (state.mySaves === undefined || state.mySaves === false) loadMySaves(); render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-ms-back]')) { state.msOpen = false; render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-ms-retry]')) { loadMySaves(); render(); return true; }
+    var el = e.target.closest('[data-ms-f]');
+    if (el) { state.msF = el.getAttribute('data-ms-f'); render(); return true; }
+    if ((el = e.target.closest('[data-ms-item]'))) { msSheet(el.getAttribute('data-ms-item')); return true; }
+    if ((el = e.target.closest('[data-ms-mark]'))) {
+      var mark = el.getAttribute('data-ms-mark'), id = el.getAttribute('data-ms-id');
+      el.disabled = true; el.textContent = 'Saving…';
+      callServer('markSave', [msToken(), id, mark], function (json) {
+        state.mySaves.saves = JSON.parse(json).saves || []; sheetClose();
+        state.msMsg = mark === 'removed' ? 'Removed from your saves.' : mark === 'been' ? 'Marked as been.' : 'Marked as not tried.'; render();
+      }, function (err) { sheetClose(); state.msMsg = 'Couldn\'t save that. Try again.' + refT(err); render(); });
+      return true;
+    }
+    return false;
+  }
+
   function renderMe() {
+    if (state.msOpen && msToken()) return renderMySaves();
     var h = '', names = travellers();
     if (DATA.credits && CAN_RUN) h += renderWallet();
     var B = DATA.boot;
@@ -3011,6 +3443,12 @@ function startApp(DATA) {
         h += '<section class="section"><h3>Sign in with your email</h3><p class="hint">Got an invite from your organiser? Sign in with that email to see all your trips on any phone.</p>' +
           '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in</a></section>';
       }
+    }
+    // Your places (task 43 part 2): the person's own saves from every trip, signed in only
+    if (msToken() && !isViewer()) {
+      if (state.mySaves === undefined) loadMySaves();
+      h += '<section class="section"><h3>Your places</h3><p class="hint">Places and food you\'ve saved on every trip. Only you see these.</p>' +
+        '<div class="rows">' + rowBtn('data-ms-open', 'bookmark', 'My saved places', esc(msSummary())) + '</div></section>';
     }
     if (B && B.url) {
       var ksq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + (B.st ? '&st=' + B.st : '');
@@ -3647,6 +4085,14 @@ function startApp(DATA) {
         return '<button type="button" class="chip" data-ask-close="' + o[0] + '" aria-pressed="' + (state.askClose === o[0]) + '">' + o[1] + '</button>';
       }).join('') : '');
   }
+  // typing in the Gift sheet's amount box: keep the button and quick picks in step without redrawing (which would close the keyboard)
+  document.addEventListener('input', function (e) {
+    if (e.target.id !== 'gift-n') return;
+    var n = giftReadN(e.target), go = document.getElementById('gift-go');
+    state.giftN = n;
+    if (go && !state.walBusy) { go.disabled = !n; go.textContent = n ? 'Gift ' + credN(n) : 'Gift credits'; }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-gift-pre]'), function (b) { b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-gift-pre')) === n)); });
+  });
   document.addEventListener('input', function (e) {
     if (e.target.id !== 'chat-text') return;
     var had = !!(state.draft || '').trim(), wasAsk = askingClaude();
@@ -4187,7 +4633,7 @@ function startApp(DATA) {
     if (t === 'requests' && state.tab !== 'requests') state.from = state.tab;
     if (t !== 'requests') state.toast = '';
     if (t === 'manage') { state.people = null; state.mgMsg = ''; state.mgInviteMsg = ''; }
-    state.tab = t; state.saved = false;
+    state.tab = t; state.saved = false; state.msOpen = false;
     try { history.replaceState(null, '', '#' + t); } catch (err) {}
     render(); window.scrollTo(0, 0);
   }
@@ -4226,7 +4672,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || savedClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
+    if (helpClick(e) || entryClick(e) || savedClick(e) || msClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
@@ -4273,6 +4719,7 @@ function startApp(DATA) {
   render();
   if (CAN_RUN && state.inbox === null) loadInbox();
   if (CAN_RUN && state.votes === null) loadVotes();
+  if (CAN_RUN && state.entry === undefined) { state.entry = null; loadEntry(); }
 
   /* ---------- pull down to refresh ---------- */
   window.__tripApp = {
@@ -4283,7 +4730,7 @@ function startApp(DATA) {
       syncMe(); claimMe();
       document.getElementById('sub').textContent = '';
       if (!days.some(function (d) { return d.date === state.day; })) state.day = pickDay();
-      if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); if (DATA.credits) { walletLoading = false; loadWallet(); } }
+      if (CAN_RUN) { state.toast = ''; inboxLoading = false; loadInbox(); votesLoading = false; loadVotes(); if (state.entry !== undefined) { entryLoading = false; loadEntry(); } if (DATA.credits) { walletLoading = false; loadWallet(); } }
       var y = window.scrollY; render(); window.scrollTo(0, y);
     }
   };
@@ -4453,9 +4900,12 @@ function startApp(DATA) {
   }
   function showSplash(on) { screen(on ? 'splash' : 'pin'); }
   // Pages copy: the last trip opened on this device, shown at once next time while the server checks for changes
+  // the phone's own date (not UTC), so "happening now" flips at the traveller's midnight
+  function localDay() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function saveLast(d) {
     if (!boot.pages || d.demo) return;
-    try { var c = JSON.parse(JSON.stringify(d)); delete c.boot; localStorage.setItem('ooo-last', JSON.stringify(c)); } catch (e) {}
+    // day: when this trip was last opened, so the first open of a new day can switch to a trip happening now
+    try { var c = JSON.parse(JSON.stringify(d)); delete c.boot; c.day = localDay(); localStorage.setItem('ooo-last', JSON.stringify(c)); } catch (e) {}
   }
   function forgetLast() { store('ooo-last', null); }
   window.__tripSaveLast = function (nd) { if (boot.pages && !nd.demo) { try { var c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); if (c && c.meta && nd.meta && c.meta.key === nd.meta.key) { nd.deviceKey = c.deviceKey; nd.mine = c.mine; nd.keys = c.keys; saveLast(nd); delete nd.mine; delete nd.keys; } } catch (e) {} } };
@@ -4624,7 +5074,7 @@ function startApp(DATA) {
   }
   function tripLink(k) { return location.pathname + '?trip=' + encodeURIComponent(k) + (SESSION ? '&st=' + SESSION : ''); }
   function showTrips(r, justIn) {
-    var today = new Date().toISOString().slice(0, 10), mine = (r.trips || []).slice();
+    var today = localDay(), mine = (r.trips || []).slice();
     var now = mine.filter(function (t) { return t.end >= today; }), past = mine.filter(function (t) { return t.end < today; }).reverse();
     function days(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
     function card(t) {
@@ -4689,6 +5139,9 @@ function startApp(DATA) {
     if (f.elements.invite) st.invite = f.elements.invite.checked;
     ['musts', 'food', 'notes'].forEach(function (k) { if (f.elements[k]) st.brief[k] = f.elements[k].value.trim(); });
     if (f.elements.plan) st.plan = f.elements.plan.value;
+    if (f.elements.svu || f.elements.svb || f.elements.svl) {
+      st.saves = { untried: !!(f.elements.svu && f.elements.svu.checked), been: !!(f.elements.svb && f.elements.svb.checked), likes: !!(f.elements.svl && f.elements.svl.checked) };
+    }
     var acc = f.querySelector('[name="access"]:checked'); if (acc) st.access = acc.value;
     if (f.elements.pin) st.pin = f.elements.pin.value.replace(/\D/g, '').slice(0, 4);
     if (st.access === 'pin' && !st.pin && !f.elements.pin) st.pin = stNewPin();
@@ -4769,7 +5222,12 @@ function startApp(DATA) {
   var ST_LIKES = ['Food', 'Temples and shrines', 'Museums', 'Nature', 'Shopping', 'Nightlife', 'Theme parks', 'Hot springs', 'Kids', 'Photo spots'];
   // Which screen each step shows (JY 27 Nov 2026: I already have a plan starts with the plan, then the trip details filled in from it)
   var ST_FLOW = { blank: ['trip', 'people', 'groups', 'access'], plan: ['trip', 'people', 'groups', 'access', 'brief'], upload: ['upload', 'trip', 'people', 'groups', 'access'] };
-  function stFlow() { return ST_FLOW[st && st.door] || ST_FLOW.blank; }
+  // Welcome back (task 43 part 2): a step right after The trip when the person has saves for that city or country
+  function stFlow() {
+    var f = (ST_FLOW[st && st.door] || ST_FLOW.blank).slice();
+    if (st && st.svMatch) f.splice(f.indexOf('trip') + 1, 0, 'saves');
+    return f;
+  }
   function stV() { return st && st.step ? stFlow()[st.step - 1] : ''; }
   function stLast() { return stFlow().length; }
   function stWeakPin(p) { return /^(\d)\1{3}$/.test(p) || '0123456789'.indexOf(p) >= 0 || '9876543210'.indexOf(p) >= 0; }
@@ -4871,6 +5329,17 @@ function startApp(DATA) {
               }).join('') + '</div></div>';
           }).join('') +
           (!stLim().groups || st.groups.length < stLim().groups ? '<button type="button" class="btn" data-st-gadd style="align-self:flex-start">＋ ' + (st.groups.length ? 'Add another group' : 'Make a group') + '</button>' : '');
+      } else if (stV() === 'saves') {
+        var SM = st.svMatch, sv = st.saves || {}, tr = SM.trips.length ? 'on your ' + SM.trips.slice(0, 2).join(' and ') + ' trip' + (SM.trips.length > 1 ? 's' : '') : 'before';
+        var few = function (l) { return l.slice(0, 2).join(', ') + (l.length > 2 ? ' and ' + (l.length - 2) + ' more' : ''); };
+        h += '<div class="st-wb"><b>Welcome back to ' + esc(SM.where) + '</b><span>You saved ' + SM.n + (SM.n === 1 ? ' spot' : ' spots') + ' ' + (SM.level === 'city' ? 'here ' : 'in ' + esc(SM.where) + ' ') + esc(tr) + '.' +
+          (SM.untried.length ? ' ' + (SM.untried.length === SM.n ? (SM.n === 1 ? 'You never got to it.' : 'You never got to any of them.') : SM.untried.length + ' of them you never got to.') : '') + '</span></div>' +
+          '<h3>Start this trip from</h3><div>' +
+          (SM.untried.length ? '<label class="st-sv"><input type="checkbox" name="svu"' + (sv.untried ? ' checked' : '') + '><span><b>The ' + (SM.untried.length === 1 ? 'one' : SM.untried.length) + ' you didn\'t get to</b><small>' + esc(few(SM.untried)) + '</small></span></label>' : '') +
+          (SM.been.length ? '<label class="st-sv"><input type="checkbox" name="svb"' + (sv.been ? ' checked' : '') + '><span><b>Favourites worth a repeat</b><small>The ' + (SM.been.length === 1 ? 'one' : SM.been.length) + ' you\'ve been to, like ' + esc(SM.been[0]) + '</small></span></label>' : '') +
+          (SM.likes.length && st.door !== 'blank' ? '<label class="st-sv"><input type="checkbox" name="svl"' + (sv.likes ? ' checked' : '') + '><span><b>What you like</b><small>New picks lean to ' + esc(SM.likes.join(', ').toLowerCase()) + '</small></span></label>' : '') +
+          '</div><p class="hint">' + (st.door === 'blank' ? 'These go into the trip\'s Saved lists, ready to switch into the days.' :
+            st.door === 'upload' ? 'These go into the trip\'s Saved lists. The draft builds the days around your plan and them.' : 'These go into the trip\'s Saved lists. Plan it for me then builds the days around them.') + '</p>';
       } else if (stV() === 'brief') {
         var B = st.brief;
         h += '<h3>What should we plan?</h3><p class="hint">A few words is enough. We write the days, vetted food picks and placeholders for flights and hotels.</p>' +
@@ -4913,7 +5382,9 @@ function startApp(DATA) {
       }
       h += '<p class="hint st-msg" id="nt-msg" role="status" aria-live="polite">' + esc(st.msg) + '</p>' +
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
-        (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' : 'Next') + '</button></form>';
+        (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' :
+          stV() === 'saves' ? 'Use my saves' : st.busy ? 'Checking your saves…' : 'Next') + '</button>' +
+        (stV() === 'saves' ? '<button type="button" class="btn" data-st-fresh style="justify-content:center;min-height:48px">Start fresh</button>' : '') + '</form>';
     }
     yourtrips.innerHTML = h;
     screen('trips');
@@ -4956,6 +5427,22 @@ function startApp(DATA) {
     if (bad) { st.msg = bad; stDraw(); return; }
     st.msg = '';
     if (stV() === 'upload') stGlean();
+    // after The trip: look for saves in that city or country once per destination (Welcome back, task 43 part 2)
+    var svKey = st.name.toLowerCase() + '|' + st.country;
+    if (stV() === 'trip' && st.svFor !== svKey) {
+      if (st.busy) return;
+      st.busy = true; stDraw();
+      var go = function (m) {
+        st.busy = false; st.svFor = svKey;
+        st.svMatch = m && (m.untried.length || m.been.length) ? m : null;
+        st.saves = st.svMatch ? { untried: m.untried.length > 0, been: false, likes: m.likes.length > 0 && st.door !== 'blank' } : null;
+        st.step++; stDraw(); window.scrollTo(0, 0);
+      };
+      callServer('mySaves', [SESSION, JSON.stringify({ name: st.name, place: st.country === 'Other' ? '' : st.country.replace(/ \(.*\)$/, '') })],
+        function (json) { go(JSON.parse(json).match); }, function () { go(null); });
+      return;
+    }
+    if (stV() === 'saves' && st.saves && !st.saves.untried && !st.saves.been && !st.saves.likes) st.saves = null;
     if (st.step < stLast()) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if (st.busy) return;
     var c = stCountry(), ppl = st.people.filter(function (p) { return p.name; });
@@ -4963,6 +5450,7 @@ function startApp(DATA) {
       local: (c ? c[0] : st.local).toUpperCase(), currency: 'SGD', tz: c ? c[1] : (st.tz || 'Asia/Singapore'), invite: st.invite, access: st.access, pin: st.access === 'pin' ? st.pin : '',
       people: ppl.map(function (p) { return { name: p.name, label: p.label, email: p.email, group: stGroupOf(p) }; }) };
     if (st.door !== 'blank') spec.draft = { mode: st.door, brief: st.brief, text: st.door === 'upload' ? st.plan : '' };
+    if (st.svMatch && st.saves) spec.saves = st.saves;
     st.busy = true; st.msg = 'Setting it up. This takes about half a minute.'; stDraw();
     callServer('createTrip', [SESSION, JSON.stringify(spec), st.door === 'upload' ? st.file : null], function (json) { location.href = tripLink(JSON.parse(json).key); },
       function (err) {
@@ -4982,6 +5470,7 @@ function startApp(DATA) {
     var el;
     if ((el = e.target.closest('[data-st-door]'))) { st.door = el.getAttribute('data-st-door'); st.step = 1; st.msg = ''; stDraw(); window.scrollTo(0, 0); return; }
     if (e.target.closest('[data-st-next]')) { stNext(); return; }
+    if (e.target.closest('[data-st-fresh]')) { stRead(); st.saves = null; st.msg = ''; st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if ((el = e.target.closest('[data-st-pace]'))) { stRead(); st.brief.pace = el.getAttribute('data-st-pace'); stDraw(); return; }
     if ((el = e.target.closest('[data-st-budget]'))) { stRead(); st.brief.budget = el.getAttribute('data-st-budget'); stDraw(); return; }
     if ((el = e.target.closest('[data-st-like]'))) {
@@ -5051,6 +5540,20 @@ function startApp(DATA) {
     if (boot.signin) document.getElementById('si-em').value = boot.signin;
     screen('signin');
   }
+  // A trip happening now opens first (JY, 5 Dec 2026). The phone reopens the last trip it showed, and its own link
+  // names that trip too, so once a new trip starts the app kept opening the old one. On the first open of a day,
+  // if another of this phone's trips is on today, open that one instead. A trip picked today stays picked today,
+  // and a link to a different trip (an invite, a card under Other trips) is always followed.
+  (function () {
+    if (!boot.pages || boot.add || boot.demo || boot.trips) return;
+    var c = null; try { c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); } catch (e) {}
+    if (!c || !c.meta) return;
+    var today = localDay(), k = c.meta.key;
+    if (c.day === today || (want && want !== k)) return;
+    var on = (c.mine || []).filter(function (t) { return t.start <= today && t.end >= today; });
+    if (!on.length || on.some(function (t) { return t.key === k; })) return;
+    want = on[0].key; boot.k = null;  // the link's key is for the old trip
+  })();
   var first = boot.k && want ? 'k:' + boot.k : '';
   var creds = savedCreds();
   if (boot.demo) { screen('splash'); attempt('demo', true); }

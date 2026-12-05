@@ -1,0 +1,353 @@
+// Beta QA: opens a PR's preview of /beta/ like a phone and steps through the main screens against the TEST backend.
+// Run by .github/workflows/backend.yml after the PR's test backend is deployed (see README "Beta QA on every PR").
+// Only looks and taps tabs: never sends a message, votes, edits or signs anything up, so the TEST files stay as they are.
+//
+//   QA_URL       the /beta/ page to check, e.g. https://pr-68-justfollow.<account>.workers.dev/beta/
+//   QA_PINS      optional: "test-kansai:1234,test-now:5678,..." (GitHub secret BETA_QA_PINS; test PINs only)
+//   QA_SESSION   optional: a 64-hex session token from signing in to /beta/ (GitHub secret BETA_QA_SESSION)
+//   QA_OUT       folder for screenshots, results.json and summary.md (default qa-out)
+//
+// With no PINs and no session it still checks the demo trip. Exit code 1 when any check fails.
+import { chromium, devices } from 'playwright';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const URL0 = String(process.env.QA_URL || '').replace(/\/?$/, '/');
+const OUT = process.env.QA_OUT || 'qa-out';
+// the 64-character code, also when the whole /beta/ link (…&st=<code>) or extra spaces were pasted into the secret
+const SESSION_RAW = String(process.env.QA_SESSION || '').trim();
+const SESSION = ((/(?:^|st=)([a-f0-9]{64})(?![a-f0-9])/i.exec(SESSION_RAW) || [])[1] || '').toLowerCase();
+const PINS = String(process.env.QA_PINS || '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+  const i = s.indexOf(':');
+  return i > 0 ? { key: s.slice(0, i).trim(), pin: s.slice(i + 1).trim() } : null;
+}).filter((x) => x && /^[A-Za-z0-9_.-]{1,64}$/.test(x.key) && x.pin);
+const SECRETS = PINS.map((p) => p.pin).concat(SESSION ? [SESSION] : []).concat(SESSION_RAW ? [SESSION_RAW] : []);
+const OPEN_MS = 90000;  // Apps Script can take a while to wake up
+const WEATHER_MS = 30000;
+// Google allows the test backend about 60 Sheets reads a minute (per user), and each trip open and tab reads several.
+// Touring three trips back to back went over it (listBookings / openTrip failed with "Quota exceeded", 3 Dec 2026),
+// so the script rests between parts and after each trip it opens.
+const REST_MS = Number(process.env.QA_REST_MS || 60000);
+const OPEN_REST_MS = Number(process.env.QA_OPEN_REST_MS || 15000);
+async function rest(ms, why) { if (ms > 0) { console.log('(resting ' + Math.round(ms / 1000) + 's: ' + why + ')'); await new Promise((r) => setTimeout(r, ms)); } }
+
+if (!/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(URL0)) { console.error('Set QA_URL to the /beta/ page to check'); process.exit(2); }
+fs.mkdirSync(OUT, { recursive: true });
+
+// never let a PIN or the session reach a log, a result or a screenshot name
+function hide(s) { let t = String(s == null ? '' : s); SECRETS.forEach((x) => { if (x) t = t.split(x).join('•••'); }); return t.replace(/([?&](?:st|k|ks)=)[^&\s#"]+/g, '$1•••'); }
+
+const results = [];
+let shotN = 0;
+let page;
+const pageErrors = [];
+const consoleErrors = [];
+
+async function shot(name) {
+  const file = String(++shotN).padStart(2, '0') + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png';
+  try { await page.screenshot({ path: path.join(OUT, file), fullPage: false }); return file; } catch (e) { return ''; }
+}
+
+// one check: 'pass', 'warn' (worth a look, doesn't fail the PR) or 'fail'
+async function check(group, name, fn) {
+  const r = { group, name, status: 'pass', note: '', shot: '' };
+  const errsBefore = pageErrors.length;
+  try {
+    const out = await fn();
+    if (out && out.warn) { r.status = 'warn'; r.note = out.warn; } else if (out && out.note) r.note = out.note;
+  } catch (e) {
+    r.status = 'fail'; r.note = hide(String(e && e.message || e).split('\n')[0]).slice(0, 300);
+  }
+  if (pageErrors.length > errsBefore && r.status !== 'fail') {
+    r.status = 'fail'; r.note = (r.note ? r.note + '; ' : '') + 'script error: ' + hide(pageErrors[pageErrors.length - 1]).slice(0, 200);
+  }
+  r.shot = await shot(group + ' ' + name);
+  results.push(r);
+  console.log((r.status === 'pass' ? 'PASS' : r.status === 'warn' ? 'WARN' : 'FAIL') + '  ' + group + ' > ' + name + (r.note ? '  (' + r.note + ')' : ''));
+  return r.status !== 'fail';
+}
+
+// the app is open on a trip: the tab bar shows and the gate screens are gone
+async function appOpen() {
+  await page.waitForSelector('nav.tabbar:not([hidden]) #tab-plan', { state: 'visible', timeout: OPEN_MS });
+  const gate = await page.locator('#gate:not([hidden]), #signin:not([hidden])').count();
+  if (gate) throw new Error('a sign-in or PIN screen is still showing');
+  // a phone that opened this trip before shows its saved copy first, then checks with the server and draws again
+  // ("Checking for changes…"); wait for that, or checks would run on the saved copy and be redrawn under them
+  try {
+    await page.waitForFunction(() => !/Checking for changes/.test((document.getElementById('sub') || {}).textContent || ''), null, { timeout: OPEN_MS });
+  } catch (e) { throw new Error('still "Checking for changes" after ' + OPEN_MS / 1000 + 's'); }
+  await page.waitForTimeout(300);
+}
+async function gateMessage() {
+  return page.evaluate(() => ['gate-msg', 'si-msg', 'si-cmsg'].map((id) => (document.getElementById(id) || {}).textContent || '').join(' ').trim());
+}
+async function tab(t) {
+  await page.click('#tab-' + t);
+  await page.waitForFunction((x) => (document.getElementById('tab-' + x) || {}).getAttribute && document.getElementById('tab-' + x).getAttribute('aria-current') === 'page', t, { timeout: 10000 });
+  await page.waitForTimeout(400);
+}
+async function title() { return (await page.textContent('#title') || '').trim(); }
+async function viewText() { return (await page.textContent('#view') || '').replace(/\s+/g, ' '); }
+async function expectIn(sel, what) {
+  const n = await page.locator(sel).count();
+  if (!n) throw new Error(what + ' not shown');
+}
+
+// the screens every trip has
+async function tour(label) {
+  await check(label, 'Plan', async () => {
+    await tab('plan');
+    await page.waitForFunction(() => document.querySelectorAll('#days button, #days a').length > 0 || /No plan|nothing planned/i.test(document.getElementById('view').textContent), null, { timeout: 15000 });
+    const days = await page.locator('#days button, #days a').count();
+    if (!days) return { warn: 'no day picker (no days in the plan?)' };
+    // tap a day that isn't the one showing (the phone remembers the last day picked on each trip), to check the
+    // picker moves the plan
+    if (days > 1) {
+      const before = await viewText();
+      await page.locator('#days button[aria-pressed="false"]').first().click();
+      await page.waitForTimeout(500);
+      if ((await viewText()) === before) throw new Error('tapping another day did not change the plan');
+    }
+    return { note: days + ' days' };
+  });
+  await check(label, 'Saved', async () => {
+    await tab('plan');
+    await page.click('#saved-btn');
+    await page.waitForFunction(() => /Saved for this trip/.test(document.getElementById('view').textContent), null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    return null;
+  });
+  if (await page.locator('#saved-btn[aria-pressed="true"]').count()) { await page.click('#saved-btn'); await page.waitForTimeout(300); }
+  await check(label, 'Bookings', async () => {
+    await tab('bookings');
+    const t = await viewText();
+    if (t.length < 80) throw new Error('Bookings is nearly empty');
+    return null;
+  });
+  await check(label, 'Group, weather and Good to know', async () => {
+    await tab('group');
+    await expectIn('#view h3:has-text("Good to know")', 'Good to know');
+    let warn = '';
+    try {
+      await page.waitForSelector('#view h3:has-text("Weather")', { timeout: WEATHER_MS });
+    } catch (e) { warn = 'no Weather section after ' + WEATHER_MS / 1000 + 's (the weather service may be slow)'; }
+    // multi-city trips: the city picker in the Weather heading drives Weather and Good to know
+    const pick = page.locator('select[data-wxpick]');
+    if (await pick.count()) {
+      const opts = await pick.locator('option').allTextContents();
+      if (opts.length > 1) {
+        const before = (await page.textContent('.wx-when').catch(() => '')) || '';
+        await pick.selectOption({ index: (await pick.evaluate((s) => s.selectedIndex)) === 0 ? 1 : 0 });
+        await page.waitForTimeout(500);
+        const after = (await page.textContent('.wx-when').catch(() => '')) || '';
+        if (before === after) throw new Error('changing the city picker did not change the weather city');
+        await expectIn('#view h3:has-text("Good to know")', 'Good to know after changing city');
+        return warn ? { warn } : { note: 'city picker: ' + opts.length + ' cities, switching works' };
+      }
+    }
+    return warn ? { warn } : { note: 'one city' };
+  });
+  // Visa and entry (JY 4 Dec 2026): read-only, opens a Fill-in helper and closes it; never ticks Done or changes the passport
+  await check(label, 'Visa and entry', async () => {
+    await tab('group');
+    const sec = page.locator('#entry');
+    if (!(await sec.count())) return { note: 'not shown (trip over, or nowhere with a form)' };
+    const fill = sec.locator('[data-entry-fill]').first();
+    if (!(await fill.count())) return { note: 'visa lines only, no forms' };
+    // Group redraws when weather and the entry state arrive, so let click() find the button again (it scrolls and
+    // retries if the element is replaced); a separate scrollIntoViewIfNeeded can hit the old, detached one
+    await fill.click();
+    await page.waitForSelector('.sheet-in .ent-f', { timeout: 5000 });
+    const n = await page.locator('.sheet-in .ent-f').count();
+    await page.locator('.sheet-in [data-sheet-close]').last().click();
+    return { note: 'Fill-in helper shows ' + n + ' fields' };
+  });
+  if (await page.locator('#tab-expenses:not([hidden])').count()) {
+    await check(label, 'Expenses', async () => {
+      await tab('expenses');
+      const t = await viewText();
+      if (t.length < 60) throw new Error('Expenses is nearly empty');
+      return null;
+    });
+  }
+  await check(label, 'Me', async () => {
+    await tab('me');
+    await expectIn('#view h3', 'Me');
+    return null;
+  });
+}
+
+// Me > Other trips: open another trip and check it opens straight away (no PIN, no sign-in) and on the right trip
+async function switchTo(label, wantSignedIn) {
+  let to = '';
+  await rest(OPEN_REST_MS, 'Google Sheets read limit');
+  const ok = await check(label, 'Switch trip from Me', async () => {
+    await tab('me');
+    const cards = page.locator('#view a.ytcard');
+    const n = await cards.count();
+    if (!n) throw new Error('Me > Other trips lists no other trips');
+    await tab('group');
+    const from = await title();
+    await tab('me');
+    to = (await cards.first().locator('.tn').textContent() || '').trim();
+    await Promise.all([page.waitForNavigation({ timeout: OPEN_MS }), cards.first().click()]);
+    try { await appOpen(); } catch (e) { throw new Error('the other trip did not open: ' + (await gateMessage() || e.message)); }
+    await tab('group');
+    const now = await title();
+    if (now === from) throw new Error('still on the same trip after switching');
+    if (to && now.indexOf(to) !== 0) throw new Error('opened "' + now + '" instead of "' + to + '"');
+    return { note: 'now on ' + to };
+  });
+  if (ok && wantSignedIn) {
+    await check(label, 'Still signed in after switching', async () => {
+      await tab('me');
+      const signed = await page.locator('#view [data-signout]').count();
+      if (!signed) throw new Error('Me shows no Sign out after switching trips (looks signed out)');
+      return null;
+    });
+  }
+  return ok;
+}
+
+// My saved places and Welcome back (task 43 part 2). Read-only: the Start a trip form is never sent, so no trip is made.
+// The QA account's saves come from the Saved lists in the 03 Test docs (TEST Kansai holds Kyoto and Osaka samples).
+async function savesChecks() {
+  await rest(OPEN_REST_MS, 'Google Sheets read limit');
+  await check('Signed in', 'My saved places', async () => {
+    await tab('me');
+    await expectIn('#view [data-ms-open]', 'Me > Your places > My saved places');
+    await page.click('#view [data-ms-open]');
+    await page.waitForFunction(() => /My saved places/.test(document.getElementById('view').textContent) &&
+      !/Reading your saves/.test(document.getElementById('view').textContent), null, { timeout: OPEN_MS });
+    await page.waitForTimeout(300);
+    if (await page.locator('#view [data-ms-retry]').count()) throw new Error('My saved places could not load: ' + ((await page.textContent('#view .section .hint')) || '').trim());
+    const rows = await page.locator('#view .ms-row').count();
+    const cities = await page.locator('#view details.ms-city').count();
+    if (!rows) return { warn: 'nothing saved for the QA account (add a Saved lists entry to a 03 Test doc)' };
+    return { note: rows + ' saves in ' + cities + (cities === 1 ? ' city' : ' cities') };
+  });
+  if (await page.locator('#view [data-ms-back]').count()) await page.click('#view [data-ms-back]');
+  await rest(OPEN_REST_MS, 'Google Sheets read limit');
+  await check('Signed in', 'Welcome back in Start a trip', async () => {
+    await page.goto(URL0 + '?trips=1&new=1&st=' + SESSION, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-st-door="blank"], [data-st-next], #st-n, #yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
+    if (await page.locator('#signin:not([hidden])').count()) throw new Error('Start a trip showed the sign-in screen');
+    if (!(await page.locator('[data-st-door="blank"], [data-st-next], #st-n').count())) return { warn: 'Start a trip is not open to the QA account' };
+    if (!(await page.locator('#st-n').count())) await page.locator('[data-st-door="blank"], [data-st-next]').first().click();
+    await page.waitForSelector('#st-n', { timeout: 10000 });
+    const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    await page.fill('#st-n', 'Kyoto');
+    await page.selectOption('#st-c', 'Japan');
+    await page.fill('#st input[name="start"]', day(90));
+    await page.fill('#st input[name="end"]', day(94));
+    await page.click('#st button[type="submit"]');  // Next after The trip: only reads the saves
+    await page.waitForFunction(() => !document.getElementById('st-n') || /\S/.test((document.getElementById('nt-msg') || {}).textContent || ''), null, { timeout: OPEN_MS });
+    await page.waitForTimeout(300);
+    if (await page.locator('#st-n').count()) throw new Error('The trip step did not move on: ' + ((await page.textContent('#nt-msg')) || '').trim());
+    if (!(await page.locator('#st .st-wb').count())) return { warn: 'no Welcome back card for Kyoto (the QA account has no Kyoto or Japan saves, or reading them failed)' };
+    const wb = ((await page.textContent('#st .st-wb')) || '').replace(/\s+/g, ' ').trim();
+    if (!/Welcome back to (Kyoto|Japan)/.test(wb)) throw new Error('the card says "' + wb.slice(0, 80) + '"');
+    if (!(await page.locator('#st [data-st-fresh]').count())) throw new Error('no Start fresh button');
+    return { note: wb.slice(0, 90) };
+  });
+}
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'en-GB', timezoneId: 'Asia/Singapore' });
+page = await ctx.newPage();
+page.on('pageerror', (e) => { pageErrors.push(String(e && e.message || e)); });
+page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(hide(m.text()).slice(0, 200)); });
+
+const runs = [];
+
+// 1. The demo trip: needs no PIN, so it runs on every PR
+runs.push('demo');
+if (await check('Demo trip', 'Opens', async () => {
+  await page.goto(URL0 + '?demo=1', { waitUntil: 'domcontentloaded' });
+  await appOpen();
+  return null;
+})) await tour('Demo trip');
+
+// 2. The TEST trips, opened with their test PINs (a fresh phone each time, like a new companion)
+if (PINS.length) {
+  runs.push('pins');
+  await rest(REST_MS, 'Google Sheets read limit');
+  await ctx.clearCookies();
+  await page.goto(URL0 + '?add=1', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
+  let opened = 0;
+  for (const p of PINS) {
+    const ok = await check('PIN trips', 'Open ' + p.key + ' with its PIN', async () => {
+      await page.goto(URL0 + '?add=1', { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#gate:not([hidden]) #pin', { timeout: 20000 });
+      await page.fill('#pin', p.pin);
+      await page.click('#unlock');
+      try { await appOpen(); } catch (e) { throw new Error((await gateMessage()) || e.message); }
+      return null;
+    });
+    if (ok) opened++;
+    await rest(OPEN_REST_MS, 'Google Sheets read limit');
+  }
+  if (opened) {
+    // tour the trip that opened last, then switch away and back
+    await tour('PIN trips');
+    if (opened > 1) await switchTo('PIN trips', false);
+  }
+}
+
+// 3. Signed in (email): Your trips, then switching trips keeps the person signed in (regression of 28 Nov 2026)
+if (SESSION) {
+  runs.push('session');
+  await rest(REST_MS, 'Google Sheets read limit');
+  const ok = await check('Signed in', 'Your trips', async () => {
+    await page.goto(URL0 + '?trips=1&st=' + SESSION, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
+    if (await page.locator('#signin:not([hidden])').count()) {
+      // ask the backend why (myTrips only reads), so "the sign-in ended" is never a guess
+      const why = await page.evaluate(async (st) => {
+        try {
+          const r = await fetch(window.__api, { method: 'POST', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: 'myTrips', args: [st] }) });
+          const j = await r.json(); return j && j.ok ? 'ok' : String((j && j.error) || 'error');
+        } catch (e) { return 'network: ' + String(e && e.message || e); }
+      }, SESSION);
+      if (why === 'signin') throw new Error('the QA sign-in has ended (signed out, or 60 days passed): sign in on /beta/ again and update the BETA_QA_SESSION secret');
+      throw new Error('Your trips showed the sign-in screen; the backend said: ' + why);
+    }
+    const n = await page.locator('#yourtrips a.ytcard').count();
+    if (!n) throw new Error('Your trips lists no trips');
+    return { note: n + ' trips' };
+  });
+  if (ok) {
+    await check('Signed in', 'Open a trip', async () => {
+      await Promise.all([page.waitForNavigation({ timeout: OPEN_MS }).catch(() => null), page.locator('#yourtrips a.ytcard').first().click()]);
+      await appOpen();
+      await tab('me');
+      if (!(await page.locator('#view [data-signout]').count())) throw new Error('Me shows no Sign out');
+      return null;
+    });
+    await tour('Signed in');
+    await switchTo('Signed in', true);
+    await savesChecks();
+  }
+}
+
+await browser.close();
+
+const fails = results.filter((r) => r.status === 'fail').length;
+const warns = results.filter((r) => r.status === 'warn').length;
+const passes = results.filter((r) => r.status === 'pass').length;
+const icon = { pass: '✅', warn: '⚠️', fail: '❌' };
+let md = (fails ? '❌ **Beta QA failed**' : '✅ **Beta QA passed**') + ': ' + passes + ' passed, ' + warns + ' to look at, ' + fails + ' failed.\n\n';
+md += '| | Area | Check | Note |\n|---|---|---|---|\n';
+md += results.map((r) => '| ' + icon[r.status] + ' | ' + r.group + ' | ' + r.name + ' | ' + hide(r.note).replace(/\|/g, '/') + ' |').join('\n') + '\n';
+const skipped = [];
+if (!PINS.length) skipped.push('PIN trips (set the BETA_QA_PINS secret)');
+if (!SESSION) skipped.push(SESSION_RAW ? 'signed-in switching (BETA_QA_SESSION is set but holds no 64-character code: paste the part after st= in the /beta/ link)' : 'signed-in switching (set the BETA_QA_SESSION secret)');
+if (skipped.length) md += '\nNot checked: ' + skipped.join('; ') + '.\n';
+const uniqErr = [...new Set(consoleErrors)].slice(0, 8);
+if (uniqErr.length) md += '\n<details><summary>Console errors (' + consoleErrors.length + ')</summary>\n\n' + uniqErr.map((e) => '- `' + e.replace(/`/g, "'") + '`').join('\n') + '\n</details>\n';
+fs.writeFileSync(path.join(OUT, 'summary.md'), md);
+fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ url: URL0, runs, passes, warns, fails, results, consoleErrors: uniqErr }, null, 2));
+console.log('\n' + md);
+process.exit(fails ? 1 : 0);
