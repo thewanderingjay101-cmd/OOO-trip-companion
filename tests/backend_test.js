@@ -51,6 +51,7 @@ function makeWorld(props) {
           return { values: rows.map(r => r.slice()) };
         },
         update(body, id, range) { setCells(id, range, body.values); },
+        clear(body, id, range) { const { tab, a1 } = tabOf(range); const r0 = Number((/(\d+)/.exec(a1) || [0, 1])[1]) - 1; files[id].tabs[tab].length = Math.min(files[id].tabs[tab].length, r0); },
         batchUpdate(body, id) { body.data.forEach(d => setCells(id, d.range, d.values)); },
         append(body, id, range) { const { tab } = tabOf(range); body.values.forEach(r => files[id].tabs[tab].push(r.slice())); },
         batchGet(id, o) {
@@ -66,7 +67,7 @@ function makeWorld(props) {
     Sheets,
     Docs: { Documents: { get() { throw new Error('trip files are not read in this test'); } } },
     PropertiesService: { getScriptProperties: () => ({
-      getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; },
+      getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; },
       getProperties: () => Object.assign({}, props) }) },
     CacheService: { getScriptCache: () => ({
       get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { cacheStore[k] = String(v); },
@@ -1455,6 +1456,81 @@ function tripsSheet(world, withOrganiser) {
   w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
   const rt = res(api('retryDraft', [made.key, S]));
   check(rt.status === 'Retried' && IB3[IB3.length - 1][4] === '' && /Door: Plan it for me/.test(fired[fired.length - 1]), 'Try again starts it again');
+}
+
+// 20b. The app writes the draft into the doc (JY 3 Dec 2026): the task leaves plan rows in the inbox's Draft plan tab
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  w.props.TEMPLATE_SHEET = 'tpl';
+  w.props.DRAFT_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01DRAFT/fire'; w.props.DRAFT_FIRE_TOKEN = 'sk-ant-oat01-d';
+  w.files.sx = { title: 'x', tabs: { Setup: [], Expenses: [[]] } };
+  const fold = { getId: () => 'fold1', createFile: () => ({ getId: () => 'plan1' }) };
+  w.ctx.setupFolder_ = () => ({ createFolder: () => fold });
+  const docs = [];  // [name, html, folder]
+  let docN = 0;
+  w.ctx.createDocFromHtml_ = (name, html, folder) => { docs.push([name, html, folder]); return 'doc' + (++docN) + '0000000000000000000000'; };
+  const oldDoc = { stamp: 1000, name: 'Tokyo Itinerary', trashed: false };
+  w.ctx.DriveApp.getFileById = id => (id === 'tpl' ? { makeCopy: () => ({ getId: () => 'sx' }) } :
+    { getLastUpdated: () => new Date(oldDoc.stamp), getName: () => oldDoc.name, setName(n) { oldDoc.name = n; }, setTrashed(t) { oldDoc.trashed = t; },
+      getParents: () => ({ next: () => ({ getId: () => 'fold1' }) }) });
+  w.ctx.DriveApp.getFolderById = () => fold;
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_d"}' }; } };
+  const tok = w.ctx.newSession_('organiser@example.com', 'x'), S = 's:' + tok;
+  const made = res(api('createTrip', [tok, JSON.stringify({ name: 'Tokyo', place: 'Japan', start: '2027-03-01', end: '2027-03-03', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }], draft: { mode: 'plan', brief: { pace: 'relaxed' } } })]));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === made.key), inbox = w.files[w.ctx.inboxId_(trip, false)].tabs;
+  docs.length = 0;  // the setup doc
+  check(JSON.stringify(inbox['Draft plan'][0]) === JSON.stringify(['Day', 'Time', 'Type', 'Name', 'Info', 'Notes', 'For']), 'the inbox gets a Draft plan tab with its headings');
+  check(/"Draft plan" tab \(Day \| Time \| Type/.test(fired[0]), 'the task is told where the plan rows go');
+  check(w.ctx.draftSetting_(made.key, 'Draft doc').Value === '1000', 'the setup doc\'s last-updated time is kept');
+  // the task leaves its rows and marks the row Plan ready
+  inbox['Draft plan'].push(
+    // like the real Sheets API, rows stop at their last filled cell (no For, often no Notes)
+    ['Intro', '', '', 'Three days, two ramen shops and one very patient duck.'],
+    ['2027-03-01', '10:00', 'Flight', 'Arrival at Haneda Airport', 'NH 842 lands 10:00\nBooking code:'],
+    ['2027-03-01', '1500hr', 'Hotel', 'Hotel Gracery Shinjuku - TO BOOK', 'Booking code:', 'Check-in from 15:00'],
+    ['2027-03-01', '1900', 'Dinner', 'Fuunji [Added]', 'Opening hours: 11:00 to 21:00\nGoogle: 4.4 (5,000 reviews)', 'Grab: 10 mins\n- Queue moves fast\nCash only'],
+    ['17 Mar', '0900', 'Activity', 'Somewhere outside the trip'],
+    ['Backup', '', '', 'Ichiran Shinjuku', 'Opening hours: 24 hours', '', '1 Mar dinner (backup to Fuunji)']);
+  const IB = inbox.Inbox, r = IB[IB.length - 1];
+  r[3] = 'Plan ready'; r[4] = 'What we found:\n- 3 days\nTo fill in:\n- Hotel'; r[5] = '2027-01-10 10:00';
+  // the page polls the inbox: the app writes the doc and the row turns Done
+  const ib = res(api('getInbox', [made.key, S]));
+  check(docs.length === 1 && docs[0][0] === 'Tokyo Itinerary' && docs[0][2] === 'fold1', 'a new doc is written in the trip folder, same name');
+  const html = docs[0][1];
+  check(/Three days, two ramen shops/.test(html), 'the intro is the draft\'s');
+  check(/<p><b>Arrival at Haneda Airport<\/b><\/p><p>NH 842 lands 10:00<\/p>/.test(html), 'a flight: bold name, plain lines under it');
+  check(/<p><b>Check-in to hotel - TO BOOK<\/b><\/p><p><b>Hotel Gracery Shinjuku<\/b><\/p><p><i>Booking code:<\/i><\/p>/.test(html), 'a hotel: Check-in to hotel (with TO BOOK, where the parser reads it), then the hotel in bold, info in italics');
+  check(/<td[^>]*>1900hr<\/td><td[^>]*><p><b>Dinner<\/b><\/p><p><b>Fuunji \[Added\]<\/b><\/p><p><i>Opening hours: 11:00 to 21:00<\/i><\/p>/.test(html), 'a meal: type word, name, italic info, time as 1900hr');
+  check(/<ul><li>Grab: 10 mins<ul><li>Queue moves fast<\/li><\/ul><\/li><li>Cash only<\/li><\/ul>/.test(html), 'notes are bullets, "- " lines nested under the one before');
+  check(/<h3><b>2 March 2027 Tuesday<\/b><\/h3><table[^>]*><tr>.*?Time.*?<\/tr><tr><td[^>]*>0900hr<\/td><td[^>]*>Breakfast/.test(html), 'a day with no plan rows keeps the placeholder rows');
+  check(!/Somewhere outside the trip/.test(html), 'a row outside the trip dates is left out');
+  check(/<h2>Back-up Food List<\/h2><p><b>Ichiran Shinjuku<\/b><\/p><p><i>For: 1 Mar dinner \(backup to Fuunji\)<\/i><\/p>/.test(html), 'backups go in the Back-up Food List with their For: line');
+  const reg = M.Trips.find(x => x[0] === made.key), th = M.Trips[0];
+  check(reg[th.indexOf('Doc')] === 'doc20000000000000000000000' && w.ctx.getTrips_(true).find(t => t.key === made.key).doc === 'doc20000000000000000000000', 'the trip now points at the new doc');
+  check(oldDoc.trashed && r[3] === 'Done' && /1 planned item was outside the trip dates/.test(r[4]), 'the untouched setup doc goes to the bin, the row is Done and says what was left out');
+  check(ib.filter(m => /^Write the first draft/.test(m.text)).pop().status === 'Done', 'the page sees Done straight away');
+  res(api('getInbox', [made.key, S]));
+  check(docs.length === 1, 'it is written once');
+  // a setup doc someone edited is kept (renamed), and a plan the app can't write yet still shows as being written
+  oldDoc.stamp = 2000; oldDoc.trashed = false; r[3] = 'Plan ready';
+  const keep = inbox['Draft plan']; inbox['Draft plan'] = [keep[0]];
+  const ib2 = res(api('getInbox', [made.key, S]));
+  check(docs.length === 1 && ib2.filter(m => /^Write the first draft/.test(m.text)).pop().status === 'Drafting' && r[3] === 'Plan ready', 'an empty Draft plan tab: nothing written, the page still shows "Writing"');
+  inbox['Draft plan'] = keep;
+  res(api('getInbox', [made.key, S]));
+  check(docs.length === 2 && !oldDoc.trashed && oldDoc.name === 'Tokyo Itinerary (before first draft)', 'a doc changed since setup is kept, renamed, never binned');
+  // Try again empties the Draft plan tab of the earlier attempt
+  r[3] = 'Plan ready';
+  w.ctx.membersRows_('Runs').forEach(x => { M.Runs[x._row - 1][0] = '2020-01-01T00:00:00Z'; });
+  const rt = res(api('retryDraft', [made.key, S]));
+  check(rt.status === 'Retried' && r[3] === 'Drafting' && inbox['Draft plan'].length === 1, 'Try again on a stuck plan starts over with an empty Draft plan tab');
 }
 
 // 30. A Google Maps link in a message gets a "Maps link:" line naming the place (the planning task can't open the link)
