@@ -2455,10 +2455,31 @@ function startApp(DATA) {
     return '<div class="ent-f' + (copy ? ' wide' : '') + '"><span><small>' + esc(label) + '</small>' + esc(val) + '</span>' +
       (copy ? '<button type="button" class="bk-btn" data-copy="' + esc(val) + '">' + icon('copy', 15) + 'Copy</button>' : '') + '</div>';
   }
+  /* A hotel's street address and phone when the plan doesn't give them: OpenStreetMap's free place search (Nominatim,
+     no key, called from the phone; only the hotel name and country are sent), kept on the phone (`jf-place-<name>`).
+     The sheet redraws when it arrives if it is still open. Returns {a, p} ('' for what wasn't found), or 0 while looking. */
+  function entryPlace(name, where, id) {
+    var A = state.entryAddr = state.entryAddr || {}, k = 'jf-place-' + name.toLowerCase();
+    if (A[name] === undefined) { try { var c = JSON.parse(store(k) || 'null'); if (c && typeof c === 'object') A[name] = c; } catch (e) {} }
+    if (A[name] !== undefined) return A[name];
+    A[name] = 0;
+    if (!window.fetch) return (A[name] = { a: '', p: '' });
+    getJSON('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&extratags=1&accept-language=en&q=' + encodeURIComponent(name + (where && !/europe/i.test(where) ? ', ' + where : ''))).then(function (r) {
+      var x = r && r[0] || {}, d = String(x.display_name || ''), parts = d ? d.split(', ') : [], t = x.extratags || {};
+      if (parts.length > 2 && wxNorm(parts[0]) === wxNorm(name)) parts.shift();
+      return { a: parts.join(', '), p: String(t.phone || t['contact:phone'] || '').split(';')[0].trim() };
+    }).catch(function () { return null; }).then(function (v) {
+      A[name] = v || { a: '', p: '' };
+      if (v) store(k, JSON.stringify(v));  // a failed call isn't kept, so the next visit tries again
+      var sh = document.getElementById('sheet');
+      if (sh && !sh.hidden && sh.querySelector('[data-entry-sheet="' + id + '"]')) entryFillSheet(id);
+    });
+    return 0;
+  }
   function entryFillSheet(id) {
     var x = entryForms().filter(function (y) { return y.f.id === id; })[0];
     if (!x) return;
-    var f = x.f, s = x.s, h = '<h3>' + esc(f.name) + '</h3><p class="hint">Your trip details, all in one place. ' + esc(entryWhen(x, tokyoToday())) + (f.note ? ' ' + esc(f.note) : '') + '</p>';
+    var f = x.f, s = x.s, h = '<h3 data-entry-sheet="' + esc(id) + '">' + esc(f.name) + '</h3><p class="hint">Your trip details, all in one place. ' + esc(entryWhen(x, tokyoToday())) + (f.note ? ' ' + esc(f.note) : '') + '</p>';
     h += '<a class="btn primary" style="justify-content:center" href="' + esc(f.url) + '" target="_blank" rel="noopener">Open the official site</a><div class="ent-fs">';
     if (s) {
       var fl = entryFlight(s.from, false), ho = entryHotel(s), b = (ho && ho.book) || {}, n = nights(s.from, s.to) + 1;
@@ -2468,7 +2489,17 @@ function startApp(DATA) {
       var out = entryStops().filter(function (y) { return y.from > s.from; })[0], back = out ? out.from : days[days.length - 1].date;
       var fo = entryFlight(back, !out);
       h += entryRow('Leaving on', fmtDay(back)) + (fo ? entryRow('Leaving by', fo.no) : '')
-      if (ho) h += entryRow('Where you stay', ho.name, 1) + entryRow('Address', b.address, 1) + entryRow('Phone', b.phone, 1);
+      if (ho) {
+        // the booking's "Address (local):" and phone lines, else looked up from the hotel's name (JY 5 Dec 2026).
+        // Phone always shows, so people know to find it if neither has one.
+        var pl = b.address && b.phone ? null : entryPlace(ho.name, s.name, id), wait = pl === 0, mp = '(from the map, check it)';
+        var adr = b.address || (pl && pl.a), ph = b.phone || (pl && pl.p);
+        var look = function (l) { return '<div class="ent-f wide"><span><small>' + l + '</small>Looking it up\u2026</span></div>'; };
+        h += entryRow('Where you stay', ho.name, 1) +
+          (adr ? entryRow(b.address ? 'Address' : 'Address ' + mp, adr, 1) : wait ? look('Address') : '') +
+          (ph ? entryRow(b.phone ? 'Phone' : 'Phone ' + mp, ph, 1) : wait ? look('Phone') :
+            '<div class="ent-f wide"><span><small>Phone</small>Not in the plan. It\u2019s on your booking confirmation.</span></div>');
+      }
     } else {
       var fh = entryFlight(x.at, true);
       h += entryRow('Arrival date', fmtDay(x.at)) + (fh ? entryRow(fh.ferry ? 'Ferry' : 'Flight number', fh.no) + entryRow('Coming from', fh.from) : '');

@@ -155,7 +155,8 @@ async function tour(label) {
     if (!(await sec.count())) return { note: 'not shown (trip over, or nowhere with a form)' };
     const fill = sec.locator('[data-entry-fill]').first();
     if (!(await fill.count())) return { note: 'visa lines only, no forms' };
-    await fill.scrollIntoViewIfNeeded();
+    // Group redraws when weather and the entry state arrive, so let click() find the button again (it scrolls and
+    // retries if the element is replaced); a separate scrollIntoViewIfNeeded can hit the old, detached one
     await fill.click();
     await page.waitForSelector('.sheet-in .ent-f', { timeout: 5000 });
     const n = await page.locator('.sheet-in .ent-f').count();
