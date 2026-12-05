@@ -252,15 +252,24 @@ function tripsSheet(world, withOrganiser) {
   check(gv.counts.join() === '2,1' && gv.voters.length === 3, 'votes are counted, one per name (' + gv.counts.join() + ')');
   w.ctx.closeVotes();
   check(vrow(vid)[col('Status')] === 'Open' && inbox[row.row - 1][3] === 'Voting', 'a vote stays open until its closing time');
+  const nextClose = JSON.parse(w.props.VOTES_NEXT_CLOSE);
+  check(nextClose.next === new Date(vrow(vid)[col('Closes')]).getTime(), 'the trigger remembers when the next vote closes');
   vrow(vid)[col('Closes')] = new Date(Date.now() - 60e3).toISOString();
   w.ctx.closeVotes();
+  check(vrow(vid)[col('Status')] === 'Open', 'the trigger skips the sheet while no vote is due');
+  w.props.VOTES_NEXT_CLOSE = JSON.stringify({ next: Date.now() - 1000, checked: nextClose.checked });  // that time has come
+  w.ctx.closeVotes();
   check(vrow(vid)[col('Status')] === 'Decided', 'the trigger closes a vote on time');
+  check(JSON.parse(w.props.VOTES_NEXT_CLOSE).next === 0, 'with no vote open, the trigger has nothing to wait for');
+  w.props.VOTES_NEXT_CLOSE = JSON.stringify({ next: 0, checked: Date.now() - 3601e3 });
+  check(w.ctx.voteCheckNeeded_(Date.now()) === true && w.ctx.voteCheckNeeded_(Date.now() - 3000e3) === false, 'the sheet is still checked at least hourly');
   check(inbox[row.row - 1][3] === 'Waiting' && inbox[row.row - 1][4] === 'Group vote: 2 yes, 1 no.', 'yes wins: the inbox row becomes Waiting for the next run');
   check(inbox[1][3] === 'Waiting' && inbox[1][4] === '' && inbox[1][2] === 'Lunch 2000 yen paid by MW', 'other inbox rows are untouched');
   const late = JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn: 'castVote', args: ['t-one', '1111', vid, 'KA', 1] }) } }).text);
   check(late.ok === false && late.error === 'closed', 'voting after the close is refused ("closed")');
   // a tie
   r = JSON.parse(w.ctx.startVote('t-one', '1111', 'MW', 'Skip the aquarium', 'tonight'));
+  check(!('VOTES_NEXT_CLOSE' in w.props), 'a new vote makes the next trigger run read the sheet');
   const tid = r.vote, trow = r.inbox.find(m => m.text === 'Skip the aquarium').row;
   w.ctx.castVote('t-one', '1111', tid, 'KA', 0);
   w.ctx.castVote('t-one', '1111', tid, 'MW', 1);
