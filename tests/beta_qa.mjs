@@ -78,7 +78,14 @@ async function appOpen() {
     await page.waitForFunction(() => !/Checking for changes/.test((document.getElementById('sub') || {}).textContent || ''), null, { timeout: OPEN_MS });
   } catch (e) { throw new Error('still "Checking for changes" after ' + OPEN_MS / 1000 + 's'); }
   await page.waitForTimeout(300);
+  // the first-use tour (onboarding, 6 Dec 2026) shows once per trip on a fresh phone: close it so the checks can tap
+  if (await page.locator('#sheet:not([hidden]) [data-tour]').count()) {
+    tourSeen++;
+    await page.click('#sheet [data-tour-skip]');
+    await page.waitForTimeout(300);
+  }
 }
+let tourSeen = 0;
 async function gateMessage() {
   return page.evaluate(() => ['gate-msg', 'si-msg', 'si-cmsg'].map((id) => (document.getElementById(id) || {}).textContent || '').join(' ').trim());
 }
@@ -278,7 +285,22 @@ if (await check('Demo trip', 'Opens', async () => {
   await page.goto(URL0 + '?demo=1', { waitUntil: 'domcontentloaded' });
   await appOpen();
   return null;
-})) await tour('Demo trip');
+})) {
+  // the first-use tour showed on the demo trip's first open (closed by appOpen); Me > How it works replays it, 4 steps to Apply
+  await check('Demo trip', 'First-use tour', async () => {
+    if (!tourSeen) return { warn: 'the tour did not show on the first open' };
+    await tab('me');
+    await page.click('[data-tour-replay]');
+    await page.waitForSelector('#sheet:not([hidden]) [data-tour]', { timeout: 5000 });
+    for (let i = 0; i < 4; i++) { await page.click('#sheet [data-tour-next]'); await page.waitForTimeout(300); }
+    if (!(await page.locator('#sheet [data-tour-done]').count())) throw new Error('the last step has no Got it');
+    await page.click('#sheet [data-tour-done]');
+    await page.waitForTimeout(400);
+    if (!(await page.locator('#sheet').isHidden())) throw new Error('Got it did not close the tour');
+    return null;
+  });
+  await tour('Demo trip');
+}
 
 // 2. The TEST trips, opened with their test PINs (a fresh phone each time, like a new companion)
 if (PINS.length) {
