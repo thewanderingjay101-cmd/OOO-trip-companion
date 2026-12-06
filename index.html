@@ -2742,9 +2742,14 @@ function startApp(DATA) {
   function draftCheck() {
     var r = draftRow(), was = state.draftWas;
     state.draftWas = r ? rowStatus(r) : '';
-    if (was === 'drafting' && state.draftWas === 'done' && CAN_RUN && window.__tripCred) {
-      state.tab = 'plan'; state.saved = false;
-      callServer('refreshTrip', [window.__tripKey || META.key, window.__tripCred], function (json) { window.__tripApp.update(JSON.parse(json)); }, function () {});
+    // also when this very load wrote the doc (the trip opened on the blank setup doc, then the first inbox read
+    // turned Plan ready into Done): read the plan again before Hatched counts it (5 Dec 2026, the Europe beta test)
+    var fresh = was === 'drafting' || (!was && !state.draftFresh && DATA.draft === 'private' && !store(SK + 'hatched'));
+    if (fresh && state.draftWas === 'done' && CAN_RUN && window.__tripCred) {
+      state.tab = 'plan'; state.saved = false; state.draftFresh = true; state.dwLoading = true;
+      callServer('refreshTrip', [window.__tripKey || META.key, window.__tripCred],
+        function (json) { state.dwLoading = false; window.__tripApp.update(JSON.parse(json)); },
+        function () { state.dwLoading = false; render(); });
     }
   }
   /* Writing your plan (JY 5 Dec 2026, screens agreed on the mockup "Draft waiting screens"): while the first draft is
@@ -2758,7 +2763,7 @@ function startApp(DATA) {
     'Putting the ducks in a row. One is being difficult.', 'Leaving room for naps. We\'re not monsters.'];
   function draftWriting() {
     if (DATA.draft !== 'private' || DATA.demo || state.dwPeek) return false;
-    if (!state.inbox) return !!CAN_RUN;  // until the requests load
+    if (!state.inbox || state.dwLoading) return !!CAN_RUN;  // until the requests (and a just-written plan) load
     var r = draftRow();
     return !!r && rowStatus(r) === 'drafting';
   }
