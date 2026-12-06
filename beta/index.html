@@ -1205,6 +1205,8 @@ function startApp(DATA) {
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     ticket: '<path d="M3 8a2 2 0 0 0 0 4v4h18v-4a2 2 0 0 0 0-4V4H3z"/><path d="M14 4v12"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+    // How it works on Me (the first-use tour): a play button, since the row plays a short walkthrough
+    play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/>',
     bowl: '<path d="M3 11h18a9 9 0 0 1-18 0z"/><path d="M8 7c0-1 1-1 1-2M12 7c0-1 1-1 1-2M16 7c0-1 1-1 1-2"/>',
     cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
@@ -3824,7 +3826,7 @@ function startApp(DATA) {
         return '<button type="button" data-theme-set="' + o[0] + '" aria-pressed="' + (thm === o[0]) + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
       '<p class="hint">Auto follows your phone\'s setting. Saved on this phone only.</p></section>';
-    h += '<section class="section"><div class="rows">' + (DATA.demo || (CAN_RUN && canSend()) ? rowBtn('data-tour-replay', 'star', 'How it works', 'A 40-second tour: changes, expenses, votes and Apply now') : '') + rowBtn('data-help', 'help', 'Help') +
+    h += '<section class="section"><div class="rows">' + (DATA.demo || (CAN_RUN && canSend()) ? rowBtn('data-tour-replay', 'play', 'How it works', 'A 40-second tour: changes, expenses, votes and Apply now') : '') + rowBtn('data-help', 'help', 'Help') +
       rowBtn('href="' + esc(window.__jfPolicies || '#') + '" target="_blank" rel="noopener"', 'shield', 'Privacy and terms', '', 'a') + '</div></section>';
     return h;
   }
