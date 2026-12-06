@@ -1484,14 +1484,15 @@ function startApp(DATA) {
 
   /* Changes since this morning (task 13): the server compares each fresh read with the morning's snapshot
      (Changes.js) and sends DATA.changes = {since, list: [{date, name, kind, text, at}]}.
-     Only the top card lists them; plan cards carry no "Changed" tag (JY, 25 Nov 2026). */
+     Only the top card lists them; plan cards carry no "Changed" tag (JY, 25 Nov 2026).
+     The header reads just "Since this morning", no count: expenses are one counted line (JY, 6 Dec 2026). */
   // a copy kept from yesterday never shows yesterday's changes as this morning's
   function changesList() { return (DATA.changes && DATA.changes.since === tokyoToday() && DATA.changes.list) || []; }
   function changesCard(d) {
     var L = changesList();
     if (!L.length) return '';
     var shown = state.chgAll ? L : L.slice(0, 3);
-    return '<section class="chg-card" aria-label="Changes since this morning"><div class="chg-h"><span>' + L.length + (L.length === 1 ? ' change' : ' changes') + ' since this morning</span>' +
+    return '<section class="chg-card" aria-label="Changes since this morning"><div class="chg-h"><span>Since this morning</span>' +
       '<button type="button" class="chg-see" data-chg-all>' + (state.chgAll ? 'Less' : 'See') + '</button></div><ul>' +
       shown.map(function (c) {
         var dd = c.date ? days.filter(function (x) { return x.date === c.date; })[0] : null;
