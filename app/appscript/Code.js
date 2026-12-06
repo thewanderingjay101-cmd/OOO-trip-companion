@@ -472,10 +472,11 @@ function openTrip(key, cred, saved, fast, pick) {
     session = checkSession_(cred.slice(2));
     if (!session) throw new Error('signin');
     var theirs = myTripsFor_(session.email, true).map(function (x) { return findTrip_(x.key); }).filter(Boolean);
-    // no trip asked for: the trip this phone picked by hand today (a Home Screen app can forget its own storage),
-    // else the trip on now, else the next one
-    if (!key && pm) {
-      var held0 = pickedToday_(cred.slice(2), pm[2]);
+    // an open that isn't a pick by hand ('day:', from the app's own link or a cached copy): the trip this person
+    // picked by hand today wins, on any phone or browser (a Home Screen app keeps its own storage, or loses it when
+    // closed, so the phone alone can't tell); else the trip asked for; else the trip on now, else the next one
+    if (pm && pm[1] === 'day') {
+      var held0 = pickedToday_(session.email, pm[2]);
       if (held0 && (theirs.concat(mine)).some(function (t) { return t.key === held0; })) key = held0;
     }
     if (!key) { var first = pickTrip_(theirs); if (!first) throw new Error('notrips'); key = first.key; }
@@ -502,7 +503,7 @@ function openTrip(key, cred, saved, fast, pick) {
     if (add && !mine.some(function (m) { return m.key === t.key; })) mine.push(t);
   });
   mine.sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
-  if (session && pm && pm[1] === 'pick') savePick_(cred.slice(2), trip.key, pm[2]);
+  if (session && pm && pm[1] === 'pick') savePick_(session.email, trip.key, pm[2]);
   var data = getTripData_(trip, false, fast);
   if (!data) return null;
   if (!data.stale && fast !== 'cache') ensureInbox_(trip);
@@ -517,15 +518,17 @@ function openTrip(key, cred, saved, fast, pick) {
   return JSON.stringify(data);
 }
 
-/* The trip a signed-in phone picked by hand today (JY, 5 Dec 2026). Kept on the server, per session, because a
- * Home Screen app can lose its storage when it is closed. One script property per session ('pick-<token hash>'
- * = '<trip key>|<phone's date>'), overwritten by the next pick; only the hash of the token is used. */
-function pickedToday_(token, day) {
-  var v = String(PropertiesService.getScriptProperties().getProperty('pick-' + tokenHash_(token)) || '').split('|');
+/* The trip a signed-in person picked by hand today (JY, 5 Dec 2026). Kept on the server, per person, because a
+ * Home Screen app keeps its own storage apart from the browser's (and can lose it when closed), so a pick made in
+ * one wasn't seen by the other. One script property per person ('pick-<hash of the email>' = '<trip key>|<phone's
+ * date>'), overwritten by the next pick; the email itself is not stored. */
+function pickKey_(email) { return 'pick-' + tokenHash_('pick|' + normEmail_(email)); }
+function pickedToday_(email, day) {
+  var v = String(PropertiesService.getScriptProperties().getProperty(pickKey_(email)) || '').split('|');
   return v.length === 2 && v[1] === day ? v[0] : '';
 }
-function savePick_(token, key, day) {
-  var p = PropertiesService.getScriptProperties(), k = 'pick-' + tokenHash_(token), v = key + '|' + day;
+function savePick_(email, key, day) {
+  var p = PropertiesService.getScriptProperties(), k = pickKey_(email), v = key + '|' + day;
   try { if (p.getProperty(k) !== v) p.setProperty(k, v); } catch (err) { /* remembering the pick is optional */ }
 }
 

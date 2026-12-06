@@ -1426,14 +1426,15 @@ function startApp(DATA) {
 
   /* Changes since this morning (task 13): the server compares each fresh read with the morning's snapshot
      (Changes.js) and sends DATA.changes = {since, list: [{date, name, kind, text, at}]}.
-     Only the top card lists them; plan cards carry no "Changed" tag (JY, 25 Nov 2026). */
+     Only the top card lists them; plan cards carry no "Changed" tag (JY, 25 Nov 2026).
+     The header reads just "Since this morning", no count: expenses are one counted line (JY, 6 Dec 2026). */
   // a copy kept from yesterday never shows yesterday's changes as this morning's
   function changesList() { return (DATA.changes && DATA.changes.since === tokyoToday() && DATA.changes.list) || []; }
   function changesCard(d) {
     var L = changesList();
     if (!L.length) return '';
     var shown = state.chgAll ? L : L.slice(0, 3);
-    return '<section class="chg-card" aria-label="Changes since this morning"><div class="chg-h"><span>' + L.length + (L.length === 1 ? ' change' : ' changes') + ' since this morning</span>' +
+    return '<section class="chg-card" aria-label="Changes since this morning"><div class="chg-h"><span>Since this morning</span>' +
       '<button type="button" class="chg-see" data-chg-all>' + (state.chgAll ? 'Less' : 'See') + '</button></div><ul>' +
       shown.map(function (c) {
         var dd = c.date ? days.filter(function (x) { return x.date === c.date; })[0] : null;
@@ -5092,6 +5093,9 @@ function startApp(DATA) {
   // A stale answer (last good copy from the cache) is shown at once, then refreshed in the background.
   function opened(d, pin, saved) {
     var key = d.meta.key;
+    // the backend answered the background check with another trip (the one picked by hand today, maybe in another
+    // browser or the Home Screen app): the page is already drawn for the old trip, so save the new one and reload
+    var switched = !d.stale && boot.pages && window.__tripApp && window.__tripKey && window.__tripKey !== key;
     // signed in to this trip: keep using the session, even when the copy shown first was opened with a PIN key
     var cred = d.me && SESSION ? 's:' + SESSION : d.deviceKey ? 'k:' + d.deviceKey : pin;
     // forget saved keys that no longer work (that trip's PIN was changed, or it moved to sign-in)
@@ -5107,7 +5111,9 @@ function startApp(DATA) {
       try { history.replaceState(null, '', location.pathname + L.q + location.hash); } catch (e) {}
     }
     var stale = d.stale;
+    if (switched) pickedNow = true;
     if (!stale) saveLast(d);
+    if (switched) { location.replace(location.pathname + L.q + location.hash); return; }
     d.boot = { url: boot.url, trips: d.mine || [], ks: L.ks, st: SESSION, launcher: boot.launcher || '', pages: !!boot.pages };
     delete d.mine; delete d.keys; delete d.stale; delete d.cred;
     foot.hidden = true;
