@@ -7,7 +7,8 @@ Usage: python3 -I build_data.py <input_dir> <output_json>
   doc.json         the Google Docs read_doc result ({"content": {...}} or the document itself)
   summary.json     get_values of  Summary!A1:O60
   settlement.json  get_values of  Settlement!A1:N60
-  expenses.json    get_values of  Expenses!A1:J500
+  expenses.json    get_values of  Expenses!A1:AH500 (A1:J500 still works: no splits then)
+  people.json      optional, open sheets only: get_values of People!A1:D503
 """
 import json, re, sys, datetime, os
 
@@ -536,7 +537,74 @@ def rows_of(v):
     return [r + [''] * (16 - len(r)) for r in v.get('values', [])]
 
 
-def parse_expenses(summary, settlement, expenses):
+def split_cols(hdr):
+    c = {'share': [], 'owes': {}, 'split': -1}
+    for i, h in enumerate(hdr):
+        h = str(h or '').strip()
+        m = re.match(r'^Share (.+)$', h)
+        if m:
+            c['share'].append((m.group(1).strip(), i))
+        m = re.match(r'^Owes (.+)$', h)
+        if m:
+            c['owes'][m.group(1).strip()] = i
+        if h.lower() == 'split between':
+            c['split'] = i
+    return c
+
+
+def split_key(s):
+    return re.sub(r'\s+', '', str(s or '')).lower()
+
+
+def parse_split_text(text, people):
+    by_key = {split_key(p['name']): p['name'] for p in people}
+    t = str(text or '').strip()
+    if not t:
+        return [{'name': p['name'], 'share': p['share']} for p in people if p['share'] > 0]
+    out = []
+    for part in re.split(r'[,;]', t):
+        m = re.match(r'^\s*([^:]+?)\s*(?::\s*([\d.]+))?\s*$', part)
+        if not m or not m.group(1):
+            continue
+        share = 1 if m.group(2) is None else num(m.group(2))
+        if share > 0:
+            out.append({'name': by_key.get(split_key(m.group(1)), m.group(1).strip()), 'share': share})
+    return out
+
+
+def row_split(r, cols, people, base):
+    """Same as rowSplit_ in Parser.js: how one expense was split, from the sheet's own columns."""
+    if cols['share']:
+        parts = []
+        for name, i in cols['share']:
+            sh = num(r[i])
+            if sh > 0:
+                o = r[cols['owes'][name]] if name in cols['owes'] else ''
+                parts.append({'name': name, 'share': sh, 'owes': None if o == '' else num(o)})
+    elif cols['split'] > -1:
+        parts = parse_split_text(r[cols['split']], people)
+    else:
+        return None
+    total = sum(p['share'] for p in parts)
+    out = []
+    for p in parts:
+        owes = p.get('owes')
+        if owes is None:
+            owes = round(base * p['share'] / total, 2) if total else 0
+        out.append({'name': p['name'], 'share': p['share'], 'owes': owes})
+    return out
+
+
+def parse_people_tab(values):
+    out = []
+    for i, r in enumerate(rows_of(values)):
+        if i < 2 or not r[1].strip() or r[1] == 'Traveller':
+            continue
+        out.append({'name': r[1].strip(), 'share': 1 if r[3] == '' else num(r[3])})
+    return out
+
+
+def parse_expenses(summary, settlement, expenses, people=None):
     S = rows_of(summary)
     out = {'by_person': [], 'by_group': [], 'by_category': [], 'total_spend': 0.0, 'currency': 'SGD',
            'settle_groups': [], 'settle_people': [], 'recent': [], 'count': 0}
@@ -583,14 +651,20 @@ def parse_expenses(summary, settlement, expenses):
             out[sec].append({'from': b, 'to': r[2], 'amount': num(r[3])})
     E = rows_of(expenses)
     hdr = None
+    cols = None
+    plist = parse_people_tab(people) if people else []
     items = []
     for r in E:
         if r[1] == 'Date':
-            hdr = r; continue
+            hdr = r; cols = split_cols(r); continue
         if hdr is None or not r[2]:
             continue
-        items.append({'date': r[1], 'desc': r[2], 'category': r[3], 'amount': num(r[4]), 'currency': r[5],
-                      'paid_by': r[6], 'sgd': num(r[9])})
+        e = {'date': r[1], 'desc': r[2], 'category': r[3], 'amount': num(r[4]), 'currency': r[5],
+             'paid_by': r[6], 'sgd': num(r[9])}
+        sp = row_split(r, cols, plist, e['sgd'])
+        if sp is not None:
+            e['split'] = sp
+        items.append(e)
     def dkey(e):
         try:
             return datetime.datetime.strptime(e['date'], '%d %b %Y')
@@ -610,7 +684,8 @@ def main():
         'trip': build_trip(plan),
         'expenses': parse_expenses(load(os.path.join(src, 'summary.json')),
                                    load(os.path.join(src, 'settlement.json')),
-                                   load(os.path.join(src, 'expenses.json'))),
+                                   load(os.path.join(src, 'expenses.json')),
+                                   load(os.path.join(src, 'people.json')) if os.path.exists(os.path.join(src, 'people.json')) else None),
     }
     with open(dst, 'w') as f:
         json.dump(data, f, ensure_ascii=False)

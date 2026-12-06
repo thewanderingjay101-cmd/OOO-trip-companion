@@ -284,6 +284,29 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .li .t { font-weight: 600; overflow-wrap: anywhere; }
 .li .s { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .li .r { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+/* expense audit (JY 6 Dec 2026): each expense opens its split; the viewer's own part shows on the row */
+button.li { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); font: inherit; color: inherit; text-align: left; cursor: pointer; margin: 0; }
+button.li:first-child { border-top: 0; }
+.li.tx { grid-template-columns: minmax(0, 1fr) auto; }
+.li.tx .s { grid-column: 1; }
+.li .y { font-size: 13px; font-weight: 700; text-align: right; white-space: nowrap; }
+.li .y.no { font-weight: 500; color: var(--ink-3); }
+.ex-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.seg.sm button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.sp-amt { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sp-amt b { font-family: var(--font-display); font-size: 24px; font-weight: 800; }
+.sp-t { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 14px; font-size: 14px; }
+.sp-t > span { padding: 7px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.sp-t > span:nth-child(3n+2), .sp-t > span:nth-child(3n) { text-align: right; }
+.sp-t .h { border-top: 0; font-size: 12px; color: var(--ink-3); padding-top: 0; }
+.sp-t .me { font-weight: 700; }
+.sp-t .tot { border-top: 1px solid var(--ink); font-weight: 700; }
+.sp-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sp-tiles div { background: var(--surface-2); border-radius: 14px; padding: 8px 10px; font-size: 12px; color: var(--ink-2); }
+.sp-tiles b { display: block; font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sp-tiles .neg b { color: var(--neg); } .sp-tiles .pos b { color: var(--pos); }
+.sheet-in.tall { max-height: 88vh; overflow-y: auto; }
+button.bfly { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .todo-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .todo-item:first-child { border-top: 0; padding-top: 2px; }
 .todo-item button.when { all: unset; cursor: pointer; font-family: var(--font-display); font-weight: 700; font-size: 14px; color: var(--accent); line-height: 1.2; }
@@ -3815,14 +3838,116 @@ function startApp(DATA) {
   }
 
   /* ---------- expenses ---------- */
-  function renderExpenses() {
-    var E = DATA.expenses, h = '';
-    // Show amounts in the trip's base currency or the local one. The local rate is the average of the
-    // sheet's own conversions (amount / base amount on the foreign-currency rows), so it matches the sheet.
+  // Amounts on Expenses, in the trip's base currency or the local one. The local rate is the average of the
+  // sheet's own conversions (amount / base amount on the foreign-currency rows), so it matches the sheet.
+  function expMoney() {
     var F = localFx(), base = F.base, local = F.local, rate = F.rate;
     var cur = local && state.cur === local ? local : base, k = cur === base ? 1 : rate;
     var dec = 2; try { dec = new Intl.NumberFormat('en', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits; } catch (e) {}
-    function m(n) { return (n * k).toLocaleString('en-SG', { minimumFractionDigits: dec, maximumFractionDigits: dec }); }
+    return { base: base, local: local, rate: rate, cur: cur,
+      m: function (n) { return (n * k).toLocaleString('en-SG', { minimumFractionDigits: dec, maximumFractionDigits: dec }); },
+      fmtIn: function (v, c) {
+        var dd = 2; try { dd = new Intl.NumberFormat('en', { style: 'currency', currency: c }).resolvedOptions().maximumFractionDigits; } catch (e) {}
+        return v.toLocaleString('en-SG', { minimumFractionDigits: dd, maximumFractionDigits: dd });
+      } };
+  }
+  /* Expense audit (JY 6 Dec 2026): who was in each expense, from the sheet's own split columns (Parser.js rowSplit_) */
+  function isSettle(x) { return /^settlement payment$/i.test(String(x.category || '').trim()); }
+  function splitOf(x, name) {
+    var k = String(name || '').replace(/\s+/g, '').toLowerCase(), hit = null;
+    (x.split || []).forEach(function (p) { if (String(p.name).replace(/\s+/g, '').toLowerCase() === k) hit = p; });
+    return hit;
+  }
+  function sameName(a, b) { return String(a || '').replace(/\s+/g, '').toLowerCase() === String(b || '').replace(/\s+/g, '').toLowerCase(); }
+  function hasSplits() { return ((DATA.expenses && DATA.expenses.recent) || []).some(function (x) { return !!x.split; }); }
+  // the viewer's own part of one expense, for the right of its row (empty when the phone has no name yet)
+  function myPart(x, M) {
+    if (!meOk() || !x.split) return '';
+    var mine = splitOf(x, state.me);
+    if (isSettle(x)) return sameName(x.paid_by, state.me) ? '<span class="y">You paid</span>' : mine ? '<span class="y">To you</span>' : '';
+    return mine ? '<span class="y">You ' + M.m(mine.owes) + '</span>' : '<span class="y no">Not you</span>';
+  }
+  function involves(x, name) { return sameName(x.paid_by, name) || !!splitOf(x, name); }
+  function txSheet(i) {
+    var E = DATA.expenses || {}, x = (E.recent || [])[i];
+    if (!x) return;
+    var M = expMoney(), base = M.base, c = String(x.currency || base).toUpperCase();
+    var h = '<div class="sp-amt"><div><p class="hint">' + esc([String(x.date || ''), x.category].filter(Boolean).join(' · ')) + '</p><h3>' + esc(x.desc) + '</h3></div></div>';
+    h += '<div class="sp-amt"><span>Paid by <b style="font-family:inherit;font-size:inherit">' + esc(x.paid_by || 'unknown') + '</b></span><b>' + esc(M.fmtIn(x.amount, c)) + ' ' + esc(c) + '</b></div>';
+    if (c !== base && x.amount && x.sgd) h += '<p class="hint">= ' + esc(base) + ' ' + M.fmtIn(x.sgd, base) + ' at ' + (x.amount / x.sgd).toLocaleString('en-SG', { maximumFractionDigits: 2 }) + ' ' + esc(c) + ' per ' + esc(base) + '.</p>';
+    var sp = x.split;
+    if (isSettle(x) && sp && sp.length) {
+      h += '<p style="margin:0">' + esc(x.paid_by) + ' paid ' + esc(sp.map(function (p) { return p.name; }).join(', ')) + ' back. It counts towards balances, not towards trip spend.</p>';
+    } else if (sp && sp.length) {
+      var tot = sp.reduce(function (a, p) { return a + p.share; }, 0), owed = sp.reduce(function (a, p) { return a + p.owes; }, 0);
+      var even = sp.every(function (p) { return p.share === sp[0].share; });
+      h += '<div class="ex-head"><b>How it was split</b><span class="hint">' + (sp.length === 1 ? 'One person' : sp.length + ' ways, ' + (even ? 'equal shares' : 'by shares')) + '</span></div>' +
+        '<div class="sp-t" id="tx-split"><span class="h">Who</span><span class="h">Share</span><span class="h">Owes (' + esc(M.cur) + ')</span>' + sp.map(function (p) {
+          var me = meOk() && sameName(p.name, state.me), cls = me ? ' class="me"' : '';
+          return '<span' + cls + '>' + esc(p.name) + (me ? ' (you)' : '') + (sameName(p.name, x.paid_by) ? ' · paid' : '') + '</span><span' + cls + '>' + p.share.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span' + cls + '>' + M.m(p.owes) + '</span>';
+        }).join('') + '<span class="tot">Total</span><span class="tot">' + tot.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span class="tot">' + M.m(owed) + '</span></div>';
+      var out = travellers().filter(function (n) { return !sp.some(function (p) { return sameName(p.name, n); }); });
+      if (out.length) h += '<p class="hint">Not in this one: ' + esc(out.join(', ')) + '</p>';
+      var payerIn = sp.some(function (p) { return sameName(p.name, x.paid_by); });
+      h += '<p class="hint">' + (payerIn ? esc(x.paid_by) + '\'s own part is what they spent on themselves. Everyone else owes ' + esc(x.paid_by) + ' their part.' : 'Everyone listed owes ' + esc(x.paid_by) + ' their part.') + '</p>';
+    } else {
+      h += '<p class="hint">The split for this expense can\'t be shown. It is in the expense sheet.</p>';
+    }
+    if (CAN_RUN && canSend()) h += '<button type="button" class="btn" data-tx-fix="' + i + '" style="justify-content:center;min-height:44px">Something off? Suggest a fix</button>';
+    sheetOpen(h + '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+    var sh = document.querySelector('#sheet .sheet-in'); if (sh) sh.classList.add('tall');
+  }
+  // what makes up one person's balance: their part of each expense, what they paid and their settle-up payments
+  function personSheet(name) {
+    var E = DATA.expenses || {}, M = expMoney(), all = E.recent || [];
+    var p = (E.by_person || []).filter(function (q) { return sameName(q.name, name); })[0] || { name: name, paid: 0, owed: 0, net: 0 };
+    var rows = function (list, amt, sub) {
+      return '<div class="list">' + list.map(function (r) {
+        return '<button type="button" class="li" data-tx="' + r.i + '"><span class="t">' + esc(r.x.desc) + '</span><span class="r">' + amt(r) + '</span><span class="s">' + esc(sub(r)) + '</span></button>';
+      }).join('') + '</div>';
+    };
+    var idx = all.map(function (x, i) { return { x: x, i: i }; });
+    var share = idx.filter(function (r) { return !isSettle(r.x) && splitOf(r.x, name); })
+      .sort(function (a, b) { return splitOf(b.x, name).owes - splitOf(a.x, name).owes; });
+    var paid = idx.filter(function (r) { return !isSettle(r.x) && sameName(r.x.paid_by, name); }).sort(function (a, b) { return b.x.sgd - a.x.sgd; });
+    var settle = idx.filter(function (r) { return isSettle(r.x) && involves(r.x, name); });
+    var sum = function (list, f) { return list.reduce(function (a, r) { return a + f(r); }, 0); };
+    var me = meOk() && sameName(name, state.me);
+    var h = '<h3>' + esc(me ? 'Your balance' : name + '\'s balance') + '</h3>' +
+      '<div class="sp-tiles"><div>Paid<b>' + M.m(p.paid) + '</b></div><div>Share<b>' + M.m(p.owed) + '</b></div>' +
+      '<div class="' + (p.net < 0 ? 'neg' : 'pos') + '">' + (p.net < 0 ? 'Owes' : 'Gets back') + '<b>' + M.m(Math.abs(p.net)) + '</b></div></div>';
+    if (!hasSplits()) {
+      h += '<p class="hint">The split of each expense can\'t be shown for this trip yet.</p>';
+    } else {
+      h += '<div class="ex-head"><b>' + (me ? 'Your share' : 'Their share') + '</b><span class="hint">' + share.length + ' expense' + (share.length === 1 ? '' : 's') + ' · ' + M.m(sum(share, function (r) { return splitOf(r.x, name).owes; })) + '</span></div>' +
+        (share.length ? rows(share, function (r) { return M.m(splitOf(r.x, name).owes); }, function (r) {
+          var sp = splitOf(r.x, name), tot = r.x.split.reduce(function (a, q) { return a + q.share; }, 0);
+          return [String(r.x.date || '').replace(/\s\d{4}$/, ''), sp.share + ' of ' + tot + ' shares of ' + M.m(r.x.sgd), 'paid by ' + r.x.paid_by].join(' · ');
+        }) : '<p class="hint">Nothing yet.</p>');
+      h += '<div class="ex-head"><b>Paid</b><span class="hint">' + paid.length + ' expense' + (paid.length === 1 ? '' : 's') + ' · ' + M.m(sum(paid, function (r) { return r.x.sgd; })) + '</span></div>' +
+        (paid.length ? rows(paid, function (r) { return M.m(r.x.sgd); }, function (r) { return [String(r.x.date || '').replace(/\s\d{4}$/, ''), r.x.category].filter(Boolean).join(' · '); }) : '<p class="hint">Nothing yet.</p>');
+      if (settle.length) h += '<div class="ex-head"><b>Settle-up payments</b></div>' + rows(settle, function (r) { return M.m(r.x.sgd); }, function (r) {
+        return String(r.x.date || '').replace(/\s\d{4}$/, '') + ' · ' + r.x.paid_by + ' to ' + (r.x.split || []).map(function (q) { return q.name; }).join(', ');
+      });
+      h += '<p class="hint">Tap an expense to see its full split.</p>';
+    }
+    sheetOpen(h + '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Close</button>');
+    var sh = document.querySelector('#sheet .sheet-in'); if (sh) sh.classList.add('tall');
+  }
+  // "Something off?": starts a fix request in the chat bar, naming the expense so the expense task finds the row
+  function txFix(i) {
+    var x = ((DATA.expenses || {}).recent || [])[i];
+    if (!x) return;
+    var c = String(x.currency || (DATA.expenses || {}).currency || 'SGD').toUpperCase();
+    state.draft = 'Fix the expense "' + snip(x.desc, 60) + '" (' + String(x.date || '').replace(/\s\d{4}$/, '') + ', ' + expMoney().fmtIn(x.amount, c) + ' ' + c + ' paid by ' + (x.paid_by || '?') + '): ';
+    state.replyTo = 0;
+    sheetClose(); drawChat();
+    var t = document.getElementById('chat-text');
+    if (t) { t.value = state.draft; t.focus(); try { t.setSelectionRange(t.value.length, t.value.length); } catch (e) {} }
+  }
+  function renderExpenses() {
+    var E = DATA.expenses, h = '';
+    var M = expMoney(), base = M.base, local = M.local, rate = M.rate, cur = M.cur, m = M.m;
     h += '<div class="curbar"><p class="hint">' + (local ? 'Amounts in' : 'Amounts in ' + esc(base)) + '</p>' + (local ?
       '<div class="seg" role="group" aria-label="Currency"><button type="button" data-cur="' + esc(base) + '" aria-pressed="' + (cur === base) + '">' + esc(base) + '</button><button type="button" data-cur="' + esc(local) + '" aria-pressed="' + (cur === local) + '">' + esc(local) + '</button></div>' : '') + '</div>';
     if (cur !== base) h += '<p class="hint" style="margin:-8px 0 0;font-size:12px;color:var(--ink-3)">Converted at about ' + rate.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + ' ' + esc(local) + ' per ' + esc(base) + ', the average rate of this trip\'s ' + esc(local) + ' expenses.</p>';
@@ -3856,8 +3981,10 @@ function startApp(DATA) {
     h += '<section class="section"><h3>Balances</h3>' +
       '<div class="seg" role="group" aria-label="Shares by"><button type="button" data-shares="groups" aria-pressed="' + (state.shares !== 'people') + '">By group</button><button type="button" data-shares="people" aria-pressed="' + (state.shares === 'people') + '">By person</button></div>' +
       (sh.length ? '<div><div class="bfly hd"><span class="half paid">Paid</span><span class="half share">Share</span></div>' + sh.map(function (p) {
+        // by person, each name opens what makes up their balance (expense audit, JY 6 Dec 2026)
+        if (state.shares === 'people') return '<button type="button" class="bfly" data-person="' + esc(p.name) + '" aria-label="' + esc(p.name) + ': see what makes up this balance"><span class="bn">' + esc(p.name) + ' <span aria-hidden="true" style="color:var(--ink-3)">›</span></span>' + half(p.paid, 'paid') + half(p.owed, 'share') + '</button>';
         return '<div class="bfly"><span class="bn">' + esc(p.name) + '</span>' + half(p.paid, 'paid') + half(p.owed, 'share') + '</div>';
-      }).join('') + '</div>' : '<div class="empty-duck">' + DUCKS('one', 22) + '<p class="hint">Nothing logged yet. Smooth paddling so far.</p></div>') + '</section>';
+      }).join('') + '</div>' + (state.shares === 'people' && hasSplits() ? '<p class="hint" style="margin:0">Tap a name to see what adds up to it.</p>' : '') : '<div class="empty-duck">' + DUCKS('one', 22) + '<p class="hint">Nothing logged yet. Smooth paddling so far.</p></div>') + '</section>';
 
     var cats = E.by_category.filter(function (c) { return c.total > 0; }).sort(function (a, b) { return b.total - a.total; });
     var maxC = cats.reduce(function (a, c) { return Math.max(a, c.total); }, 0) || 1;
@@ -3866,20 +3993,22 @@ function startApp(DATA) {
     }).join('') : '<div class="empty-duck">' + DUCKS('one', 22) + '<p class="hint">Nothing logged yet. Smooth paddling so far.</p></div>') + '</div></section>';
 
     // Expenses list: newest first, 5 rows, then "Show all"
-    var tx = E.recent || [];
+    // each row opens its split (tx index into E.recent); "Only mine" keeps the rows this phone's name is in
+    var tx = (E.recent || []).map(function (x, i) { return { x: x, i: i }; });
     if (tx.length) {
-      var shown = state.txAll ? tx : tx.slice(0, 5);
-      var fmtIn = function (v, c) {
-        var dd = 2; try { dd = new Intl.NumberFormat('en', { style: 'currency', currency: c }).resolvedOptions().maximumFractionDigits; } catch (e) {}
-        return v.toLocaleString('en-SG', { minimumFractionDigits: dd, maximumFractionDigits: dd });
-      };
-      h += '<section class="section"><h3>Expenses</h3><div class="list">' + shown.map(function (x) {
-        var c = String(x.currency || base).toUpperCase(), same = c === cur;
+      var canMine = meOk() && hasSplits(), mine = canMine && state.txMine;
+      if (mine) tx = tx.filter(function (r) { return involves(r.x, state.me); });
+      var shown = state.txAll ? tx : tx.slice(0, 5), fmtIn = M.fmtIn;
+      h += '<section class="section" id="tx-list"><div class="ex-head"><h3>Expenses</h3>' + (canMine ?
+        '<div class="seg sm" role="group" aria-label="Which expenses"><button type="button" data-tx-mine="0" aria-pressed="' + !mine + '">All</button><button type="button" data-tx-mine="1" aria-pressed="' + mine + '">Only mine</button></div>' : '') + '</div>' +
+        '<p class="hint">Tap an expense to see how it was split.</p><div class="list">' + shown.map(function (r) {
+        var x = r.x, c = String(x.currency || base).toUpperCase(), same = c === cur;
         var amt = same ? fmtIn(x.amount, c) : m(x.sgd || (c === base ? x.amount : 0));
         var sub = [String(x.date || '').replace(/\s\d{4}$/, ''), x.category, x.paid_by ? 'paid by ' + x.paid_by : ''].filter(Boolean).join(' · ');
         if (!same && c !== base && x.amount) sub += ' · ' + fmtIn(x.amount, c) + ' ' + c;
-        return '<div class="li"><span class="t">' + esc(x.desc) + '</span><span class="r">' + amt + '</span><span class="s">' + esc(sub) + '</span></div>';
-      }).join('') + '</div>' +
+        var part = myPart(x, M);
+        return '<button type="button" class="li' + (part ? ' tx' : '') + '" data-tx="' + r.i + '"><span class="t">' + esc(x.desc) + '</span><span class="r">' + amt + '</span><span class="s">' + esc(sub) + '</span>' + part + '</button>';
+      }).join('') + (tx.length ? '' : '<p class="hint">Nothing with you in it yet.</p>') + '</div>' +
         (tx.length > 5 ? '<button type="button" class="btn" data-tx-all style="justify-content:center">' + (state.txAll ? 'Show less' : 'Show more') + '</button>' : '') + '</section>';
     }
 
@@ -5114,6 +5243,14 @@ function startApp(DATA) {
     if (vb) { sendVote('castVote', vb.getAttribute('data-vote'), Number(vb.getAttribute('data-choice'))); return; }
     if (e.target.closest('[data-chg-all]')) { state.chgAll = !state.chgAll; render(); return; }
     if (e.target.closest('[data-tx-all]')) { state.txAll = !state.txAll; render(); return; }
+    var tm = e.target.closest('[data-tx-mine]');
+    if (tm) { state.txMine = tm.getAttribute('data-tx-mine') === '1'; store(SK + 'txmine', state.txMine ? '1' : ''); render(); return; }
+    var tf = e.target.closest('[data-tx-fix]');
+    if (tf) { txFix(Number(tf.getAttribute('data-tx-fix'))); return; }
+    var tr = e.target.closest('[data-tx]');
+    if (tr) { txSheet(Number(tr.getAttribute('data-tx'))); return; }
+    var pr = e.target.closest('[data-person]');
+    if (pr) { personSheet(pr.getAttribute('data-person')); return; }
     var tb = e.target.closest('[data-theme-set]');
     if (tb) { if (window.__setTheme) window.__setTheme(tb.getAttribute('data-theme-set')); render(); return; }
     var cp = e.target.closest('[data-copy]');
@@ -5130,6 +5267,7 @@ function startApp(DATA) {
 
   state.day = pickDay();
   state.settle = store(SK + 'settle') === 'people' ? 'people' : 'groups';
+  state.txMine = store(SK + 'txmine') === '1';
   state.cur = store(SK + 'cur');
   state.shares = store(SK + 'shares') === 'people' ? 'people' : 'groups';
   state.me = store(SK + 'me');

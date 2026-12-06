@@ -452,12 +452,78 @@ function kv_num(s) {
 function kv_rows(values) {
   return (values || []).map(function (r) {
     var out = r.map(function (c) { return c === null || c === undefined ? '' : String(c); });
-    while (out.length < 16) out.push('');
+    while (out.length < 16) out.push('');  // wider rows (the Expenses tab's split columns) keep every cell
     return out;
   });
 }
 
-function parseExpenses(summaryValues, settlementValues, expenseValues) {
+/* How each expense was split (expense audit, JY 6 Dec 2026). Read from the Expenses tab's own columns, never worked
+ * out from anything else:
+ *   - classic sheets: a "Share <label>" column per traveller (and "Owes <label>", that person's part of the row in the
+ *     settlement currency);
+ *   - open sheets: "Split between" (empty: everyone at their default share from the People tab; "JY, MN": equal;
+ *     "JY:2, MN:1": 2 to 1). Labels match ignoring case and spaces, as the sheet does.
+ * Each expense gets split: [{name, share, owes}] for everyone with a share above 0, in the sheet's order.
+ * No split columns (an old copy, or a sheet the app can't read that far): no split, and the page says so. */
+function splitCols_(hdr) {
+  var c = { share: [], owes: {}, split: -1 };
+  hdr.forEach(function (h, i) {
+    h = String(h || '').trim();
+    var m = h.match(/^Share (.+)$/);
+    if (m) c.share.push({ name: m[1].trim(), i: i });
+    m = h.match(/^Owes (.+)$/);
+    if (m) c.owes[m[1].trim()] = i;
+    if (/^Split between$/i.test(h)) c.split = i;
+  });
+  return c;
+}
+
+function splitKey_(s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); }
+
+/** "JY:2, mn" -> [{name: 'JY', share: 2}, {name: 'MN', share: 1}]; names as the People tab spells them. */
+function parseSplitText_(text, people) {
+  var byKey = {};
+  people.forEach(function (p) { byKey[splitKey_(p.name)] = p.name; });
+  var t = String(text || '').trim();
+  if (!t) return people.filter(function (p) { return p.share > 0; }).map(function (p) { return { name: p.name, share: p.share }; });
+  var out = [];
+  t.split(/[,;]/).forEach(function (part) {
+    var m = part.match(/^\s*([^:]+?)\s*(?::\s*([\d.]+))?\s*$/);
+    if (!m || !m[1]) return;
+    var share = m[2] === undefined ? 1 : kv_num(m[2]);
+    if (share > 0) out.push({ name: byKey[splitKey_(m[1])] || m[1].trim(), share: share });
+  });
+  return out;
+}
+
+function rowSplit_(r, cols, people, base) {
+  var parts;
+  if (cols.share.length) {
+    parts = cols.share.map(function (c) {
+      var o = cols.owes.hasOwnProperty(c.name) ? r[cols.owes[c.name]] : '';
+      return { name: c.name, share: kv_num(r[c.i]), owes: o === '' ? null : kv_num(o) };
+    }).filter(function (p) { return p.share > 0; });
+  } else if (cols.split > -1) {
+    parts = parseSplitText_(r[cols.split], people || []);
+  } else return null;
+  var total = parts.reduce(function (a, p) { return a + p.share; }, 0);
+  return parts.map(function (p) {
+    var owes = p.owes === null || p.owes === undefined ? (total ? Math.round(base * p.share / total * 100) / 100 : 0) : p.owes;
+    return { name: p.name, share: p.share, owes: owes };
+  });
+}
+
+/** People tab rows (open sheets): B label, C group, D default share, from row 3 down. */
+function parsePeopleTab_(values) {
+  var out = [];
+  kv_rows(values).forEach(function (r, i) {
+    if (i < 2 || !r[1].trim() || r[1] === 'Traveller') return;
+    out.push({ name: r[1].trim(), share: r[3] === '' ? 1 : kv_num(r[3]) });
+  });
+  return out;
+}
+
+function parseExpenses(summaryValues, settlementValues, expenseValues, peopleValues) {
   var out = { by_person: [], by_group: [], by_category: [], total_spend: 0, currency: 'SGD',
     settle_groups: [], settle_people: [], recent: [], count: 0 };
   var sec = null;
@@ -487,11 +553,14 @@ function parseExpenses(summaryValues, settlementValues, expenseValues) {
     if (b === 'From' || b === '' || sec === null) return;
     if (r[2] && kv_num(r[3]) > 0) out[sec].push({ from: b, to: r[2], amount: kv_num(r[3]) });
   });
-  var hdr = null, items = [];
+  var hdr = null, items = [], cols = null, people = peopleValues ? parsePeopleTab_(peopleValues) : [];
   kv_rows(expenseValues).forEach(function (r) {
-    if (r[1] === 'Date') { hdr = r; return; }
+    if (r[1] === 'Date') { hdr = r; cols = splitCols_(r); return; }
     if (!hdr || !r[2]) return;
-    items.push({ date: r[1], desc: r[2], category: r[3], amount: kv_num(r[4]), currency: r[5], paid_by: r[6], sgd: kv_num(r[9]) });
+    var e = { date: r[1], desc: r[2], category: r[3], amount: kv_num(r[4]), currency: r[5], paid_by: r[6], sgd: kv_num(r[9]) };
+    var sp = rowSplit_(r, cols, people, e.sgd);
+    if (sp) e.split = sp;
+    items.push(e);
   });
   function dkey(e) {
     var m = String(e.date).match(/^(\d{1,2}) (\w{3}) (\d{4})$/);
@@ -504,13 +573,13 @@ function parseExpenses(summaryValues, settlementValues, expenseValues) {
   return out;
 }
 
-function buildTripData(doc, summaryValues, settlementValues, expenseValues) {
+function buildTripData(doc, summaryValues, settlementValues, expenseValues, peopleValues) {
   var plan = parseDoc(doc);
   return {
     generated_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     plan: plan,
     trip: buildTrip(plan),
-    expenses: parseExpenses(summaryValues, settlementValues, expenseValues)
+    expenses: parseExpenses(summaryValues, settlementValues, expenseValues, peopleValues)
   };
 }
 

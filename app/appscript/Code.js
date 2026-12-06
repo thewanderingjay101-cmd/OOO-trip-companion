@@ -605,12 +605,15 @@ function getTripData_(trip, fresh, fast) {
   }
   var doc = Docs.Documents.get(trip.doc, { includeTabsContent: true });
   // Sheets advanced service: works with read-only access (SpreadsheetApp needs full edit access)
+  // Expenses to AH: the split columns too (classic: Share and Owes per traveller; open: Split between), so each
+  // expense's split can be shown (expense audit, 6 Dec 2026). Open sheets also send the People tab's default shares.
+  var open = sheetLayout_(trip.sheet).open;
   var res = Sheets.Spreadsheets.Values.batchGet(trip.sheet, {
-    ranges: ['Summary!A1:O400', 'Settlement!A1:N400', 'Expenses!A1:J500'],  // open sheets list everyone, so Summary and Settlement can run long
+    ranges: ['Summary!A1:O400', 'Settlement!A1:N400', 'Expenses!A1:AH500'].concat(open ? ['People!A1:D' + (PEOPLE_OPEN_FIRST + PEOPLE_OPEN_MAX)] : []),  // open sheets list everyone, so Summary and Settlement can run long
     valueRenderOption: 'FORMATTED_VALUE'
   });
   function vals(i) { return (res.valueRanges[i] && res.valueRanges[i].values) || []; }
-  var data = buildTripData(doc, vals(0), vals(1), vals(2));
+  var data = buildTripData(doc, vals(0), vals(1), vals(2), open ? vals(3) : null);
   data.mode = 'live';
   data.meta = { key: trip.key, name: trip.name, tz: trip.tz, place: trip.place,
     doc: trip.doc, sheet: trip.sheet, start: trip.start, end: trip.end };
