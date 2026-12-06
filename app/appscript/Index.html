@@ -4896,7 +4896,10 @@ function startApp(DATA) {
     var i = state.tourStep || 0, cr = !!DATA.credits, first = meOk() ? String(state.me).split(/\s+/)[0] : '';
     var apply = cr ? 'someone taps <b>Apply now</b>' : 'your organiser applies it';
     var dots = '<div class="tour-dots" aria-hidden="true">' + [1, 2, 3, 4].map(function (k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('') + '</div>';
-    var nav = '<div class="tour-act"><button type="button" class="linkbtn" data-tour-skip>Skip tour</button><button type="button" class="btn duck" data-tour-next style="min-height:44px;min-width:96px">Next</button></div>';
+    // Back on every step after the welcome (JY, 6 Dec 2026), and a swipe right does the same (tourSwipe)
+    var back = '<button type="button" class="btn" data-tour-back style="min-height:44px;min-width:88px">‹ Back</button>';
+    var nav = '<div class="tour-act">' + back + '<button type="button" class="btn duck" data-tour-next style="min-height:44px;min-width:96px">Next</button></div>' +
+      '<button type="button" class="linkbtn" data-tour-skip style="align-self:center">Skip tour</button>';
     var steps = [
       null,
       ['1 of 4 · Change the plan', 'Want something different? Just type it.',
@@ -4924,20 +4927,37 @@ function startApp(DATA) {
     }
     var st = steps[i];
     sheetOpen('<div data-tour><p class="tour-k">' + st[0] + '</p></div><h3>' + st[1] + '</h3>' + st[2] + '<p class="hint" style="font-size:14px;color:var(--ink-2)">' + st[3] + '</p>' + dots +
-      (i < 4 ? nav : '<button type="button" class="btn duck" data-tour-done style="justify-content:center;min-height:48px">Got it</button><p class="hint" style="text-align:center">Replay any time from Me › How it works.</p>'));
+      (i < 4 ? nav : '<div class="tour-act">' + back + '<button type="button" class="btn duck" data-tour-done style="flex:1;justify-content:center;min-height:48px">Got it</button></div><p class="hint" style="text-align:center">Replay any time from Me › How it works.</p>'));
   }
   function tourClick(e) {
     if (e.target.closest('[data-tour-replay]')) { state.tourOn = true; state.tourStep = 0; tourDraw(); return true; }
     if (e.target.closest('[data-tour-skip]') || e.target.closest('[data-tour-done]')) { tourEnd(); return true; }
-    if (e.target.closest('[data-tour-next]')) {
-      state.tourStep = (state.tourStep || 0) + 1;
-      // the step's screen behind the card: Expenses for logging what you paid, Plan for the rest
-      var want = state.tourStep === 2 && DATA.expenses && !isViewer() ? 'expenses' : 'plan';
-      if (state.tab !== want) goTab(want);
-      tourDraw(); return true;
-    }
+    if (e.target.closest('[data-tour-next]')) { tourGo(1); return true; }
+    if (e.target.closest('[data-tour-back]')) { tourGo(-1); return true; }
     return false;
   }
+  function tourGo(d) {
+    var i = Math.max(0, Math.min(4, (state.tourStep || 0) + d));
+    if (i === state.tourStep) return;
+    state.tourStep = i;
+    // the step's screen behind the card: Expenses for logging what you paid, Plan for the rest
+    var want = i === 2 && DATA.expenses && !isViewer() ? 'expenses' : 'plan';
+    if (state.tab !== want) goTab(want);
+    tourDraw();
+  }
+  // swipe the tour card: left for the next step, right to go back (a mostly sideways swipe of 50px or more)
+  var tourTouch = null;
+  document.addEventListener('touchstart', function (e) {
+    tourTouch = state.tourOn && e.touches.length === 1 && e.target.closest && e.target.closest('#sheet') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!tourTouch || !state.tourOn || !e.changedTouches.length) { tourTouch = null; return; }
+    var dx = e.changedTouches[0].clientX - tourTouch.x, dy = e.changedTouches[0].clientY - tourTouch.y;
+    tourTouch = null;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0 && (state.tourStep || 0) < 4) tourGo(1);
+    else if (dx > 0) tourGo(-1);
+  }, { passive: true });
   var TABS = ['group', 'bookings', 'plan', 'expenses', 'me'];
   function render() {
     if (draftWriting()) { renderWriting(); return; }
