@@ -177,6 +177,17 @@ async function tour(label) {
       if (t.length < 60) throw new Error('Expenses is nearly empty');
       return null;
     });
+    // Expense audit (JY 6 Dec 2026): read-only, opens one expense's split and closes it; never taps Suggest a fix
+    await check(label, 'Expense split', async () => {
+      await tab('expenses');
+      const row = page.locator('#tx-list [data-tx]').first();
+      if (!(await row.count())) return { note: 'no expenses logged' };
+      await row.click();
+      await page.waitForSelector('.sheet-in', { timeout: 5000 });
+      const n = await page.locator('.sheet-in #tx-split').count();
+      await page.locator('.sheet-in [data-sheet-close]').last().click();
+      return n ? { note: 'split table shows' } : { warn: 'the expense opened but showed no split (backend not updated, or a settle-up row)' };
+    });
   }
   await check(label, 'Me', async () => {
     await tab('me');
