@@ -638,8 +638,46 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); min-height: 32px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 /* credits, the wallet and Apply now (tasks 19 to 21) */
-.chat-apply[hidden] { display: none; }
-.chat-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+/* the waiting bar (onboarding, JY 6 Dec 2026): above the chat bar while anything waits; replaces the 30-second chips */
+.chat-wait[hidden] { display: none; }
+.chat-wait { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  background: var(--accent-soft); border: 1px solid transparent; border-radius: 14px; padding: 7px 8px 7px 10px; min-height: 48px; }
+.chat-wait.soon { background: var(--persimmon-soft); border-color: var(--persimmon); }
+.chat-wait .cw-n { flex: none; width: 26px; height: 26px; border-radius: 999px; background: var(--duck); color: var(--on-duck); display: grid; place-items: center; font-weight: 800; font-size: 13px; }
+.chat-wait.soon .cw-n { background: var(--persimmon); color: #fff; }
+.chat-wait .cw-t { flex: 1; min-width: 0; font-size: 13px; line-height: 1.3; }
+.chat-wait .cw-t b { display: block; font-size: 14px; }
+.chat-wait .cw-t span { color: var(--ink-2); }
+.chat-wait .cw-go { flex: none; background: var(--duck); color: var(--on-duck); border-radius: 999px; padding: 7px 12px; font-weight: 700; font-size: 13px; }
+.chat-wait.run { cursor: default; }
+/* the Apply sheet: what's waiting, how and when to apply */
+.ap-l { display: flex; flex-direction: column; max-height: 40vh; overflow-y: auto; }
+.ap-r { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.ap-r:first-child { border-top: 0; }
+.ap-av { flex: none; width: 30px; height: 30px; border-radius: 999px; background: var(--surface-2); color: var(--ink); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.ap-r small { display: block; font-size: 12px; color: var(--ink-3); }
+.ap-today { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--persimmon-soft); color: var(--persimmon); font-size: 11px; font-weight: 700; }
+.ap-when { background: var(--surface-2); border-radius: 12px; padding: 9px 12px; font-size: 13px; color: var(--ink-2); }
+.ap-when b { display: block; color: var(--ink); }
+/* the first-use tour (onboarding, JY 6 Dec 2026): 4 steps ending on Apply now, once per trip on a phone */
+.tour-k { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--persimmon); margin: 0; }
+.tour-l { list-style: none; margin: 2px 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.tour-l li { display: flex; gap: 10px; align-items: center; }
+.tour-l li span { flex: none; width: 24px; height: 24px; border-radius: 999px; background: var(--accent-soft); color: var(--ink); display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.tour-ex { align-self: flex-start; max-width: 90%; background: var(--accent); color: var(--on-accent); border-radius: 16px 16px 4px 16px; padding: 8px 12px; font-size: 14px; }
+.tour-ex.re { align-self: flex-end; background: var(--surface-2); color: var(--ink); border-radius: 16px 16px 16px 4px; }
+.tour-dots { display: flex; gap: 6px; justify-content: center; }
+.tour-dots i { width: 7px; height: 7px; border-radius: 999px; background: var(--line); }
+.tour-dots i.on { background: var(--duck); width: 18px; }
+.tour-act { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+/* tips while the first draft is written, and the next three moves on Hatched */
+.dw-tip { border: 1px solid var(--line); border-radius: 16px; padding: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.dw-tip b { font-size: 15px; }
+.dw-tip p { margin: 0; font-size: 14px; color: var(--ink-2); }
+.dw-moves { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; text-align: left; }
+.dw-moves li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--ink-2); }
+.dw-moves li > span { flex: none; width: 26px; height: 26px; border-radius: 999px; background: var(--duck); color: var(--on-duck); display: grid; place-items: center; font-weight: 800; font-size: 13px; }
+.dw-moves b { display: block; color: var(--ink); font-size: 15px; }
 .chip.go { background: var(--duck); color: var(--on-duck); border-color: transparent; }
 .wal-bal { display: flex; align-items: baseline; gap: 8px; }
 .wal-bal b { font-family: var(--font-display); font-size: 44px; line-height: 1; color: var(--ink); }
@@ -941,7 +979,7 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
     <div class="chat-re" id="chat-re" hidden></div>
     <p class="chat-toast" id="chat-toast" role="status" aria-live="polite" hidden></p>
     <div class="chat-ask" id="chat-ask" hidden></div>
-    <div class="chat-apply" id="chat-apply" hidden></div>
+    <button type="button" class="chat-wait" id="chat-wait" data-apply-open hidden></button>
     <div class="chat-row">
       <button type="button" class="chat-hist" id="chat-hist" aria-label="Messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="badge" id="chat-badge" hidden></span></button>
       <label for="chat-text" class="sr">Message to the trip</label>
@@ -1678,7 +1716,7 @@ function startApp(DATA) {
     callServer('postInbox', [window.__tripKey || META.key, window.__tripCred, state.me, text.slice(0, MSG_MAX), 0],
       function (json) {
         state.inbox = JSON.parse(json); sheetClose(); ok();
-        if (DATA.credits) { state.offerApply = Date.now(); state.wallet = undefined; }
+        if (DATA.credits) { state.wallet = undefined; }
         render();
       },
       function (err) { sheetClose(); state.toast = (/busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again.") + refT(err); render(); });
@@ -2728,6 +2766,7 @@ function startApp(DATA) {
           return '<li class="' + cls + '">' + esc(s[1]) + '</li>';
         }).join('') + '</ul>') +
       (stuck ? '<button type="button" class="btn duck" data-draft-retry style="justify-content:center;min-height:48px">Try again</button>' : '') +
+      (failed ? '' : dwTip()) +
       '<p class="dw-wy">While you wait</p>' +
       '<button type="button" class="dw-k" data-dw-peek="manage"><span class="dw-ic" aria-hidden="true">✉️</span><span><b>Round up your flock</b>Add everyone\'s email, so the plan reaches them the moment you share it.</span><span class="dw-go">Add</span></button>' +
       (place ? '<button type="button" class="dw-k" data-dw-peek="entry"><span class="dw-ic" aria-hidden="true">🛂</span><span><b>Visa and entry for ' + esc(place) + '</b>Visa, arrival form or neither? Find out in a minute.</span><span class="dw-go">Check</span></button>' : '') +
@@ -2744,6 +2783,26 @@ function startApp(DATA) {
     }
     clearTimeout(renderWriting.tm);
     renderWriting.tm = setTimeout(function () { if (!draftWriting()) return; if (document.visibilityState === 'visible') loadInbox(); else renderWriting(); }, 30000);
+  }
+  /* "Learn the ropes" while the draft is written (onboarding, JY 6 Dec 2026, mockup row C): the same four lessons as the
+     first-use tour, one at a time, with Next tip. Kept apart from the 30-second redraw by remembering which tip shows. */
+  function dwTips() {
+    var cr = !!DATA.credits;
+    return [
+      ['Move Monday dinner to 7pm', cr ? 'Got it. Waiting for Apply now.' : 'Got it.', 'Change the plan by typing it',
+        'Anyone in the group can ask for a change. ' + (cr ? 'They collect until someone taps Apply now, then the plan updates for everyone.' : 'They\'re applied together, then the plan updates for everyone.')],
+      ['Lunch 60, paid by me, split 4 ways', 'Logged.', 'Log what you paid', 'Type it on Expenses, or snap the receipt with +. We keep a running tally of who owes who.'],
+      ['Dinner Monday: seafood or night market?', 'Vote started.', 'Let the group decide', 'Tap Ask the group first before you send. Everyone votes on Group, and the winner goes into the plan.'],
+      cr ? ['', '', 'Apply, so the plan updates', 'A bar above the message box shows what\'s waiting. Apply now when a change is for today or tomorrow; otherwise let a few pile up, since one apply covers up to 15.'] :
+        ['', '', 'Updates reach everyone', 'Once changes are applied, the plan updates on everyone\'s phone in 2 to 5 minutes.']
+    ];
+  }
+  function dwTip() {
+    var T = dwTips(), i = (state.dwTip || 0) % T.length, t = T[i];
+    return '<div class="dw-tip" id="dw-tip"><p class="tour-k">Meanwhile, learn the ropes · ' + (i + 1) + ' of ' + T.length + '</p>' +
+      (t[0] ? '<p class="tour-ex">' + esc(t[0]) + '</p><p class="tour-ex re">' + esc(t[1]) + '</p>' : '') +
+      '<b>' + esc(t[2]) + '</b><p>' + esc(t[3]) + '</p>' +
+      '<button type="button" class="linkbtn" data-dw-tip style="align-self:flex-end">' + (i < T.length - 1 ? 'Next tip' : 'Start again') + '</button></div>';
   }
   // the draft is in: shown once per trip on this phone, before the app
   function draftHatch() {
@@ -2764,8 +2823,12 @@ function startApp(DATA) {
     view.innerHTML = '<section class="gate dw dw-hatch"><div class="dw-flock" aria-hidden="true">🦆🐥🐥🐥</div>' +
       '<h2>Quack! Your plan has hatched.</h2><p class="hint">' + days.length + (days.length === 1 ? ' day' : ' days') + ', sorted. All you have to do is follow.</p>' +
       '<div class="dw-stats">' + tiles.map(function (t) { return '<div><b>' + t[0] + '</b><span>' + esc(t[1]) + '</span></div>'; }).join('') + '</div>' +
-      '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">Waddle in</button>' +
-      '<p class="hint dw-sm">Only you can see it until you share it with the group.</p></section>';
+      // Your next three moves (onboarding, JY 6 Dec 2026, mockup C2)
+      '<p class="dw-wy" style="text-align:left">Your next three moves</p><ol class="dw-moves">' +
+      '<li><span>1</span><div><b>Read through your days</b>Tap a day at the top. Each stop has maps and notes.</div></li>' +
+      '<li><span>2</span><div><b>Tweak anything by typing it</b>Type \u201cSwap ' + esc(tourDayName()) + ' lunch for something vegetarian\u201d below the plan' + (DATA.credits ? ', then tap Apply now.' : '.') + '</div></li>' +
+      '<li><span>3</span><div><b>Share it with the group</b>Only you can see it until you tap Share. Then everyone can add expenses and vote.</div></li></ol>' +
+      '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">Waddle in</button></section>';
   }
   function draftCard() {
     if (DATA.draft !== 'private') return '';
@@ -2793,8 +2856,13 @@ function startApp(DATA) {
       if (to === 'entry') { var en = document.getElementById('entry'); if (en) window.scrollTo(0, en.getBoundingClientRect().top + window.scrollY - 110); }
       return true;
     }
+    if (e.target.closest('[data-dw-tip]')) {
+      state.dwTip = ((state.dwTip || 0) + 1) % dwTips().length;
+      var tp = document.getElementById('dw-tip'); if (tp) tp.outerHTML = dwTip();
+      return true;
+    }
     if (e.target.closest('[data-dw-back]')) { state.dwPeek = false; state.tab = 'plan'; render(); window.scrollTo(0, 0); return true; }
-    if (e.target.closest('[data-dw-in]')) { store(SK + 'hatched', '1'); state.tab = 'plan'; state.saved = false; render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-dw-in]')) { store(SK + 'hatched', '1'); store('jf-tour', '1'); state.tab = 'plan'; state.saved = false; render(); window.scrollTo(0, 0); return true; }
     el = e.target.closest('[data-draft-share]');
     if (el) {
       el.disabled = true;
@@ -3239,7 +3307,7 @@ function startApp(DATA) {
     if (walletLoading || !DATA.credits || !CAN_RUN || !window.__tripCred) return;
     walletLoading = true;
     callServer('getWallet', [window.__tripKey || META.key, window.__tripCred],
-      function (json) { walletLoading = false; state.wallet = JSON.parse(json); render(); },
+      function (json) { walletLoading = false; state.wallet = JSON.parse(json); render(); if (document.querySelector('#sheet [data-ap-sheet]')) applySheet(); },
       function () { walletLoading = false; state.wallet = state.wallet || false; render(); });
   }
   function credN(n) { return n + ' credit' + (n === 1 ? '' : 's'); }
@@ -3346,7 +3414,7 @@ function startApp(DATA) {
   // pick (Choose…): the row numbers to apply; the rest keep waiting
   function applyNow(pick) {
     if (state.applying) return;
-    state.applying = true; state.offerApply = 0; drawChat(); render();
+    state.applying = true; drawChat(); render();
     var args = [window.__tripKey || META.key, window.__tripCred];
     if (pick) args.push(pick);
     callServer('applyNow', args,
@@ -3367,14 +3435,76 @@ function startApp(DATA) {
         render();
       });
   }
-  function drawApply() {
-    var el = document.getElementById('chat-apply');
-    var show = !!(DATA.credits && state.offerApply && Date.now() - state.offerApply < 30000 && !state.sending && !(state.draft || '').trim());
+  /* The waiting bar and the Apply sheet (onboarding, JY 6 Dec 2026). The main thing new people miss is that a change
+     waits until someone taps Apply now. So while anything waits, a bar sits above the chat bar ("3 changes waiting ·
+     Apply now"), orange when a waiting change is for today or tomorrow. It opens the Apply sheet: what's waiting, who sent
+     it, when to apply, Choose…, and auto-apply. It replaces the Apply now / Later chips that showed for 30 seconds after a
+     send. Credits stay low-key: only this sheet and the wallet mention them. The Messages page's Waiting box opens the same sheet. */
+  function waitCount(n) { return n + (n === 1 ? ' change' : ' changes'); }
+  function isoAdd(iso, k) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); }
+  // a waiting change that is for today or tomorrow: ticked Urgent, or (while the trip is on, or starts tomorrow) it says
+  // today, tonight or tomorrow, or names today's or tomorrow's weekday or date. Only a hint for the bar's colour and the
+  // sheet's "Today" tag: the run applies everything the same way.
+  function waitSoon(m) {
+    var t = String(m && m.text || '');
+    if (isUrgent(t)) return true;
+    if (!days.length) return false;
+    var today = tokyoToday(), tmr = isoAdd(today, 1);
+    if (tmr < days[0].date || today > days[days.length - 1].date) return false;
+    if (/\b(today|tonight|tonite|tomorrow|tmr|tmrw|this (morning|afternoon|evening))\b/i.test(t)) return true;
+    return [today, tmr].some(function (iso) {
+      var d = new Date(iso + 'T12:00:00Z');
+      var wd = d.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+      var mon = d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }), dd = d.getUTCDate();
+      return new RegExp('\\b(' + wd + '|' + wd.slice(0, 3) + ')\\b', 'i').test(t) ||
+        new RegExp('\\b' + dd + '(st|nd|rd|th)?\\s*' + mon + '|\\b' + mon + '[a-z]*\\.?\\s*' + dd + '\\b', 'i').test(t);
+    });
+  }
+  function initialsOf(n) {
+    var w = String(n || '?').trim().split(/\s+/);
+    return (w.length > 1 ? w[0].charAt(0) + w[w.length - 1].charAt(0) : String(n || '?').slice(0, 2)).toUpperCase();
+  }
+  function drawWait() {
+    var el = document.getElementById('chat-wait');
+    var wait = DATA.credits ? waitingAll().filter(function (m) { return !m.sending; }) : [], n = wait.length, run = DATA.credits ? runningNow() : false;
+    if (n && state.wallet === undefined) loadWallet();
+    var show = !!(DATA.credits && (n || run) && state.tab !== 'requests' && !state.sending && !state.replyTo && !(state.draft || '').trim());
     el.hidden = !show;
     if (!show) { el.innerHTML = ''; return; }
-    el.innerHTML = '<button type="button" class="chip go" data-apply-now>Apply now · 1 credit</button><button type="button" class="chip" data-apply-later>Later</button>';
-    clearTimeout(drawApply.tm);
-    drawApply.tm = setTimeout(function () { state.offerApply = 0; drawChat(); }, Math.max(0, 30000 - (Date.now() - state.offerApply)));
+    var soon = !run && wait.some(waitSoon);
+    el.className = 'chat-wait' + (run ? ' run' : soon ? ' soon' : '');
+    if (run) {
+      el.removeAttribute('data-apply-open');
+      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Updating the plan</b><span>Ready for everyone in 2 to 5 minutes. Pull down to see it.</span></span>';
+      return;
+    }
+    el.setAttribute('data-apply-open', '');
+    el.setAttribute('aria-label', waitCount(n) + ' waiting. Open to apply.');
+    el.innerHTML = '<span class="cw-n" aria-hidden="true">' + n + '</span><span class="cw-t"><b>' + waitCount(n) + ' waiting</b><span>' +
+      (soon ? (n === 1 ? 'It\'s' : 'One\'s') + ' for today or tomorrow, so apply now to update everyone in time' :
+        'Nothing changes until someone applies ' + (n === 1 ? 'it' : 'them')) + '</span></span><span class="cw-go" aria-hidden="true">Apply now</span>';
+  }
+  function applySheet() {
+    var W = state.wallet, wait = waitingAll().filter(function (m) { return !m.sending; }), cap = (W && W.batch) || 15, n = wait.length;
+    if (W === undefined) loadWallet();
+    if (runningNow()) { sheetOpen('<h3>Updating the plan</h3><p class="hint">Someone just tapped Apply now. The plan updates for everyone in 2 to 5 minutes. Pull down to see it.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
+    if (!n) { sheetOpen('<h3>All caught up</h3><p class="hint">Nothing is waiting. Type a change below and it waits here until someone taps Apply now.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
+    // the order the run takes them: urgent first, then the oldest
+    var list = wait.filter(function (m) { return isUrgent(m.text); }).concat(wait.filter(function (m) { return !isUrgent(m.text); }));
+    var k = Math.min(n, cap);
+    sheetOpen('<h3 data-ap-sheet>Ready to update the plan</h3><p class="hint">' + (n === 1 ? 'This is waiting.' : 'These are waiting.') + ' Applying puts ' + (n === 1 ? 'it' : n > cap ? cap + ' of them' : 'them all') + ' into the plan and expenses for everyone, in about 2 to 5 minutes.</p>' +
+      '<div class="ap-l">' + list.map(function (m) {
+        return '<div class="ap-r"><span class="ap-av" aria-hidden="true">' + esc(initialsOf(m.from)) + '</span><span><b>' + esc(snip(plainText(m.text), 110)) + '</b>' +
+          (waitSoon(m) ? '<span class="ap-today">' + (isUrgent(m.text) ? 'Urgent' : 'Soon') + '</span>' : '') + '<small>' + esc(m.from) + (m.time ? ' · ' + esc(m.time) : '') + '</small></span></div>';
+      }).join('') + '</div>' +
+      (n > cap ? '<p class="hint">One apply covers ' + cap + ': urgent ones first, then the oldest. The other ' + (n - cap) + ' keep waiting.</p>' : '') +
+      '<button type="button" class="btn duck" data-apply-now style="justify-content:center;min-height:48px"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply ' + waitCount(k)) + '</button>' +
+      '<p class="hint" style="text-align:center">' + (W ? 'Uses 1 credit · you have ' + (W.unlimited ? 'unlimited' : W.balance) : 'Uses 1 credit') + '</p>' +
+      (n > 1 ? '<button type="button" class="linkbtn" data-apply-choose style="align-self:flex-start">Choose which…</button>' : '') +
+      '<div class="ap-when"><b>When should I apply?</b>Now, if it\'s for today or tomorrow. Otherwise let changes pile up: one apply covers up to ' + cap + ' of them.</div>' +
+      (W ? '<label class="nu-auto"><input type="checkbox" data-auto-apply' + (W.auto ? ' checked' : '') + (state.autoBusy ? ' disabled' : '') + '>' +
+        '<span>Apply for me automatically once ' + cap + ' are waiting</span></label>' : '') +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Not now</button>');
   }
   function waitingAll() {
     return (state.inbox || []).filter(function (m) { return reqState(m)[1] === 'wait'; });
@@ -3385,23 +3515,17 @@ function startApp(DATA) {
     if (r && r.status === 'Started') t = Math.max(t, new Date(r.time).getTime() || 0);
     return !!(t && Date.now() - t < 10 * 60e3);
   }
+  // the Waiting box on Messages: how many wait, and the same Apply sheet as the bar (credits only show on the sheet)
   function renderNextUp() {
     var W = state.wallet, wait = waitingAll(), cap = (W && W.batch) || 15;
     if (W === undefined) loadWallet();
-    var bal = W ? W.balance : null, n = wait.length;
-    var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b>' +
-      (bal !== null ? '<span class="hint" style="margin:0">' + balN(W) + '</span>' : '') + '</div>' +
+    var n = wait.length;
+    var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b></div>' +
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
     if (runningNow()) h += '<p class="hint">Updating now. Pull down in a few minutes.</p>';
-    else if (n) {
-      h += '<button type="button" class="btn duck" data-apply-now style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : (n > cap ? 'Apply ' + cap + ' · 1 credit' : 'Apply all · 1 credit')) + '</button>';
-      // one credit covers up to cap requests (credit abuse review, 26 Nov 2026)
-      if (n > cap && !state.applying) h += '<p class="hint">One credit applies ' + cap + ': urgent ones first, then the oldest. The other ' + (n - cap) + ' keep waiting.</p>';
-      if (n > 1 && !state.applying) h += '<button type="button" class="linkbtn" data-apply-choose style="align-self:flex-start">Choose which to apply…</button>';
-    }
-    else h += '<p class="hint">All caught up. Nothing waiting.</p>';
-    if (W) h += '<label class="nu-auto"><input type="checkbox" data-auto-apply' + (W.auto ? ' checked' : '') + (state.autoBusy ? ' disabled' : '') + '>' +
-      '<span>Switch on auto-apply: applies once ' + cap + ' requests are waiting (1 credit)</span></label>';
+    else if (n) h += '<button type="button" class="btn duck" data-apply-open style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply now') + '</button>' +
+      '<p class="hint">Nothing changes until someone applies ' + (n === 1 ? 'it' : 'them') + '.' + (W && W.auto ? ' Auto-apply is on: they go in once ' + cap + ' are waiting.' : '') + '</p>';
+    else h += '<p class="hint">All caught up. Nothing waiting.' + (W && W.auto ? ' Auto-apply is on.' : '') + '</p>';
     return h + '</section>';
   }
   // Choose… (task 20): tick which waiting requests to apply; urgent ones start ticked, the rest keep waiting
@@ -3463,8 +3587,8 @@ function startApp(DATA) {
   function walletClick(e) {
     var el;
     if (e.target.closest('[data-apply-choose]')) { state.applyPick = null; chooseSheet(); return true; }
-    if (e.target.closest('[data-apply-now]')) { applyNow(); return true; }
-    if (e.target.closest('[data-apply-later]')) { state.offerApply = 0; state.toast = 'Saved. It waits in My requests until someone taps Apply.'; drawChat(); return true; }
+    if (e.target.closest('[data-apply-open]')) { applySheet(); return true; }
+    if (e.target.closest('[data-apply-now]')) { sheetClose(); applyNow(); return true; }
     if (e.target.closest('[data-wal-all]')) { state.walletAll = !state.walletAll; render(); return true; }
     if (e.target.closest('[data-wal-buy]')) { buySheet(); return true; }
     if (e.target.closest('[data-wal-gift]')) { state.giftTo = ''; state.giftPick = ''; state.giftN = 1; giftSheet(); return true; }
@@ -3687,7 +3811,7 @@ function startApp(DATA) {
         return '<button type="button" data-theme-set="' + o[0] + '" aria-pressed="' + (thm === o[0]) + '">' + o[1] + '</button>';
       }).join('') + '</div>' +
       '<p class="hint">Auto follows your phone\'s setting. Saved on this phone only.</p></section>';
-    h += '<section class="section"><div class="rows">' + rowBtn('data-help', 'help', 'Help') +
+    h += '<section class="section"><div class="rows">' + (DATA.demo || (CAN_RUN && canSend()) ? rowBtn('data-tour-replay', 'star', 'How it works', 'A 40-second tour: changes, expenses, votes and Apply now') : '') + rowBtn('data-help', 'help', 'Help') +
       rowBtn('href="' + esc(window.__jfPolicies || '#') + '" target="_blank" rel="noopener"', 'shield', 'Privacy and terms', '', 'a') + '</div></section>';
     return h;
   }
@@ -3794,7 +3918,12 @@ function startApp(DATA) {
   // still open messages sent from this phone's name: the number on the clock button
   function openCount() {
     if (!state.inbox || !meOk()) return 0;
-    return state.inbox.filter(function (m) { return m.from === state.me && isOpen(m); }).length;
+    // only what the person must act on (onboarding, JY 6 Dec 2026): a question back to them, or a read photo to check.
+    // Waiting requests have the waiting bar; the clock stays the history and the way into the full list.
+    return state.inbox.filter(function (m) {
+      if (m.from !== state.me || reqState(m)[1] !== 'ask') return false;
+      var v = voteForRow(m.row); return !(v && v.status === 'Tie');
+    }).length;
   }
   /* My requests (task 11): what this phone sent (under its "Who are you?" name) and what happened to each.
      Inbox Status -> shown as: Waiting, Voting, Pending ("Question for you", with Reply), Done, Skipped ("Not done"). */
@@ -4144,7 +4273,7 @@ function startApp(DATA) {
           sheetClose(); state.inbox = JSON.parse(json);
           state.toast = DATA.credits ? (rc ? 'Sent. It\'s logged with the next Apply.' : 'Sent. Quack. It\'s waiting for Apply.') :
             (rc ? 'Sent. It\'s logged when your organiser runs the updates.' : 'Sent. It\'ll be applied when your organiser runs the updates.');
-          if (DATA.credits) { state.offerApply = Date.now(); state.wallet = undefined; }
+          if (DATA.credits) { state.wallet = undefined; }
           render();
         },
         function (err) { sheetClose(); state.toast = upErr(String(err && err.message || err)) + refT(err); render(); });
@@ -4239,7 +4368,7 @@ function startApp(DATA) {
       function (json) {
         state.sending = false; state.inbox = JSON.parse(json);
         state.toast = 'Got it. Logged. Quack. It’ll be applied when your organiser runs the updates.';
-        if (DATA.credits) { state.toast = urgent ? 'Got it, marked urgent.' : 'Got it. Quack.'; state.offerApply = Date.now(); state.wallet = undefined; }
+        if (DATA.credits) { state.toast = urgent ? 'Got it, marked urgent.' : 'Got it. Quack.'; state.wallet = undefined; }
         render();
       },
       function (err) {
@@ -4265,7 +4394,7 @@ function startApp(DATA) {
     hb.setAttribute('aria-current', state.tab === 'requests' ? 'page' : 'false');
     document.getElementById('chat-badge').textContent = n ? String(n) : '';
     document.getElementById('chat-badge').hidden = !n;
-    hb.setAttribute('aria-label', 'My requests' + (n ? ', ' + n + ' still open' : ''));
+    hb.setAttribute('aria-label', 'My requests' + (n ? ', ' + n + ' need' + (n === 1 ? 's' : '') + ' you' : ''));
     var ta = document.getElementById('chat-text');
     ta.placeholder = state.tab === 'expenses' ? 'Log an expense…' : canUpload() ? 'Suggest a change…' : 'Suggest a change to the trip…';
     if (ta.value !== (state.draft || '') && document.activeElement !== ta) ta.value = state.draft || '';
@@ -4273,7 +4402,7 @@ function startApp(DATA) {
     document.getElementById('chat-add').hidden = !canUpload();
     document.getElementById('chat-add').setAttribute('aria-label', state.tab === 'expenses' ? 'Add a receipt' : 'Send a photo or file');
     drawAsk();
-    drawApply();
+    drawWait();
     var re = state.replyTo && inboxRow(state.replyTo), rb = document.getElementById('chat-re');
     rb.hidden = !re;
     if (re) rb.innerHTML = '<span>Replying to <b>' + esc(re.from) + '</b>: ' + esc(snip(re.reply || re.text, 70)) + '</span><button type="button" class="linkbtn" data-ibx-cancel>cancel</button>';
@@ -4800,6 +4929,75 @@ function startApp(DATA) {
       return (LIVE ? 'Loaded ' : 'Updated ') + new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(d) + (differ ? ' your time' : '');
     } catch (e) { return 'Updated ' + DATA.generated_at; }
   }
+  /* First-use tour (onboarding, JY 6 Dec 2026, mockup "Just Follow onboarding options", row B). The main confusion for
+     new people is that a change waits until someone taps Apply now, so the tour runs through to that: change the plan,
+     log an expense, ask the group, then Apply now. Shown once per person (JY, 6 Dec 2026), not per trip: the first time
+     a trip opens on Plan on a phone that hasn't seen it ('jf-tour'), for anyone who can send requests (and on the demo
+     trip), and never to a repeat user, someone whose account or phone has another trip that has already started.
+     Skippable; Me > How it works replays it. Waddle in on Hatched marks it seen (Writing your plan taught the same). */
+  function repeatUser() {
+    var B = DATA.boot, today = todayIso();
+    return ((B && B.trips) || []).some(function (t) { return t.key !== META.key && t.start && t.start <= today; });
+  }
+  function tourDue() {
+    if (store('jf-tour') || state.tourOn || state.dwPeek || state.tab !== 'plan' || state.saved) return false;
+    if (DATA.draft === 'private') return false;
+    if (!DATA.demo && (!CAN_RUN || !canSend())) return false;
+    if (repeatUser()) return false;
+    return document.getElementById('sheet').hidden;
+  }
+  function tourStart() { store('jf-tour', '1'); state.tourOn = true; state.tourStep = 0; tourDraw(); }
+  function tourEnd() { state.tourOn = false; sheetClose(); if (state.tab !== 'plan') goTab('plan'); }
+  function tourDayName() {
+    var d = days[Math.min(1, days.length - 1)];
+    return d ? new Date(d.date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }) : 'Saturday';
+  }
+  function tourDraw() {
+    var i = state.tourStep || 0, cr = !!DATA.credits, first = meOk() ? String(state.me).split(/\s+/)[0] : '';
+    var apply = cr ? 'someone taps <b>Apply now</b>' : 'your organiser applies it';
+    var dots = '<div class="tour-dots" aria-hidden="true">' + [1, 2, 3, 4].map(function (k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('') + '</div>';
+    var nav = '<div class="tour-act"><button type="button" class="linkbtn" data-tour-skip>Skip tour</button><button type="button" class="btn duck" data-tour-next style="min-height:44px;min-width:96px">Next</button></div>';
+    var steps = [
+      null,
+      ['1 of 4 · Change the plan', 'Want something different? Just type it.',
+        '<p class="tour-ex">Move ' + esc(tourDayName()) + ' dinner to 7pm</p><p class="tour-ex re">Got it. Waiting for ' + (cr ? 'Apply now' : 'the next update') + '.</p>',
+        'Type it in the box at the bottom. It waits as a request until ' + apply + ', then the plan updates for everyone.'],
+      ['2 of 4 · Log what you paid', 'Paid for something? Pop it in Expenses.',
+        '<p class="tour-ex">Lunch 60, paid by me, split 4 ways</p>',
+        'Type it on Expenses, or tap + to snap the receipt. We keep a running tally of who owes who, so nobody has to.'],
+      ['3 of 4 · Let the group decide', 'Can\'t agree? Ask the group first.',
+        '<p class="tour-ex">Dinner ' + esc(tourDayName()) + ': seafood or night market?</p>',
+        'Type the question, then tap <b>Ask the group first</b>. Everyone votes on Group, and the winner goes into the plan.'],
+      cr ? ['4 of 4 · Apply to make it happen', 'Changes wait here until someone taps Apply now',
+        '<div class="chat-wait" aria-hidden="true" style="cursor:default"><span class="cw-n">1</span><span class="cw-t"><b>1 change waiting</b><span>Nothing changes until someone applies it</span></span><span class="cw-go">Apply now</span></div>',
+        'Tap it when a change is for today or tomorrow. Otherwise let a few pile up, since one apply covers up to 15. The plan updates for everyone in 2 to 5 minutes.'] :
+        ['4 of 4 · Updates', 'Changes wait until they\'re applied',
+        '', 'Your organiser applies what\'s waiting, and the plan updates for everyone in 2 to 5 minutes. The clock by the message box shows where each of yours is.']
+    ];
+    if (i === 0) {
+      sheetOpen('<div data-tour><h3>Welcome to the trip' + (first ? ', ' + esc(first) : '') + '</h3></div>' +
+        '<p class="hint">It\'s all planned. You just follow. Everything lives here: the plan, bookings and who owes who.</p>' +
+        '<ol class="tour-l"><li><span>1</span>Change the plan by typing it</li><li><span>2</span>Log what you paid</li><li><span>3</span>Let the group vote</li><li><span>4</span>' + (cr ? 'Apply, so the plan updates' : 'How updates reach everyone') + '</li></ol>' +
+        '<button type="button" class="btn duck" data-tour-next style="justify-content:center;min-height:48px">Show me how · 40 seconds</button>' +
+        '<button type="button" class="linkbtn" data-tour-skip style="align-self:center">Skip, I\'ll explore</button>');
+      return;
+    }
+    var st = steps[i];
+    sheetOpen('<div data-tour><p class="tour-k">' + st[0] + '</p></div><h3>' + st[1] + '</h3>' + st[2] + '<p class="hint" style="font-size:14px;color:var(--ink-2)">' + st[3] + '</p>' + dots +
+      (i < 4 ? nav : '<button type="button" class="btn duck" data-tour-done style="justify-content:center;min-height:48px">Got it</button><p class="hint" style="text-align:center">Replay any time from Me › How it works.</p>'));
+  }
+  function tourClick(e) {
+    if (e.target.closest('[data-tour-replay]')) { state.tourOn = true; state.tourStep = 0; tourDraw(); return true; }
+    if (e.target.closest('[data-tour-skip]') || e.target.closest('[data-tour-done]')) { tourEnd(); return true; }
+    if (e.target.closest('[data-tour-next]')) {
+      state.tourStep = (state.tourStep || 0) + 1;
+      // the step's screen behind the card: Expenses for logging what you paid, Plan for the rest
+      var want = state.tourStep === 2 && DATA.expenses && !isViewer() ? 'expenses' : 'plan';
+      if (state.tab !== want) goTab(want);
+      tourDraw(); return true;
+    }
+    return false;
+  }
   var TABS = ['group', 'bookings', 'plan', 'expenses', 'me'];
   function render() {
     if (draftWriting()) { renderWriting(); return; }
@@ -4832,6 +5030,7 @@ function startApp(DATA) {
     document.getElementById('group-dot').hidden = !needsMyVote();
     drawChat();
     if (state.dwPeek) { document.getElementById('chatbar').hidden = true; document.body.classList.remove('has-chat'); }
+    if (tourDue()) tourStart();
   }
   // old links: #trip was the Trip tab (now Bookings), #inbox the inbox (now Messages)
   function fromHash() {
@@ -4890,9 +5089,9 @@ function startApp(DATA) {
       if (mo.hasAttribute('data-me-send')) sendDraft();
       return;
     }
-    if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; sheetClose(); return; }
+    if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; state.tourOn = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (helpClick(e) || entryClick(e) || savedClick(e) || msClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
+    if (tourClick(e) || helpClick(e) || entryClick(e) || savedClick(e) || msClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
