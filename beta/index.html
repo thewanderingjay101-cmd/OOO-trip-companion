@@ -2862,7 +2862,7 @@ function startApp(DATA) {
       return true;
     }
     if (e.target.closest('[data-dw-back]')) { state.dwPeek = false; state.tab = 'plan'; render(); window.scrollTo(0, 0); return true; }
-    if (e.target.closest('[data-dw-in]')) { store(SK + 'hatched', '1'); store(SK + 'tour', '1'); state.tab = 'plan'; state.saved = false; render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-dw-in]')) { store(SK + 'hatched', '1'); store('jf-tour', '1'); state.tab = 'plan'; state.saved = false; render(); window.scrollTo(0, 0); return true; }
     el = e.target.closest('[data-draft-share]');
     if (el) {
       el.disabled = true;
@@ -4931,16 +4931,22 @@ function startApp(DATA) {
   }
   /* First-use tour (onboarding, JY 6 Dec 2026, mockup "Just Follow onboarding options", row B). The main confusion for
      new people is that a change waits until someone taps Apply now, so the tour runs through to that: change the plan,
-     log an expense, ask the group, then Apply now. Shown once per trip on a phone (SK + 'tour'), the first time the trip
-     opens on Plan, for anyone who can send requests (and on the demo trip). Skippable; Me > How it works replays it.
-     An organiser who came through Writing your plan has had the same lessons there, so Waddle in marks it seen. */
+     log an expense, ask the group, then Apply now. Shown once per person (JY, 6 Dec 2026), not per trip: the first time
+     a trip opens on Plan on a phone that hasn't seen it ('jf-tour'), for anyone who can send requests (and on the demo
+     trip), and never to a repeat user, someone whose account or phone has another trip that has already started.
+     Skippable; Me > How it works replays it. Waddle in on Hatched marks it seen (Writing your plan taught the same). */
+  function repeatUser() {
+    var B = DATA.boot, today = todayIso();
+    return ((B && B.trips) || []).some(function (t) { return t.key !== META.key && t.start && t.start <= today; });
+  }
   function tourDue() {
-    if (store(SK + 'tour') || state.tourOn || state.dwPeek || state.tab !== 'plan' || state.saved) return false;
+    if (store('jf-tour') || state.tourOn || state.dwPeek || state.tab !== 'plan' || state.saved) return false;
     if (DATA.draft === 'private') return false;
     if (!DATA.demo && (!CAN_RUN || !canSend())) return false;
+    if (repeatUser()) return false;
     return document.getElementById('sheet').hidden;
   }
-  function tourStart() { store(SK + 'tour', '1'); state.tourOn = true; state.tourStep = 0; tourDraw(); }
+  function tourStart() { store('jf-tour', '1'); state.tourOn = true; state.tourStep = 0; tourDraw(); }
   function tourEnd() { state.tourOn = false; sheetClose(); if (state.tab !== 'plan') goTab('plan'); }
   function tourDayName() {
     var d = days[Math.min(1, days.length - 1)];
