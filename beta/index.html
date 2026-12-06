@@ -326,6 +326,7 @@ details.more[open] > summary::after { transform: rotate(-135deg); }
 .wxd .lo { opacity: .7; }
 .wxd .rn { font-size: 11px; font-weight: 600; color: var(--good); min-height: 14px; }
 .wxd.today .rn { color: inherit; }
+.wxd.done { background: transparent; border: 1.5px solid var(--line); color: var(--ink-3); }
 .wx-pick { position: relative; display: inline-flex; align-items: center; gap: 4px; background: var(--chip); color: var(--on-chip); border-radius: 999px; padding: 0 10px 0 12px; min-height: 32px; font-size: 13px; font-weight: 600; }
 .wx-pick select { appearance: none; -webkit-appearance: none; field-sizing: content; background: none; border: 0; font: inherit; color: inherit; padding: 6px 0; margin: 0; cursor: pointer; }
 .wx-pick select:focus-visible { outline: none; }
@@ -1958,11 +1959,12 @@ function startApp(DATA) {
     if (wxLoading || !days.length || !window.fetch) return;
     var first = days[0].date, last = days[days.length - 1].date, today = tokyoToday(), past = today > last;
     var stays = wxStays();
-    var sig = 'v3|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',');
+    var sig = 'v4|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',');
     var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
     if (c && (!c.days || c.sig !== sig || c.end !== last || c.start !== first || !!c.past !== past)) c = null;
     // after the trip the weather it actually had is kept for good once the archive has every day
-    if (c && (c.fixed || Date.now() - c.at < (past ? 12 : 3) * 36e5)) { state.wx = c; return; }
+    // during the trip a copy from another day is checked again, so yesterday moves to the days already done
+    if (c && (c.fixed || (Date.now() - c.at < (past ? 12 : 3) * 36e5 && (past || c.day === today)))) { state.wx = c; return; }
     if (c) state.wx = c; // show the older copy while checking
     wxLoading = true;
     // the trip's cities, kept on the phone; "one city" is checked again after a day in case the lookup was offline
@@ -1977,9 +1979,8 @@ function startApp(DATA) {
         if (past) return wxPast(w, first, last, today, TZ).then(function (r) {
           return r && { at: Date.now(), sig: sig, start: first, end: last, past: 1, fixed: r.fixed || 0, loc: w.name, days: r.days };
         });
-        var from = first > today ? first : today;
-        return wxAhead(w, from, last, today, TZ).then(function (r) {
-          return r && { at: Date.now(), sig: sig, start: first, end: last, loc: w.name, upd: r.upd, days: r.days };
+        return wxTrip(w, first, last, today, TZ).then(function (r) {
+          return r && { at: Date.now(), day: today, sig: sig, start: first, end: last, loc: w.name, upd: r.upd, days: r.days };
         });
       });
     }).then(function (wx) {
@@ -1999,8 +2000,7 @@ function startApp(DATA) {
       var kept = prev.filter(function (x) { return x.fixed && x.loc === s.name && x.from === s.from && x.to === s.to; })[0];
       if (gone && kept) return Promise.resolve({ days: kept.days, fixed: 1, gone: 1 });
       if (gone) return wxPast(s, s.from, s.to, today, s.tz).then(function (r) { if (r) r.gone = 1; return r; }, function () { return null; });
-      var from = s.from < today ? today : s.from;
-      return wxAhead(s, from, s.to, today, s.tz).catch(function () { return null; });
+      return wxTrip(s, s.from, s.to, today, s.tz).catch(function () { return null; });
     })).then(function (rs) {
       var all = [], upd = '';
       var st = stops.map(function (s, i) {
@@ -2013,8 +2013,19 @@ function startApp(DATA) {
       });
       if (!all.length) return null;
       var W = { at: Date.now(), sig: sig, start: first, end: last, loc: wxLocText(stops.map(function (s) { return s.name; })), days: all, stops: st };
-      if (past) { W.past = 1; W.fixed = rs.every(function (r) { return r && r.fixed; }) ? 1 : 0; } else W.upd = upd;
+      if (past) { W.past = 1; W.fixed = rs.every(function (r) { return r && r.fixed; }) ? 1 : 0; } else { W.upd = upd; W.day = today; }
       return W;
+    });
+  }
+  /* One place's days from..last before or during its stay: the days already done (before today) with the weather
+     they actually had, marked done (JY 6 Dec 2026: they stay in the strip during the trip), then today onward from
+     wxAhead. Resolves to { days, upd } or null. */
+  function wxTrip(w, from, last, today, tz) {
+    var doneP = from < today ? wxPast(w, from, isoAdd(today, -1), today, tz).catch(function () { return null; }) : Promise.resolve(null);
+    return Promise.all([wxAhead(w, from > today ? from : today, last, today, tz), doneP]).then(function (rr) {
+      var a = rr[0], done = (rr[1] && rr[1].days || []).map(function (x) { x.done = 1; return x; });
+      if (!a && !done.length) return null;
+      return { days: done.concat(a ? a.days : []), upd: a ? a.upd : '' };
     });
   }
   /* After the trip: the weather each day actually had. The archive (reanalysis) lags about 5 days, so until then
@@ -2114,9 +2125,9 @@ function startApp(DATA) {
     return x[1] === y[1] && x[0] === y[0] ? x[2] + '–' + y[2] + ' ' + M[y[1] - 1] : x[2] + ' ' + M[x[1] - 1] + ' – ' + y[2] + ' ' + M[y[1] - 1];
   }
   function wxTile(x, W, today) {
-    var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today;
-    if (W.past && x.mm != null) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
-    return '<div class="wxd' + (isT ? ' today' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
+    var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today, done = !W.past && x.done;
+    if ((W.past || done) && x.mm != null) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
+    return '<div class="wxd' + (isT ? ' today' : '') + (done ? ' done' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
       '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
       '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
   }
@@ -2148,7 +2159,8 @@ function startApp(DATA) {
     var W = state.wx, today = tokyoToday(), PK = wxPicked(), OW;
     if (!W || !W.days) return '';
     var was = W.past || !!(PK && PK.s.past);
-    function keep(x) { return was || x.d >= today; }
+    // during the trip the days already done stay, with the weather they had (JY 6 Dec 2026)
+    function keep(x) { return was || x.d >= today || x.done; }
     var ds = (PK ? PK.s.days || [] : W.days).filter(keep), right;
     if (!ds.length && !PK) return '';
     if (PK) {
@@ -2161,14 +2173,15 @@ function startApp(DATA) {
       OW = officialWx();
       right = '<span class="hint" style="margin:0">' + esc(W.loc) + '</span>';
     }
-    var V = { past: was };
+    var V = { past: was }, ahead = ds.filter(function (x) { return !x.done; }), hasDone = !was && ahead.length < ds.length;
     return '<section class="section"><div class="sec-h"><h3>' + (was ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
       (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(cityDates(PK.s)) + '</p>' : '') +
       (!ds.length ? '<p class="wx-tip">No weather for ' + esc(PK.s.loc) + ' right now. Try again later.</p></section>' :
       // a city the trip comes back to: a divider between its stays (a jump of more than a day)
       '<div class="wx" role="list">' + ds.map(function (x, i) { return (i && dayDiff(ds[i - 1].d, x.d) > 1 ? '<span class="wx-gap" aria-hidden="true"></span>' : '') + wxTile(x, V, today); }).join('') + '</div>' +
-      '<p class="wx-tip">' + esc(was ? wxPastTip(ds) : wxTip(ds)) + '</p>' +
+      '<p class="wx-tip">' + esc(was || !ahead.length ? wxPastTip(ds) : wxTip(ahead)) + '</p>' +
       '<p class="wx-src">' + (was ? 'The weather each day actually had.' : (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') +
+        (hasDone ? ' Days already done show the weather they actually had.' : '') +
         (OW ? ' Official forecast and warnings: <a href="' + esc(OW[2]) + '" target="_blank" rel="noopener">' + esc(OW[1]) + '</a>.' : '')) + '</p></section>');
   }
 
@@ -4829,6 +4842,9 @@ function startApp(DATA) {
     body += '<div class="foot"><div class="trailrow" aria-hidden="true"><i></i>' + DUCKS('pair', 22) + '</div><span class="tag">We plan. You just follow.</span><span>' + esc(refreshedText()) + (LIVE ? ' · Pull down to refresh' : '') + '</span></div>';
     if (state.dwPeek) body = '<p class="dw-back"><button type="button" class="btn duck" data-dw-back>‹ Back to your plan</button></p>' + body;
     view.innerHTML = body;
+    // the Weather strip opens with today in view, the day before it just showing (days already done stay in it)
+    var wxT = view.querySelector('.wx .wxd.today');
+    if (wxT) wxT.parentNode.scrollLeft = Math.max(0, wxT.offsetLeft - wxT.parentNode.offsetLeft - 64);
     document.getElementById('group-dot').hidden = !needsMyVote();
     drawChat();
     if (state.dwPeek) { document.getElementById('chatbar').hidden = true; document.body.classList.remove('has-chat'); }
