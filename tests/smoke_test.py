@@ -47,6 +47,13 @@ with tempfile.TemporaryDirectory() as tmp:
     check('jfmove' not in read(root, 'app', 'appscript', 'Index.html'), 'the Apps Script page has no move script')
     check("location.hostname === 'thewanderingjay101-cmd.github.io'" in read(root, 'policies', 'index.html'), 'policies page forwards from the old address')
     check('"pattern": "justfollow.app", "custom_domain": true' in read(root, 'wrangler.jsonc'), 'wrangler.jsonc keeps the justfollow.app Custom Domain')
+    # every test command in the README's "Build and test" list runs in CI too, and every test file is in that list
+    readme, ci = read(root, 'README.md'), read(root, '.github', 'workflows', 'backend.yml')
+    block = readme.split('## Build and test', 1)[1].split('```', 2)[1]
+    cmds = [l.split('#')[0].strip() for l in block.splitlines() if l.strip().startswith(('python3 -I tests/', 'node tests/'))]
+    check(cmds and all(c in ci for c in cmds), 'every test in the README\'s Build and test list runs in CI')
+    tests = sorted(f for f in os.listdir(os.path.join(root, 'tests')) if f.endswith(('_test.py', '_test.js', '_test.mjs')))
+    check(all(any(c.endswith('tests/' + f) for c in cmds) for f in tests), 'every tests/*_test file is in the README\'s Build and test list')
 
     # Claude spend page (task 40): live calls the live backend with the live sign-in, beta/admin/ the test one with its own
     adm, badm = read(root, 'admin', 'index.html'), read(root, 'beta', 'admin', 'index.html')

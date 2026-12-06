@@ -45,6 +45,8 @@ jobs:
         run: node tests/worker_test.mjs
       - name: Start a trip test (where and when filled in from a pasted plan)
         run: node tests/start_trip_test.js
+      - name: Backup match test (a "(backup to X)" backup lands on stop X)
+        run: python3 -I tests/backup_match_test.py
       - name: Beta QA script parses (it runs against the preview in test-backend)
         run: node --check tests/beta_qa.mjs
 

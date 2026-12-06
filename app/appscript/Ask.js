@@ -2,7 +2,7 @@
  * Questions answered by Claude in 2 to 5 minutes (upgrade task 12, built 23 Nov 2026 on JY's Claude plan).
  *
  * JY, 23 Nov 2026: answers come from a Claude scheduled task started through its API trigger, not an API key.
- * A question is an inbox row with Status "Asking" (the Apply now run and the old scheduled run only take
+ * A question is an inbox row with Status "Asking" (the Apply now run only takes
  * "Waiting" rows, so a question never costs an Apply). askQuestion adds the row and starts the question task
  * at once (script properties ASK_FIRE_URL and ASK_FIRE_TOKEN). The task only reads the itinerary doc and
  * expense sheet, writes its answer into the row's Reply, sets Status Done and Done at, and never edits the plan.
