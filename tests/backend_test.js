@@ -215,7 +215,7 @@ function tripsSheet(world, withOrganiser) {
   check(kinds === 'added,edited,expense,moved,removed,replaced', 'moved, edited, replaced, added, removed and expense are found (' + kinds + ')');
   const mv = c.list.find(x => x.kind === 'moved');
   check(mv && mv.text === 'Kobe Gyu Ramen moved 18:00 → 19:00' && mv.at === '10:12', 'a move reads "moved 18:00 → 19:00" and is stamped 10:12');
-  check(c.list.find(x => x.kind === 'expense').text === 'JPY 3,200 Lunch logged, paid by KA', 'a new expense is listed');
+  check(c.list.find(x => x.kind === 'expense').text === '1 expense record updated', 'a new expense is counted, not spelled out');
   c = w.ctx.applyChanges_(trip, JSON.parse(JSON.stringify(later)), '2026-11-16', '11:30');
   check(c.list.every(x => x.at === '10:12'), 'a change keeps the time it was first seen');
   c = w.ctx.applyChanges_(trip, JSON.parse(JSON.stringify(morning)), '2026-11-16', '12:00');
@@ -227,6 +227,42 @@ function tripsSheet(world, withOrganiser) {
   const d = JSON.parse(JSON.stringify(later));
   w.ctx.addChanges_(trip, d);
   check(d.changes && d.changes.list.length === 0, 'a damaged snapshot is replaced, the read still works');
+}
+
+// 4b. Changes: small tweaks are left out, expenses are one counted line (JY, 5 Dec 2026)
+{
+  const w = makeWorld({});
+  const trip = { key: 't-two', tz: 'Asia/Jakarta' };
+  const note = t => ({ segs: [{ t }] });
+  const item = (time, name, notes, extra) => Object.assign({ time, name, kind: 'Meal', info: [], details: [], notes: (notes || []).map(note), backups: [] }, extra || {});
+  const exp = (desc, amount) => ({ date: '5 Dec 2026', desc, amount, currency: 'IDR', paid_by: 'Em' });
+  const mk = (items, e) => ({ plan: { days: [{ date: '2026-12-05', items }] }, expenses: { recent: e || [] } });
+  const morning = mk([
+    item('09:15', 'Meet at HarbourFront Ferry Terminal', ['Ferry leaves at 10:00, bring passports']),
+    item('12:30', 'Lunch at Ranah Mirang', ['Try the beef rendang and the sambal']),
+    item('15:00', 'Itsumo tart', ['Takeaway for the hotel'])
+  ], [exp('Ferry tickets', 1200000)]);
+  let c = w.ctx.applyChanges_(trip, JSON.parse(JSON.stringify(morning)), '2026-12-05', '07:00');
+  check(c.list.length === 0, 'Batam-style trip: morning snapshot');
+  const typos = mk([
+    item('09:15', 'Meet at HarbourFront Ferry Terminal', ['Ferry leaves at 10:00, bring pasports']),
+    item('12:30', 'Lunch at Ranah Minang', ['Try the beef rendang and the sambal']),
+    item('15:00', 'Itsumo Tart', ['Take-away for the hotel'])
+  ], [exp('Ferry tickets', 1200000), exp('Grab ferry terminal to hotel', 31900), exp('Grab hotel to lunch', 22700), exp('Grab lunch to Itsumo', 22700)]);
+  c = w.ctx.applyChanges_(trip, JSON.parse(JSON.stringify(typos)), '2026-12-05', '13:00');
+  check(c.list.length === 1 && c.list[0].kind === 'expense' && c.list[0].text === '3 expense records updated' && c.list[0].count === 3,
+    'typo fixes in names and notes are left out; three Grab rides are one line (' + c.list.map(x => x.text).join(' / ') + ')');
+  const real = mk([
+    item('09:15', 'Meet at HarbourFront Ferry Terminal', ['Ferry leaves at 10:30, bring passports']),
+    item('12:30', 'Lunch at Ranah Minang', ['Try the beef rendang and the sambal', 'Booked a table upstairs for six people near the window']),
+    item('16:00', 'Itsumo tart', ['Takeaway for the hotel'])
+  ], [exp('Ferry tickets', 1250000)]);
+  c = w.ctx.applyChanges_(trip, JSON.parse(JSON.stringify(real)), '2026-12-05', '14:00');
+  const t = c.list.map(x => x.text).sort().join(' / ');
+  check(t === '1 expense record updated / Itsumo tart moved 15:00 → 16:00 / Lunch at Ranah Minang updated / Meet at HarbourFront Ferry Terminal updated',
+    'a new time, a changed number and an added note are still listed; an edited expense counts once (' + t + ')');
+  check(!w.ctx.snapSameName_('Lunch at Ranah Minang', 'Lunch at Nasi Padang') && w.ctx.snapSameName_('Kobe Gyu Ramn', 'Kobe Gyu Ramen'),
+    'a different place is not mistaken for a typo');
 }
 
 // 5. Group votes (Votes.js): the request waits in the inbox as Voting; most votes wins; a tie goes to the organiser in the inbox
