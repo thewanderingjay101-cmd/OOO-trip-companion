@@ -5069,7 +5069,7 @@ function startApp(DATA) {
         if (!t) return;
         m.textContent = 'Sending…';
         callServer('sendHelp', [window.__tripKey || META.key, window.__tripCred, state.helpKind, t, JSON.stringify(helpDetails()), em ? em.value : ''],
-          function (json) { var r = JSON.parse(json); sheetOpen('<h3>Sent</h3><p class="hint">' + (r.to === 'organiser' ? 'Your organiser' : 'The Just Follow team') + ' will get back to you. Your reference is <b>' + esc(r.ref) + '</b>.</p><button type="button" class="btn" data-sheet-close style="justify-content:center">Done</button>'); },
+          function (json) { var r = JSON.parse(json); sheetOpen('<h3>Sent</h3><p class="hint">' + (r.to === 'organiser' ? 'Your organiser' : r.to === 'either' ? 'Your organiser or the Just Follow team' : 'The Just Follow team') + ' will get back to you. Your reference is <b>' + esc(r.ref) + '</b>.</p><button type="button" class="btn" data-sheet-close style="justify-content:center">Done</button>'); },
           function (err) { m.textContent = /busy/.test(String(err && err.message)) ? 'Lots of help requests just now. Try again in a few minutes.' : 'Couldn\'t send. Check your connection and try again.' + refT(err); });
       });
       setTimeout(function () { var ta = document.getElementById('help-t'); if (ta) ta.focus(); }, 50);
@@ -5852,7 +5852,8 @@ function startApp(DATA) {
     if (st.file && st.file.mime === 'text/plain') {
       try { text += '\n' + decodeURIComponent(escape(atob(st.file.data))); } catch (e) { }
     } else if (st.file && st.file.text) text += '\n' + st.file.text;
-    var g = stGleanText(text, new Date().toISOString().slice(0, 10)), got = [];
+    // the phone's own date, not UTC (before 8am Singapore time, UTC is still yesterday; code review, 7 Dec 2026)
+    var g = stGleanText(text, todayIso()), got = [];
     ['name', 'country', 'start', 'end'].forEach(function (k) { if (g[k] && !st[k]) { st[k] = g[k]; got.push(k); } });
     st.gleaned = got.length ? 'We filled in what we found in your plan. Check it and change anything that\'s off.' :
       st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' : '';
@@ -6173,7 +6174,7 @@ function startApp(DATA) {
       var f = e.target.elements, m = document.getElementById('gh-msg');
       m.textContent = 'Sending…';
       callServer('sendHelp', [want, '', kind, f.t.value, JSON.stringify({ phone: navigator.userAgent.slice(0, 120), lastRef: window.__lastRef || '', trip: want, where: 'sign-in' }), f.e.value],
-        function (json) { var r = JSON.parse(json); box.innerHTML = '<div class="okcard gate">Sent. ' + (r.to === 'organiser' ? 'Your organiser' : 'The Just Follow team') + ' will get back to you. Reference ' + esc(r.ref) + '.</div>'; },
+        function (json) { var r = JSON.parse(json); box.innerHTML = '<div class="okcard gate">Sent. ' + (r.to === 'organiser' ? 'Your organiser' : r.to === 'either' ? 'Your organiser or the Just Follow team' : 'The Just Follow team') + ' will get back to you. Reference ' + esc(r.ref) + '.</div>'; },
         function (err) { m.textContent = "Couldn't send. Check your connection and try again." + refText(err); });
     });
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });

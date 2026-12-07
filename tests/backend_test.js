@@ -499,7 +499,7 @@ function tripsSheet(world, withOrganiser) {
   w.props.ADMIN_EMAIL = 'team@example.com';
   r = JSON.parse(api('sendHelp', ['t-one', '', 'access', 'My aunt cannot get in', 'trip t-one; iPhone', 'aunt@example.com']).result);
   const sl = M['Email log'][M['Email log'].length - 1];
-  check(r.to === 'organiser' && /^JF-/.test(r.ref) && sl[1] === 'organiser@example.com', 'an access problem goes to the trip organiser');
+  check(r.to === 'either' && /^JF-/.test(r.ref) && sl[1] === 'organiser@example.com', 'an access problem goes to the trip organiser (the page isn\'t told which, code review 7 Dec 2026)');
   r = JSON.parse(api('sendHelp', ['', '', 'bug', 'The map button does nothing', '{}', '']).result);
   check(r.to === 'team' && M['Email log'][M['Email log'].length - 1][1] === 'team@example.com', 'a bug goes to the Just Follow team');
   check(M.Support.length === 3 && M.Support[1][6] === 'My aunt cannot get in', 'both are in the Support tab');
@@ -2203,6 +2203,22 @@ function tripsSheet(world, withOrganiser) {
   check(!!w.ctx.checkSession_(tok), 'a live session still checks out');
   w.ctx.endSession_(tok); delete w.cacheStore['sess-' + w.ctx.tokenHash_(tok)];
   check(w.ctx.checkSession_(tok) === null && S[2][0] === 'h-recent' && new RD(S[2][3]).getTime() < RD.now() - day, 'signing out afterwards ends the right row');
+}
+
+// Code review part 3, low fixes (7 Dec 2026): a trip key that doesn't exist answers like a wrong PIN
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  check(api('openTrip', ['t-one', '9999', {}, false]).error === 'wrong' && api('openTrip', ['no-such-trip', '9999', {}, false]).error === 'wrong',
+    'a wrong PIN for a real trip and any PIN for a made-up trip get the same answer');
+  check(Number(String(w.cacheStore['pin-fails-no-such-trip'] || '0').split('|')[0]) === 1, 'tries on a made-up trip count towards a lockout like a real one');
+  check(api('openTrip', ['no-such-trip', 'k:' + 'a'.repeat(32), {}, false]).error === 'wrong', 'and so does a Home Screen key for one');
+  w.props.ADMIN_EMAIL = 'team@example.com';
+  const r1 = JSON.parse(api('sendHelp', ['t-one', '', 'access', 'Help', '{}', 'a@example.com']).result);
+  const r2 = JSON.parse(api('sendHelp', ['no-such-trip', '', 'access', 'Help', '{}', 'a@example.com']).result);
+  check(r1.to === 'either' && r2.to === 'either', 'Get help without a sign-in doesn\'t say whether the trip was found');
 }
 
 // 40. Speed under load and deploy order (7 Dec 2026): each Members tab is read once per request, a write or the script

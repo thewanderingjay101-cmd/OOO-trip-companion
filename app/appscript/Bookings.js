@@ -1,7 +1,7 @@
 /**
  * Bookings by email, Show booking and the booking settings (upgrade task 41, 26 Nov 2026; JY chose option C).
  *
- *   1. Each trip has a private forwarding address, "<trip name>-<4 letters>@justfollow.app" ("test-" in front on the
+ *   1. Each trip has a private forwarding address, "<trip name>-<8 letters and digits>@justfollow.app" ("test-" in front on the
  *      test backend), made the first time someone opens Bookings. It is stored in the Members sheet's Trip settings
  *      (Setting "Booking address"). The organiser can swap it for a new one in Manage (the old one stops working).
  *   2. Cloudflare Email Routing sends every other address on justfollow.app to the Email Worker (worker/index.mjs),
