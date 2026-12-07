@@ -370,6 +370,14 @@ if (SESSION) {
       if (!(await page.locator('#view [data-signout]').count())) throw new Error('Me shows no Sign out');
       return null;
     });
+    // since 7 Dec 2026 the sign-in stays out of a browser tab's address bar, so a copied link never shares it
+    await check('Signed in', 'Sign-in kept out of the address bar', async () => {
+      if (/[?&]st=/.test(page.url())) throw new Error('the address bar still carries st=');
+      const sl = page.locator('#view a[href*="setup=1"]');
+      const setup = (await sl.count()) ? await sl.first().getAttribute('href') : null;
+      if (setup && !/[?&]st=/.test(setup)) throw new Error('Set up the icon no longer carries the sign-in, so a new Home Screen icon would open signed out');
+      return { note: setup ? 'Set up the icon still carries it' : 'no Set up the icon link on this page' };
+    });
     await tour('Signed in');
     await switchTo('Signed in', true);
     await savesChecks();

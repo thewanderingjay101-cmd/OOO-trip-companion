@@ -2814,7 +2814,7 @@ function startApp(DATA) {
       '<button type="button" class="dw-k" data-dw-peek="manage"><span class="dw-ic" aria-hidden="true">✉️</span><span><b>Round up your flock</b>Add everyone\'s email, so the plan reaches them the moment you share it.</span><span class="dw-go">Add</span></button>' +
       (place ? '<button type="button" class="dw-k" data-dw-peek="entry"><span class="dw-ic" aria-hidden="true">🛂</span><span><b>Visa and entry for ' + esc(place) + '</b>Visa, arrival form or neither? Find out in a minute.</span><span class="dw-go">Check</span></button>' : '') +
       '<p class="hint dw-sm">About 10 to 20 minutes. Close the app if you like: we\'ll keep paddling. Nobody else sees it until you share it.</p>' +
-      (B && B.url && B.st ? '<p class="alt"><a href="' + esc(B.url + '?trips=1&st=' + B.st) + '" target="_top">Your trips</a></p>' : '') + '</section>';
+      (B && B.url && B.st ? '<p class="alt"><a href="' + esc(B.url + '?trips=1' + (window.__jfKeepSt ? '&st=' + B.st : '')) + '" target="_top">Your trips</a></p>' : '') + '</section>';
     clearInterval(renderWriting.qi);
     if (!failed && !stuck && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
       var qi = 0;
@@ -3816,7 +3816,10 @@ function startApp(DATA) {
         '<div class="rows">' + rowBtn('data-ms-open', 'bookmark', 'My saved places', esc(msSummary())) + '</div></section>';
     }
     if (B && B.url) {
-      var ksq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + (B.st ? '&st=' + B.st : '');
+      // the session goes in these links only inside the Home Screen app; Set up the icon always carries it (setq), so the
+      // icon made on that page opens signed in
+      var stq = B.st && window.__jfKeepSt ? '&st=' + B.st : '';
+      var ksq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + stq, setq = (B.ks ? '&ks=' + encodeURIComponent(B.ks) : '') + (B.st ? '&st=' + B.st : '');
       // coming up (soonest first), then past trips (latest first), like Your trips
       var today = todayIso(), rest = (B.trips || []).filter(function (t) { return t.key !== META.key; });
       var others = rest.filter(function (t) { return t.end >= today; }).concat(rest.filter(function (t) { return t.end < today; }).reverse());
@@ -3835,7 +3838,7 @@ function startApp(DATA) {
           '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(rangeText(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
           (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
       }).join('') + '</div>' : '') +
-        (state.canCreate ? '<a class="btn duck" href="' + esc(B.url + '?trips=1&new=1' + (B.st ? '&st=' + B.st : '')) + '" target="_top" style="align-self:flex-start">＋ Start a new trip</a>' : '') +
+        (state.canCreate ? '<a class="btn duck" href="' + esc(B.url + '?trips=1&new=1' + stq) + '" target="_top" style="align-self:flex-start">＋ Start a new trip</a>' : '') +
         // still needed after an email sign-in: a friend can share a trip by its PIN only. Kept, but quieter (JY 27 Nov 2026)
         '<p class="hint" style="font-size:13px;margin-top:4px">Got a PIN for someone else\'s trip? <a href="' + esc(B.url + '?add=1' + ksq) + '" target="_top">Open it</a></p>' +
         '</section>';
@@ -3843,7 +3846,7 @@ function startApp(DATA) {
         h += '<section class="section"><div class="hs-head">' + APP_ICON + '<div><h3>Add Just Follow to your Home Screen</h3><p>Open your trips from an app icon. Enter your PIN once.</p></div></div>' +
           '<ol class="steps"><li><span>Tap <b>Set up the icon</b> below' + (B.pages ? '' : ' (it opens in Safari)') + '.</span></li>' +
           '<li><span>' + HS_HOW + '</span></li></ol>' +
-          '<a class="btn primary" href="' + esc(B.launcher + '?setup=1' + ksq) + '"' + (B.pages ? '' : ' target="_blank" rel="noopener"') + ' style="justify-content:center">Set up the icon</a></section>';
+          '<a class="btn primary" href="' + esc(B.launcher + '?setup=1' + setq) + '"' + (B.pages ? '' : ' target="_blank" rel="noopener"') + ' style="justify-content:center">Set up the icon</a></section>';
       }
     }
     var thm = window.__getTheme ? window.__getTheme() : 'auto';
@@ -5413,12 +5416,23 @@ function startApp(DATA) {
     boot.login = q.has('signin');
     boot.newTrip = q.get('new') === '1';  // Me > Other trips > Start a new trip
   }
-  // Email sign-in: the session token is kept on the device and, like trip keys, in the link (st=), because a
-  // Home Screen icon on iPhone forgets its storage when closed. Treat the link like a password.
+  // Email sign-in: the session token is kept on the device. A Home Screen icon on iPhone has storage of its own (and
+  // may forget it when closed), so the token also goes in the link (st=) where a Home Screen icon needs it: inside the
+  // Home Screen app itself, and on the ?setup=1 page that shows the Add to Home Screen steps, so the icon made from it
+  // opens signed in. In an ordinary browser tab it stays out of the address bar (code review, JY 7 Dec 2026), so a link
+  // copied from there never shares the person's sign-in; an st= link still signs the tab in, then drops out of view.
   var stQ = /^[a-f0-9]{64}$/.test(q.get('st') || '') ? q.get('st') : '';
   var SESSION = stQ || (/^[a-f0-9]{64}$/.test(store('jf-session') || '') ? store('jf-session') : '');
   if (stQ) store('jf-session', stQ);
   window.__jfSession = SESSION;
+  var KEEP_ST = q.get('setup') === '1' || !!(window.navigator && navigator.standalone) ||
+    !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  window.__jfKeepSt = KEEP_ST;
+  // '&st=<token>' (or with '?') for the page's own links, only where the token belongs in the link
+  function stPart(sep) { return SESSION && KEEP_ST ? sep + 'st=' + SESSION : ''; }
+  if (stQ && !KEEP_ST && boot.pages) {
+    try { q.delete('st'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q.toString() : '') + location.hash); } catch (e) {}
+  }
   var POLICIES = 'https://justfollow.app/policies/';
   window.__jfPolicies = POLICIES;
   // Trips this device has unlocked with a PIN before: __jfls 'trip-<key>-pin' holds 'k:<key>'. Only these are ever listed.
@@ -5533,7 +5547,7 @@ function startApp(DATA) {
     var nk = Object.keys(d.keys || {}).length;
     if (nk > 1 || (nk === 1 && !d.keys[key])) p.push('ks=' + encodeURIComponent(ks).replace(/%3A/g, ':').replace(/%2C/g, ','));
     else p.push('trip=' + encodeURIComponent(key) + (d.deviceKey ? '&k=' + d.deviceKey : ''));
-    if (SESSION) p.push('st=' + SESSION);
+    if (SESSION && KEEP_ST) p.push('st=' + SESSION);
     if (d.demo) p = ['demo=1'];
     return { q: '?' + p.join('&'), ks: ks };
   }
@@ -5680,7 +5694,7 @@ function startApp(DATA) {
     if (x[1] !== y[1]) return x[2] + ' ' + M[x[1] - 1] + ' – ' + y[2] + ' ' + M[y[1] - 1] + ' ' + y[0];
     return x[2] + '–' + y[2] + ' ' + M[y[1] - 1] + ' ' + y[0];
   }
-  function tripLink(k) { return location.pathname + '?trip=' + encodeURIComponent(k) + '&go=1' + (SESSION ? '&st=' + SESSION : ''); }
+  function tripLink(k) { return location.pathname + '?trip=' + encodeURIComponent(k) + '&go=1' + stPart('&'); }
   function showTrips(r, justIn) {
     var today = localDay(), mine = (r.trips || []).slice();
     var now = mine.filter(function (t) { return t.end >= today; }), past = mine.filter(function (t) { return t.end < today; }).reverse();
