@@ -547,7 +547,19 @@ function keyOk_(trip, k) {
 /** Throws 'setup', 'locked' or 'wrong' unless cred is the trip's PIN or its Home Screen key ('k:<key>'). */
 function checkAccess_(key, cred) {
   var trip = findTrip_(String(key || ''));
-  if (!trip) throw new Error('setup');
+  if (!trip) {
+    // a PIN or key for a trip that doesn't exist gets the same answer, delay and lockout as a wrong PIN for one that
+    // does, so trip keys can't be checked by guessing (code review, JY 7 Dec 2026). Sign-ins still get 'setup'.
+    var c1 = String(cred || '').trim();
+    if (c1 && c1.indexOf('s:') !== 0 && c1 !== 'demo') {
+      var fk1 = 'pin-fails-' + String(key || '').slice(0, 64);
+      if (longLocked_(fk1)) throw new Error('lockedlong');
+      if (c1.indexOf('k:') !== 0 && !failTry_(fk1)) throw new Error('locked');
+      Utilities.sleep(700);
+      throw new Error('wrong');
+    }
+    throw new Error('setup');
+  }
   ACCESS = null;
   var c0 = String(cred || '').trim();
   if (c0.indexOf('s:') === 0) return sessionAccess_(trip, c0);  // signed in (Auth.js)
