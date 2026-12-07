@@ -499,6 +499,7 @@ var PLAN_WORD_RE = /\b(move|moved|reschedule|change the time|swap|replace|cancel
 function isExpense_(text) {
   var t = String(text || '').replace(/^urgent:\s*/i, '');
   if (/^receipt:/i.test(t)) return true;  // a receipt photo its sender checked and sent (task 32)
+  if (/^category:/i.test(t)) return true;  // re-sort past spend into a new category (Categories.js)
   if (!EXPENSE_MONEY_RE.test(t) && !(EXPENSE_WORD_RE.test(t) && /\d/.test(t))) return false;
   return !PLAN_WORD_RE.test(t);
 }

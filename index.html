@@ -4243,6 +4243,9 @@ function startApp(DATA) {
   /* Custom categories (JY 7 Dec 2026): the organiser adds one to the trip's expense sheet (addCategory, Categories.js).
      It goes into the sheet's Category list for everyone logging expenses; By category shows it once something is in it. */
   function canAddCategory() { return isOrganiser() && CAN_RUN && !DATA.demo && !!DATA.expenses; }
+  // with credits on, adding also re-sorts past spend into the new category for 1 credit, like Apply now (JY 7 Dec 2026):
+  // the server adds a "Category:" request and runs it on its own. Credits off: the category only, re-tagged by hand.
+  function catSorts() { return !!DATA.credits; }
   // the "Already on this trip" list (JY 7 Dec 2026): one row of chips in the sheet's own order, so it scans at a glance.
   function catChipsHtml(names) {
     return '<div class="cat-cs">' + names.map(function (n) { return '<span class="cat-c">' + esc(n) + '</span>'; }).join('') + '</div>';
@@ -4253,10 +4256,11 @@ function startApp(DATA) {
     nolayout: 'This trip\'s expense sheet doesn\'t have the usual category list, so it can\'t be added from here.', nosheet: 'This trip has no expense sheet yet.' };
   function catSheet(msg, val) {
     var names = catNames();
-    sheetOpen('<form class="wal-f" id="cat-f"><h3>Add a category</h3><p class="hint">It goes into the trip\'s expense sheet for everyone, and expenses can be logged under it straight away.</p>' +
+    sheetOpen('<form class="wal-f" id="cat-f"><h3>Add a category</h3><p class="hint">It goes into the trip\'s expense sheet for everyone' +
+      (catSorts() ? ', and we move past expenses that fit into it. That uses 1 credit, like Apply now.' : ', and expenses can be logged under it straight away.') + '</p>' +
       '<input id="cat-name" type="text" maxlength="30" autocomplete="off" placeholder="For example: Souvenirs" value="' + esc(val || '') + '" style="width:100%;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">' +
       (msg ? '<p class="hint" style="color:var(--persimmon);margin:0">' + esc(msg) + '</p>' : '') +
-      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Add</button>' +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">' + (catSorts() ? 'Add and sort · 1 credit' : 'Add') + '</button>' +
       (names.length ? '<div class="cat-gs"><p class="hint" style="margin:0">Already on this trip</p>' + catChipsHtml(names) + '</div>' : '') +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
   }
@@ -4266,13 +4270,24 @@ function startApp(DATA) {
     var val = ((document.getElementById('cat-name') || {}).value || '').trim();
     if (!val) return;
     var b = e.target.querySelector('[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Adding…'; }
-    callServer('addCategory', [window.__tripKey || META.key, window.__tripCred, val],
+    callServer('addCategory', [window.__tripKey || META.key, window.__tripCred, val, state.me, catSorts()],
       function (json) {
-        var r = JSON.parse(json), E = DATA.expenses;
+        var r = JSON.parse(json), E = DATA.expenses, add = 'Added "' + r.added + '". ';
         if (E && !(E.by_category || []).some(function (c) { return c.name === r.added; })) (E.by_category = E.by_category || []).push({ name: r.added, total: 0, share: 0 });
-        sheetClose(); state.toast = 'Added "' + r.added + '". Expenses can go under it now.'; render();
+        sheetClose();
+        if (r.sort) state.wallet = undefined;
+        if (r.sort === 'Started') { state.runAt = Date.now(); state.toast = add + 'Moving past expenses that fit. Ready in 2 to 5 minutes.'; runWatch(); }
+        else if (r.sort === 'waiting') state.toast = add + 'An update is already running, so moving past expenses into it waits for the next Apply now.';
+        else if (r.sort === 'Failed') state.toast = add + 'Couldn\'t start moving past expenses, so no credit used. Apply now will pick it up.';
+        else if (r.sort === 'Queued') state.toast = add + '1 credit used. Beta: updates aren\'t hooked up yet.';
+        else state.toast = add + 'Expenses can go under it now.';
+        render();
       },
-      function (err) { var c = String(err && err.message || err); catSheet(CAT_ERR[c] || 'Couldn\'t add that. Try again.' + refT(err), val); });
+      function (err) {
+        var c = String(err && err.message || err);
+        if (/nocredits/.test(c)) { sheetClose(); render(); buySheet('Out of credits. Top up to add and sort a category.'); return; }
+        catSheet(CAT_ERR[c] || 'Couldn\'t add that. Try again.' + refT(err), val);
+      });
   });
   function flagSheet(row) {
     var m = inboxRow(row);

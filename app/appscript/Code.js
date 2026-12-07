@@ -307,7 +307,7 @@ var API_FNS = {
   setTripIcon: function (a) { return setTripIcon(a[0], a[1], a[2]); },
   // expense categories (Categories.js): the organiser adds one of their own
   getCategories: function (a) { return getCategories(a[0], a[1]); },
-  addCategory: function (a) { return addCategory(a[0], a[1], a[2]); },
+  addCategory: function (a) { return addCategory(a[0], a[1], a[2], a[3], a[4]); },
   // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
   sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
   createTrip: function (a) { return createTrip(a[0], a[1], a[2]); },

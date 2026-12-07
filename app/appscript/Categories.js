@@ -77,14 +77,34 @@ function getCategories(key, cred) {
   return JSON.stringify({ categories: cat.names });
 }
 
-/** API: the organiser adds a category to the trip's expense sheet. Returns the list after it. */
-function addCategory(key, cred, name) {
+/** The inbox request that sorts past expenses into a new category (JY 7 Dec 2026). It starts with "Category:" so
+ * Apply now routes it to the expense task (isExpense_), and that task's prompt knows to re-tag rows, not log one. */
+function categorySortText_(name) {
+  return 'Category: "' + name + '" was just added to the expense sheet. Move any past expenses that clearly fit it into "' +
+    name + '", and leave every other expense as it is.';
+}
+
+/**
+ * API: the organiser adds a category to the trip's expense sheet. Returns the list after it.
+ * sort (JY 7 Dec 2026): also re-sort past spend into it. That costs RUN_COST credit, like Apply now: the balance is
+ * checked before the sheet changes ('nocredits'), then a "Category:" request is added to the inbox as from and a run
+ * starts for that row only. A run already going on the trip leaves it waiting for the next Apply now (no credit taken here).
+ * Without sort, or with credits off or no email sign-in, only the category is added (free) and past expenses are
+ * re-tagged by hand. result.sort: Started, Queued, Failed, waiting, or '' when nothing was asked.
+ */
+function addCategory(key, cred, name, from, sort) {
   var trip = organiserAccess_(key, cred);
   if (!trip.sheet) throw new Error('nosheet');
   name = cleanCategory_(name);
   if (/^(settlement payment|no category)$/i.test(name)) throw new Error('takencategory');
+  sort = !!sort && creditsOn_() && !!ACCESS && ACCESS.kind === 'session';
+  if (sort) {
+    from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!from) throw new Error('empty');
+  }
   var lock = scriptLock_(20000);
   try {
+    if (sort && !runGoing_(trip.key) && creditState_(ACCESS.email, isoDay_(new Date())).balance < RUN_COST) throw new Error('nocredits');
     var res = Sheets.Spreadsheets.Values.batchGet(trip.sheet, { ranges: ['Setup!B1:B120', 'Summary!B1:B400'] });
     var cat = categoryRows_(res.valueRanges[0].values || []);
     var sumRow = summarySettleRow_(res.valueRanges[1].values || []);
@@ -104,8 +124,30 @@ function addCategory(key, cred, name) {
         destination: { sheetId: ids.Summary, startRowIndex: sAt, endRowIndex: sAt + 1, startColumnIndex: 0, endColumnIndex: 40 }, pasteType: 'PASTE_NORMAL' } }
     ] }, trip.sheet);
     tripDataStale_(trip);
-    return JSON.stringify({ categories: cat.names.concat([name]), added: name });
+    var out = { categories: cat.names.concat([name]), added: name, sort: '' };
+    if (sort) out.sort = categorySort_(trip, name, from);
+    return JSON.stringify(out);
   } finally {
     lock.releaseLock();
+  }
+}
+
+/** Adds the "Category:" request and starts its run. Call it holding the script lock. Never throws: the category is
+ * already in, so a failure here only means the request waits (or isn't there) and is re-sorted by hand. */
+function categorySort_(trip, name, from) {
+  try {
+    var id = inboxId_(trip, true), text = categorySortText_(name);
+    var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
+    Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Waiting', '', '', '']] }, id, 'Inbox!A:G',
+      { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+    var mine = inboxRows_(id).filter(function (m) { return m.text === text && String(m.status).toLowerCase() === 'waiting'; });
+    if (!mine.length) return 'Failed';
+    var row = mine[mine.length - 1].row, texts = {};
+    texts[row] = text;
+    if (runGoing_(trip.key)) return 'waiting';
+    return startRun_(trip, ACCESS.email, [row], true, false, texts);
+  } catch (err) {
+    logError_(err, { fn: 'categorySort', trip: trip.key, detail: String(err && err.message || err).slice(0, 300) });
+    return 'Failed';
   }
 }

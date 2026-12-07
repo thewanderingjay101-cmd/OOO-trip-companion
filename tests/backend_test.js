@@ -2319,6 +2319,31 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.setupDatesRange_(sid) === 'Setup!C36:C37', 'the trip dates moved down a row and are still found');
   check(T.Expenses.length === 0, 'no expense row is touched');
   check(JSON.parse(api('getCategories', ['t-one', S]).result).categories.slice(-1)[0] === 'Souvenirs and gifts', 'the list reads back with the new category');
+  // add and sort (JY 7 Dec 2026): 1 credit, a "Category:" request in the inbox, and a run for that row only
+  check(w.ctx.isExpense_(w.ctx.categorySortText_('Spa')), 'a "Category:" request goes to the expense task');
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one');
+  const ib = w.ctx.inboxId_(trip, true);
+  w.files[ib].tabs.Inbox.push(['2026-11-22 10:00', 'KA', 'Lunch 3000 yen', 'Waiting', '', '', '']);
+  const bal = () => JSON.parse(api('getWallet', ['t-one', S]).result).balance;
+  const b0 = bal();
+  w.props.RUN_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire'; w.props.RUN_FIRE_TOKEN = 'sk-ant-oat01-x';
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  const r2 = api('addCategory', ['t-one', S, 'Spa', 'JY', true]);
+  const o2 = r2.ok && JSON.parse(r2.result), IB = w.files[ib].tabs.Inbox, last = IB[IB.length - 1];
+  check(o2 && o2.added === 'Spa' && o2.sort === 'Started' && bal() === b0 - 1 && fired.length === 1, 'add and sort charges 1 credit and starts a run');
+  check(/^Category: "Spa"/.test(last[2]) && last[1] === 'JY' && last[3] === 'Waiting', 'the sort request is in the inbox, from the organiser');
+  const RH = M.Runs[0], run = M.Runs[M.Runs.length - 1];
+  check(run[RH.indexOf('Rows')] === String(IB.length) && run[RH.indexOf('Email')] === 'organiser@example.com' && new RegExp('Waiting rows: ' + IB.length + '\\. ').test(fired[0]), 'the run is for the sort request only; other waiting rows keep waiting');
+  const r3 = api('addCategory', ['t-one', S, 'Laundry', 'JY', true]);
+  check(r3.ok && JSON.parse(r3.result).sort === 'waiting' && bal() === b0 - 1, 'with a run already going, the sort request waits and no credit is taken');
+  const n4 = IB.length;
+  const r4 = api('addCategory', ['t-one', S, 'Tips', 'JY', false]);
+  check(r4.ok && JSON.parse(r4.result).sort === '' && bal() === b0 - 1 && IB.length === n4, 'add only is free and adds no request');
+  M.Runs[M.Runs.length - 1][RH.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+  M['Credit log'].push(['2026-01-01T00:00:00.000Z', 'organiser@example.com', -999, 'Run', 'X', 't-one', '', '', '', '']);
+  const before = T.Setup.length;
+  check(api('addCategory', ['t-one', S, 'Gym', 'JY', true]).error === 'nocredits' && T.Setup.length === before, 'without a credit, add and sort is refused before the sheet changes');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
