@@ -590,6 +590,7 @@ function openTrip(key, cred, saved, fast, pick) {
   });
   mine.sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
   if (session && pm && pm[1] === 'pick') savePick_(session.email, trip.key, pm[2]);
+  if (fast !== 'cache') markOpened_(trip);  // warmUp keeps this trip fresh for the next day
   var data = getTripData_(trip, false, fast);
   if (!data) return null;
   if (!data.stale && fast !== 'cache') ensureInbox_(trip);
@@ -657,6 +658,7 @@ function accessInfo_(data, trip) {
 /** Pull-to-refresh: same check as unlock, but always reads the doc and sheet afresh. */
 function refreshTrip(key, pin) {
   var trip = checkAccess_(key, pin);
+  markOpened_(trip);
   var data = getTripData_(trip, true);
   accessInfo_(data, trip);
   return JSON.stringify(data);
@@ -964,9 +966,16 @@ function fileBeside_(id, besideId) {
 
 /**
  * Optional time-driven trigger (Triggers > Add trigger > warmUp > Time-driven > every 10 minutes).
- * Re-reads every trip that is on now or starts within 14 days, so the app finds fresh data in the
- * cache and Google keeps the script warm. Only reads; never writes to any trip file.
+ * Re-reads the trips that are on now or start within 14 days and that someone opened in the last day (markOpened_),
+ * at most WARM_MAX of them, trips on now first, so the app finds fresh data in the cache and Google keeps the script
+ * warm. Before 7 Dec 2026 it re-read every such trip, which with many trips would run into Google's 90 minutes a day
+ * of trigger run time. Only reads; never writes to any trip file.
  */
+var WARM_MAX = 15;
+var OPENED_SECONDS = 86400;
+function markOpened_(trip) {
+  try { CacheService.getScriptCache().put('opened-' + trip.key, '1', OPENED_SECONDS); } catch (err) { /* optional */ }
+}
 function warmUp() {
   var trips = getTrips_(true), now = new Date();
   // add new organisers to the Members sheet, at most every 6 hours, and only once that sheet exists (setupMembers)
@@ -974,10 +983,15 @@ function warmUp() {
   if (membersId_(false) && !cache.get('organisers-seeded')) {
     try { seedOrganisers_(); cache.put('organisers-seeded', '1', 21600); } catch (err) { console.error('seedOrganisers: ' + err.message); }
   }
-  trips.forEach(function (t) {
+  var opened = trips.length ? cache.getAll(trips.map(function (t) { return 'opened-' + t.key; })) : {};
+  var due = trips.filter(function (t) {
     var today = Utilities.formatDate(now, t.tz, 'yyyy-MM-dd');
     var soon = Utilities.formatDate(new Date(now.getTime() + 14 * 86400000), t.tz, 'yyyy-MM-dd');
-    if (t.end < today || t.start > soon) return;
+    t.onNow = t.start <= today && today <= t.end;
+    return t.end >= today && t.start <= soon && opened['opened-' + t.key];
+  });
+  due.sort(function (a, b) { return (b.onNow ? 1 : 0) - (a.onNow ? 1 : 0) || (a.start < b.start ? -1 : a.start > b.start ? 1 : 0); });
+  due.slice(0, WARM_MAX).forEach(function (t) {
     try { getTripData_(t, true); } catch (err) { console.error('warmUp ' + t.key + ': ' + err.message); }
   });
 }

@@ -52,9 +52,13 @@ check(m.files.length === 1 && m.files[0].name === 'Voucher HR-88213.pdf' && m.fi
 check(Buffer.from(m.files[0].data, 'base64').toString('latin1').startsWith('%PDF-1.4 fake booking'), 'the attachment is decoded and re-encoded intact');
 check(decodeWords('=?iso-8859-1?Q?Caf=E9?=') === 'Café', 'other charsets decode');
 
-check(authOk({ 'authentication-results': ['x; dkim=pass'] }), 'DKIM pass is accepted');
-check(!authOk({ 'authentication-results': ['x; dkim=fail; spf=softfail'] }), 'neither SPF nor DKIM passing is rejected');
-check(authOk({}), 'no results recorded: let through (the private address is the key)');
+check(authOk({ 'authentication-results': ['mx.cloudflare.net; dkim=pass header.d=x.com'] }), 'Cloudflare\'s DKIM pass is accepted');
+check(authOk({ 'authentication-results': ['mx.cloudflare.net; dkim=none; spf=pass'] }), 'Cloudflare\'s SPF pass is accepted');
+check(!authOk({ 'authentication-results': ['mx.cloudflare.net; dkim=fail; spf=softfail'] }), 'neither SPF nor DKIM passing (Cloudflare\'s result) is rejected');
+check(!authOk({ 'authentication-results': ['mx.cloudflare.net; dkim=fail; spf=fail', 'mx.google.com; dkim=pass; spf=pass'], 'received-spf': ['pass'] }),
+  'a "pass" the sender wrote further down doesn\'t count, only Cloudflare\'s own (first) result');
+check(!authOk({ 'authentication-results': ['evil.example; dkim=pass', 'mx.cloudflare.net; dkim=pass'] }), 'a Cloudflare result that isn\'t first was forged: rejected');
+check(authOk({}), 'no results recorded: let through (Email Routing already refuses mail that passes neither SPF nor DKIM)');
 
 // the email handler: routes by address, posts to the right backend, rejects what it can't save
 function msg(to, rawText) {

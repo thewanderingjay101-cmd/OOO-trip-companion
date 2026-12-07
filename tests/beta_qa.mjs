@@ -207,6 +207,7 @@ async function switchTo(label, wantSignedIn) {
     if (!n) throw new Error('Me > Other trips lists no other trips');
     await tab('group');
     const from = await title();
+    const fromKey = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('ooo-last') || 'null').meta.key; } catch (e) { return ''; } });
     await tab('me');
     to = (await cards.first().locator('.tn').textContent() || '').trim();
     await Promise.all([page.waitForNavigation({ timeout: OPEN_MS }), cards.first().click()]);
@@ -217,7 +218,11 @@ async function switchTo(label, wantSignedIn) {
     if (await page.locator('#view [data-draft-writing], #view [data-dw-in]').count()) {
       const shown = (await page.textContent('#title') || '').trim();
       if (to && shown.indexOf(to) !== 0) throw new Error('opened "' + shown + '" instead of "' + to + '"');
-      await page.goBack({ waitUntil: 'domcontentloaded' });  // back to the trip we came from, for the checks after this
+      // back to the trip we came from, for the checks after this. Tapping a trip card is a pick by hand, which wins for
+      // the rest of the day (JY, 5 Dec 2026), so the browser's Back button may reopen the draft: open the first trip
+      // again as a pick (?trip=&go=1, as its card would), which also moves the day's pick back to it
+      if (fromKey) await page.goto(URL0 + '?trip=' + encodeURIComponent(fromKey) + '&go=1', { waitUntil: 'domcontentloaded' });
+      else await page.goBack({ waitUntil: 'domcontentloaded' });
       try { await appOpen(); } catch (e) { throw new Error('opened ' + to + ' (a draft still being written), but going back failed: ' + e.message); }
       return { note: 'now on ' + to + ', a draft (Writing your plan or Hatched screen), then back' };
     }
