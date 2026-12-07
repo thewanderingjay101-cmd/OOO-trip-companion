@@ -679,16 +679,17 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .tour-bar .chat-box { align-items: center; }
 .tour-bar .chat-add { display: flex; }
 .tour-typed { flex: 1; min-width: 0; padding: 8px 0; font-size: 15px; line-height: 1.3; color: var(--ink); }
-.tour-cap { font-size: 12px; color: var(--ink-3); margin: -2px 0 0 4px; }
 .tour-note { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink-2); margin: 0; }
 .tour-note b { color: var(--ink); }
 .tour-dots { display: flex; gap: 6px; justify-content: center; }
 .tour-dots i { width: 7px; height: 7px; border-radius: 999px; background: var(--line); }
 .tour-dots i.on { background: var(--duck); width: 18px; }
-.tour-clk { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--ink-2); }
-.tour-clk .chat-hist { cursor: default; }
-.tour-sv { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--ink-2); background: var(--surface-2); border-radius: 12px; padding: 8px 10px; margin: 0; }
-.tour-sv svg { flex: none; color: var(--ink); }
+/* the tour card sits above the real message bar and points at it (tourSpot) */
+body.tour-spot .chatbar { z-index: 55; pointer-events: none; }
+body.tour-spot .chatbar .chat-box, body.tour-spot .chatbar .chat-wait:not([hidden]) { box-shadow: 0 0 0 3px var(--duck); }
+.sheet.tour-spot { flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 12px calc(var(--tabbar-h) + var(--chat-h) + env(safe-area-inset-bottom, 0px) + 16px); }
+.sheet.tour-spot .sheet-in { border-radius: 20px; padding-bottom: 18px; max-width: 536px; }
+.tour-arrow { width: 0; height: 0; border: 12px solid transparent; border-top-color: var(--surface); border-bottom: 0; flex: none; }
 .tour-act { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 /* tips while the first draft is written, and the next three moves on Hatched */
 .dw-tip { border: 1px solid var(--line); border-radius: 16px; padding: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; text-align: left; }
@@ -4480,7 +4481,7 @@ function startApp(DATA) {
   }
   // "Who are you?" sheet: shown when someone sends before picking their name on this phone
   function sheetOpen(html) { var sh = document.getElementById('sheet'); sh.innerHTML = '<div class="sheet-in" role="dialog" aria-modal="true">' + html + '</div>'; sh.hidden = false; }
-  function sheetClose() { var sh = document.getElementById('sheet'); sh.hidden = true; sh.innerHTML = ''; }
+  function sheetClose() { if (typeof tourUnspot === 'function') tourUnspot(); var sh = document.getElementById('sheet'); sh.hidden = true; sh.innerHTML = ''; }
   function askWho() {
     sheetOpen('<h3>Who are you?</h3><p class="hint">Pick your name. It is set once on this phone and can\'t be changed afterwards.</p><div class="who">' +
       travellers().map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '" data-me-send="1">' + esc(n) + '</button>'; }).join('') +
@@ -4567,6 +4568,7 @@ function startApp(DATA) {
     document.body.style.setProperty('--chat-h', bar.offsetHeight + 'px');
     clearTimeout(drawChat.tm);
     if (state.toast && !state.sending) drawChat.tm = setTimeout(function () { state.toast = ''; drawChat(); }, 8000);
+    tourDress();
   }
   // "Ask the group first" (task 14): shown once there is a draft (not for expenses or replies)
   var ASK_CLOSE = [['hour', 'In 1 hour'], ['tonight', 'Tonight 22:00'], ['tomorrow', 'Tomorrow 9am']];
@@ -5125,28 +5127,20 @@ function startApp(DATA) {
     var nav = '<div class="tour-act">' + back + '<button type="button" class="btn duck" data-tour-next style="min-height:44px;min-width:96px">Next</button></div>' +
       '<button type="button" class="linkbtn" data-tour-skip style="align-self:center">Skip tour</button>';
     var ask = !!(DATA.ask || DATA.demo);
-    // the clock with its red dot (JY 7 Dec 2026): the clock keeps your own requests, the dot means a question needs you
-    var clk = '<div class="tour-clk" aria-hidden="true"><span class="chat-hist">' + icon('clock', 20) + '<span class="badge"></span></span>' +
-      '<span><b style="color:var(--ink)">Red dot on the clock</b><br>A question needs your answer</span></div>';
+    // steps 1 to 4 sit just above the real message bar and point at it (tourSpot; JY 7 Dec 2026: pictures of the bar were clutter)
     var steps = [
       null,
-      ['1 of 4 · Change the plan', 'Want something different? Just type it.',
-        tourBar('Move ' + tourDayName() + ' dinner to 7pm') + '<p class="tour-cap">The message box at the bottom of every tab</p>' +
-          '<p class="tour-note">' + '<b aria-hidden="true">✓</b>' + '<span>Sent as a request. <b>Waiting for ' + (cr ? 'Apply now' : 'the next update') + '</b></span></p>',
-        'Type it in the box at the bottom. It waits as a request until ' + apply + ', then the plan updates for everyone.' +
-          (ask ? '</p>' + tourBar('Is the ' + tourDayName() + ' market open late?', tourChip('Ask a question', true)) +
-            '<p class="hint" style="font-size:14px;color:var(--ink-2)">Just asking? End it with a ? and <b>Ask a question</b> switches on. The answer comes back to you alone in 2 to 5 minutes, with nothing to apply.' : '')],
-      ['2 of 4 · Log what you paid', 'Paid for something? Pop it in Expenses.',
-        tourBar('Lunch 60, paid by me, split 4 ways', '', true) + '<p class="tour-cap">The same box, on Expenses</p>',
-        'Type it on Expenses, or tap + to snap the receipt. We keep a running tally of who owes who, so nobody has to.'],
+      ['1 of 4 · Change the plan', 'Want something different? Type it here.',
+        '', 'It waits as a request until ' + apply + ', then the plan updates for everyone.' +
+          (ask ? ' Just asking? End it with a ? and <b>Ask a question</b> switches on. The answer comes back to you alone, with nothing to apply.' : '')],
+      ['2 of 4 · Log what you paid', 'Paid for something? Log it here.',
+        '', 'On Expenses the same box logs what you paid, or tap + to snap the receipt. We keep a running tally of who owes who.'],
       ['3 of 4 · Let the group decide', 'Can\'t agree? Ask the group first.',
-        tourBar('Dinner ' + tourDayName() + ': seafood or night market?', (ask ? tourChip('Ask a question') : '') + tourChip('Ask the group first', true)),
-        'Type the choice, then tap <b>Ask the group first</b>' + (ask ? ' (it takes over from Ask a question)' : '') + '. Everyone votes on Group, and the winner goes into the plan.'],
-      cr ? ['4 of 4 · Apply to make it happen', 'Changes wait here until someone taps Apply now',
-        '<div class="chat-wait" aria-hidden="true" style="cursor:default"><span class="cw-n">1</span><span class="cw-t"><b>1 change waiting</b><span>Nothing changes until someone applies it</span></span><span class="cw-go">Apply now</span></div>' + clk,
-        'The bar counts everyone\'s waiting changes. Apply now when one is for today or tomorrow; otherwise let a few pile up, since one apply covers up to 15. The clock keeps your own requests.'] :
+        '', 'Type the choice, then tap <b>Ask the group first</b>' + (ask ? ' instead of Ask a question' : '') + '. Everyone votes on Group, and the winner goes into the plan.'],
+      cr ? ['4 of 4 · Apply to make it happen', 'Changes wait until someone taps Apply now',
+        '', 'This bar counts everyone\'s waiting changes. Apply now when one is for today or tomorrow; otherwise let a few pile up, since one apply covers up to 15. A red dot on the clock means a question needs your answer.'] :
         ['4 of 4 · Updates', 'Changes wait until they\'re applied',
-        clk, 'Your organiser applies what\'s waiting, and the plan updates for everyone in 2 to 5 minutes. The clock by the message box keeps your own requests.']
+        '', 'Your organiser applies what\'s waiting, and the plan updates for everyone in 2 to 5 minutes. A red dot on the clock means a question needs your answer.']
     ];
     if (i === 0) {
       sheetOpen('<div data-tour><h3>Welcome to the trip' + (first ? ', ' + esc(first) : '') + '</h3></div>' +
@@ -5158,8 +5152,46 @@ function startApp(DATA) {
     }
     var st = steps[i];
     sheetOpen('<div data-tour><p class="tour-k">' + st[0] + '</p></div><h3>' + st[1] + '</h3>' + st[2] + '<p class="hint" style="font-size:14px;color:var(--ink-2)">' + st[3] + '</p>' + dots +
-      (i < 4 ? nav : '<p class="tour-sv">' + icon('bookmark', 18) + '<span>Places and food the group sends land in <b>Saved</b>, the bookmark at the top right of Plan, Group and Bookings.</span></p>' +
+      (i < 4 ? nav : '<p class="hint" style="font-size:14px;color:var(--ink-2)">Tip: places and food the group sends are in <b>Saved</b>, the bookmark at the top right.</p>' +
         '<div class="tour-act">' + back + '<button type="button" class="btn duck" data-tour-done style="flex:1;justify-content:center;min-height:48px">Got it</button></div><p class="hint" style="text-align:center">Replay any time from Me › How it works.</p>'));
+    // after this turn, so a tab change's redraw (which shows the message bar) has finished
+    setTimeout(function () { if (state.tourOn && (state.tourStep || 0) === i) tourSpot(i); }, 0);
+  }
+  /* Lift the real message bar above the dimmed screen and sit the card just above it, with an arrow pointing down at it.
+     For the step, the box shows an example as its placeholder (never a real draft), step 3 shows the two chips, and step 4
+     a sample waiting bar and the clock's red dot. Everything is put back as it was when the step changes or the tour ends. */
+  function tourSpot(i) {
+    var bar = document.getElementById('chatbar'), sh = document.getElementById('sheet');
+    var on = !!i && !!bar && !bar.hidden;
+    tourUnspot();
+    if (!on) return;
+    state.tourSpot = i;
+    document.body.classList.add('tour-spot');
+    sh.classList.add('tour-spot');
+    var ar = document.createElement('div'); ar.className = 'tour-arrow'; ar.setAttribute('aria-hidden', 'true'); sh.appendChild(ar);
+    drawChat(); tourDress();
+  }
+  function tourUnspot() {
+    var had = state.tourSpot;
+    state.tourSpot = 0;
+    document.body.classList.remove('tour-spot');
+    var sh = document.getElementById('sheet'); sh.classList.remove('tour-spot');
+    var ar = sh.querySelector('.tour-arrow'); if (ar) ar.remove();
+    if (had) drawChat();
+  }
+  // called at the end of drawChat, so a redraw during the tour keeps the step's example in the bar
+  function tourDress() {
+    var i = state.tourSpot;
+    if (!i) return;
+    var ta = document.getElementById('chat-text'), day = tourDayName();
+    if (!ta.value) ta.placeholder = i === 1 ? 'Move ' + day + ' dinner to 7pm' : i === 2 ? 'Lunch 60, paid by me, split 4 ways' : i === 3 ? 'Dinner ' + day + ': seafood or night market?' : ta.placeholder;
+    if (i === 3) { var ca = document.getElementById('chat-ask'); ca.innerHTML = (DATA.ask || DATA.demo ? tourChip('Ask a question') : '') + tourChip('Ask the group first', true); ca.hidden = false; }
+    if (i === 4) {
+      var cw = document.getElementById('chat-wait');
+      if (DATA.credits && cw.hidden) { cw.className = 'chat-wait'; cw.innerHTML = '<span class="cw-n" aria-hidden="true">1</span><span class="cw-t"><b>1 change waiting</b><span>Nothing changes until someone applies it</span></span><span class="cw-go" aria-hidden="true">Apply now</span>'; cw.hidden = false; }
+      document.getElementById('chat-badge').hidden = false;
+    }
+    document.body.style.setProperty('--chat-h', document.getElementById('chatbar').offsetHeight + 'px');
   }
   function tourClick(e) {
     if (e.target.closest('[data-tour-replay]')) { state.tourOn = true; state.tourStep = 0; tourDraw(); return true; }
