@@ -110,7 +110,24 @@ function makeWorld(props) {
   };
   vm.createContext(ctx);
   fs.readdirSync(dir).filter(f => f.endsWith('.js')).sort().forEach(f => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
-  return { ctx, files, props, cacheStore, parents, sent };
+  // Each call the test makes from outside is a new request, as in Apps Script, so it starts without the previous call's
+  // copy of the Members tabs (MEMBERS_MEMO_): the tests change the fake sheets directly between calls.
+  const wrapped = new WeakMap();
+  const outer = new Proxy(ctx, {
+    get(t, k) {
+      if (k === '__raw') return t;  // the vm context itself, for vm.runInContext
+      const v = t[k];
+      if (typeof v !== 'function' || k === 'membersMemoClear_' || !t.membersMemoClear_) return v;
+      if (!wrapped.has(v)) {
+        const fn = function () { t.membersMemoClear_(); return v.apply(this, arguments); };
+        fn.__inner = v;
+        wrapped.set(v, fn);
+      }
+      return wrapped.get(v);
+    },
+    set(t, k, v) { t[k] = v && v.__inner ? v.__inner : v; return true; }
+  });
+  return { ctx: outer, files, props, cacheStore, parents, sent };
 }
 
 // A Trips sheet with the optional Organiser email column at the end
@@ -526,7 +543,7 @@ function tripsSheet(world, withOrganiser) {
   const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
   let t = Date.now();
   w.ctx.__now = () => t;
-  vm.runInContext('Date.now = function () { return __now(); };', w.ctx);  // the backend's own Date (vm context)
+  vm.runInContext('Date.now = function () { return __now(); };', w.ctx.__raw);  // the backend's own Date (vm context)
   for (let i = 0; i < 5; i++) { api('requestCode', ['stranger@example.com', 'x']); t += 60000; }
   let r = api('requestCode', ['stranger@example.com', 'x']);
   check(!r.ok && r.error === 'codelimit', 'the 6th code request in an hour is refused with codelimit');
@@ -1405,7 +1422,7 @@ function tripsSheet(world, withOrganiser) {
 
   // settings
   check(api('setBookingSettings', ['t-one', K, 'sender', 30, false]).error === 'notorganiser', 'only the organiser changes the settings');
-  check(api('setBookingSettings', ['t-one', O, '', 45, false]).error === 'badcall', 'keep is 30, 90 or 365 days');
+  check(api('setBookingSettings', ['t-one', O, '', 45, false]).error === 'badvalue', 'keep is 30, 90 or 365 days');
   L = res(api('setBookingSettings', ['t-one', O, 'sender', 30, true]));
   check(L.who === 'sender' && L.keep === 30 && L.address !== addr && L.organiser, 'who sees new bookings, how long to keep, and a new address');
   check(api('receiveBooking', ['sekret-123', addr, 'ka@example.com', 'x', 'y', []]).error === 'nothing', 'the old address stops working');
@@ -2202,6 +2219,49 @@ function tripsSheet(world, withOrganiser) {
   const r1 = JSON.parse(api('sendHelp', ['t-one', '', 'access', 'Help', '{}', 'a@example.com']).result);
   const r2 = JSON.parse(api('sendHelp', ['no-such-trip', '', 'access', 'Help', '{}', 'a@example.com']).result);
   check(r1.to === 'either' && r2.to === 'either', 'Get help without a sign-in doesn\'t say whether the trip was found');
+}
+
+// 40. Speed under load and deploy order (7 Dec 2026): each Members tab is read once per request, a write or the script
+// lock drops that copy, and a call the backend doesn't know is always "badcall" (a newer page waits and retries on it)
+{
+  const w = makeWorld({});
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const mid = w.props.MEMBERS_SHEET, raw = w.ctx.__raw;
+  const reads = [];
+  const get = raw.Sheets.Spreadsheets.Values.get;
+  raw.Sheets.Spreadsheets.Values.get = function (id, range) { if (id === mid) reads.push(range); return get.apply(this, arguments); };
+  const n = r => reads.filter(x => x === "'" + r + "'!A1:Z").length;
+  // one request (no outside call in between): read twice, the sheet is asked once
+  const res = vm.runInContext(`(function () {
+    var a = membersRows_('Members'), b = membersRows_('Members');
+    a[0].Name = 'changed by the caller';
+    var c = membersRows_('Members');
+    membersAppend_('Members', { Trip: 't-one', Email: 'new@example.com', Role: 'Traveller', Status: 'Active' });
+    var d = membersRows_('Members');
+    var many = membersRowsMany_(['Members', 'People']);
+    var lock = scriptLock_(1000);
+    var e = membersRows_('Members');
+    lock.releaseLock();
+    return { b: b.length, c0: c[0].Name, d: d.length, many: many.Members.length, people: many.People.length, e: e.length };
+  })()`, raw);
+  check(n('Members') === 3, 'Members is read once, again after the append, and again after the lock (' + n('Members') + ' reads)');
+  check(res.c0 !== 'changed by the caller', 'a caller changing a row never changes the request\'s copy');
+  check(res.d === res.b + 1 && res.many === res.d && res.e === res.d, 'a write drops the copy, so the new row is seen at once');
+  check(n('People') === 1 && res.people >= 1, 'membersRowsMany_ reads only the tabs not read yet');
+  reads.length = 0;
+  w.ctx.membersRows_('Members'); w.ctx.membersRows_('Members');
+  check(n('Members') === 2, 'each outside call (a new request) reads afresh');
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  check(api('noSuchCallYet', []).error === 'badcall', 'a call the backend doesn\'t know is badcall');
+  raw.LockService.getScriptLock = () => ({ tryLock() { return false; }, releaseLock() {}, hasLock() { return false; } });
+  let busy = '';
+  try { w.ctx.scriptLock_(10); } catch (e) { busy = e.message; }
+  check(busy === 'busy' && w.ctx.tryScriptLock_(10) === null, 'a lock that can\'t be had is busy (scriptLock_) or null (tryScriptLock_)');
+  // every lock goes through scriptLock_ / tryScriptLock_, which drop the request's copy of the tabs
+  const dir = path.join(__dirname, '..', 'app', 'appscript');
+  const stray = fs.readdirSync(dir).filter(f => f.endsWith('.js') && f !== 'Members.js' && /LockService\./.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  check(!stray.length, 'the script lock is only taken through scriptLock_ / tryScriptLock_ (' + (stray.join(', ') || 'none elsewhere') + ')');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

@@ -115,16 +115,6 @@ function svStopDate_(stops, name) {
   return hit ? stops[hit] : '';
 }
 
-/** Appends several rows to a tab in one call, placing values by header name. */
-function membersAppendRows_(tab, objs) {
-  if (!objs.length) return;
-  var id = membersId_(true);
-  membersReady_(id);
-  var head = (Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!1:1").values || [[]])[0].map(String);
-  Sheets.Spreadsheets.Values.append({ values: objs.map(function (o) { return head.map(function (h) { return o[h] == null ? '' : o[h]; }); }) },
-    id, "'" + tab + "'!A:A", { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
-}
-
 /** This person's entries in one trip's Saved lists: [{kind, name, area, maps, from}]. */
 function svTripEntries_(trip, plan, member, others) {
   var label = String(member.Name || '').trim().toUpperCase(), org = String(member.Role) === 'Organiser', out = [];

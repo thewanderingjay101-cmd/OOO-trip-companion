@@ -75,8 +75,7 @@ function uploadFile(key, cred, from, name, mime, data, note, kind) {
   if (n >= 60) throw new Error('busy');
   cache.put(rk, String(n + 1), 600);
   var id = inboxId_(trip, true);
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     // files sent today by this name on this trip (a trip-PIN phone's name is shared by the trip's PIN phones)
     var today = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd');
@@ -136,8 +135,7 @@ function confirmUpload(key, cred, from, row, text) {
   if (!from || !text) throw new Error('empty');
   var id = inboxId_(trip, false);
   if (!id) throw new Error('nothing');
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var m = myReadRow_(trip, id, from, row, ['read']);
     // a receipt stays a receipt, so Apply now sends it to the expense task
@@ -156,8 +154,7 @@ function dropUpload(key, cred, from, row) {
   from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   var id = inboxId_(trip, false);
   if (!id || !from) throw new Error('nothing');
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var m = myReadRow_(trip, id, from, row, ['read', 'reading']);
     Sheets.Spreadsheets.Values.update({ values: [['Cancelled']] }, id, 'Inbox!D' + m.row, { valueInputOption: 'RAW' });
@@ -176,8 +173,7 @@ function cancelRequests(key, cred, from, rows) {
   if (!id || !from) throw new Error('nothing');
   var want = {};
   (Array.isArray(rows) ? rows : [rows]).slice(0, 50).forEach(function (r) { r = Math.floor(Number(r) || 0); if (r >= 2) want[r] = true; });
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   var n = 0;
   try {
     inboxRows_(id).forEach(function (m) {

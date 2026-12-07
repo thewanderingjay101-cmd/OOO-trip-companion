@@ -45,8 +45,7 @@ function flagRequest(key, cred, me, row, note) {
   var n = Number(cache.get(rk) || 0);
   if (n >= 30) throw new Error('busy');
   cache.put(rk, String(n + 1), 3600);
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var fb = membersRows_('Feedback');
     if (fb.some(function (r) { return r.Trip === trip.key && Number(r.Row) === row; })) throw new Error('onalready');

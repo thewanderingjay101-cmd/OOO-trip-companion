@@ -89,8 +89,7 @@ var AUTONAME_MISS_SECONDS = 600;
 function autoName_(trip, email, names) {
   var cache = CacheService.getScriptCache(), mk = 'autoname-' + trip.key + '-' + emailHash_(email);
   if (!names || !names.length || cache.get(mk)) return '';
-  var lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  var lock = scriptLock_(10000);
   try {
     var rows = membersRows_('Members').filter(function (m) { return String(m.Status || 'Active') !== 'Removed'; });
     var here = rows.filter(function (m) { return m.Trip === trip.key && String(m.Role) !== 'Viewer'; });
@@ -187,8 +186,7 @@ function verifyCode(email, code, device) {
   var cache = CacheService.getScriptCache(), ck = codeKey_(email);
   // each try is counted before the code is checked, under the script lock, so guesses sent at the same moment can't
   // all get in before the count reaches CODE_TRIES (code review, JY 7 Dec 2026)
-  var c = null, lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) throw new Error('busy');
+  var c = null, lock = scriptLock_(10000);
   try {
     try { c = JSON.parse(cache.get(ck) || 'null'); } catch (err) { c = null; }
     if (!c || !(c.exp > Date.now())) throw new Error('codeexpired');

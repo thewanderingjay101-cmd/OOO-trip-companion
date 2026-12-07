@@ -85,8 +85,7 @@ function sendEmail_(msg) {
   if (msg.button && msg.button.url) text += '\n\n' + msg.button.label + ': ' + msg.button.url;
   var html = mailHtml_(msg.text || '', msg.button);
   var base = { 'Time': nowText_(), 'To': to, 'Kind': String(msg.kind || ''), 'Trip': String(msg.trip || ''), 'Provider': cfg.provider };
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   var n;
   try {
     n = emailCount_(0);

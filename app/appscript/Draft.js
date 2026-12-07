@@ -28,7 +28,7 @@ function draftOn_() {
 }
 
 function draftSetting_(key, name) {
-  return membersRows_('Trip settings').filter(function (r) { return r.Trip === key && String(r.Setting).toLowerCase() === name.toLowerCase(); })[0] || null;
+  return tripSettingRow_(key, name);
 }
 
 function setDraftSetting_(key, name, value, by) {
@@ -218,14 +218,14 @@ function placePassText_(trip) {
 /** doGet ?pass=&place=&near= : one Google lookup for the draft task. Returns JSON {ok, google} or {ok: false, error}. */
 function placeLookup_(p) {
   var cache = CacheService.getScriptCache(), key = 'placepass-' + String(p.pass || '').replace(/[^a-f0-9]/gi, '').slice(0, 40);
-  var lock = LockService.getScriptLock(), st;
+  var lock = null, st;
   try {
-    lock.waitLock(5000);
+    lock = scriptLock_(5000);
     st = JSON.parse(cache.get(key) || 'null');
     if (!st) return { ok: false, error: 'nopass' };
     if (st.n >= PLACE_PASS_MAX) return { ok: false, error: 'cap' };
     st.n++; cache.put(key, JSON.stringify(st), 21600);
-  } catch (e) { return { ok: false, error: 'busy' }; } finally { try { lock.releaseLock(); } catch (e2) {} }
+  } catch (e) { return { ok: false, error: 'busy' }; } finally { if (lock) lock.releaseLock(); }
   var name = String(p.place || '').replace(/[\r\n<>()]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
   var near = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(String(p.near || ''));
   if (!name) return { ok: false, error: 'noplace' };
@@ -402,8 +402,8 @@ function planReadyRow_(rows) {
  */
 function writeDraftPlan_(trip, id, rows) {
   if (tripDraft_(trip) !== 'private' || !planReadyRow_(rows)) return false;
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(20000)) return false;
+  var lock = tryScriptLock_(20000);
+  if (!lock) return false;
   try {
     var m = planReadyRow_(inboxRows_(id));
     if (!m) return false;

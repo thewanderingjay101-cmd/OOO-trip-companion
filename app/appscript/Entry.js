@@ -13,7 +13,7 @@ var ENTRY_FORM_RE = /^[a-z0-9-]{2,24}$/;
 var ENTRY_MAX = 20000;  // characters of JSON per trip (a Sheets cell holds 50,000)
 
 function entryRow_(tripKey) {
-  return membersRows_('Trip settings').filter(function (r) { return r.Trip === tripKey && String(r.Setting).toLowerCase() === 'entry'; })[0];
+  return tripSettingRow_(tripKey, 'entry');
 }
 
 function entryOf_(r) {
@@ -42,8 +42,7 @@ function setEntry(key, cred, name, field, value) {
   var form = /^done:(.+)$/.exec(field);
   if (field === 'passport') { if (ENTRY_PASSPORTS.indexOf(value) < 0) throw new Error('empty'); }
   else if (!form || !ENTRY_FORM_RE.test(form[1])) throw new Error('empty');
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var r = entryRow_(trip.key), e = entryOf_(r);
     if (field === 'passport') {

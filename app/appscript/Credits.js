@@ -305,11 +305,20 @@ function ensureWelcome_(email, st) {
   return added;
 }
 
+/** Whether ensureWelcome_ would write a row for this person now (it checks again under the lock). No writes. */
+function welcomeDue_(email, st) {
+  if (!st.rows.some(function (r) { return String(r.Source) === 'Welcome'; }) && organiser_(email)) return true;
+  try {
+    var spec = grantSpec_();
+    return !!(spec && !st.rows.some(function (r) { return String(r.Reference) === spec.ref; }) && grantCovers_(spec, email));
+  } catch (err) { return false; }
+}
+
 /** The wallet as the page shows it. */
-function walletFor_(trip, email) {
+function walletFor_(trip, email, readOnly) {
   var today = isoDay_(new Date());
   var st = creditState_(email, today);
-  if (ensureWelcome_(email, st)) st = creditState_(email, today);
+  if (!readOnly && ensureWelcome_(email, st)) st = creditState_(email, today);
   var tx = st.rows.filter(function (r) { return Math.round(Number(r.Change) || 0) !== 0; }).map(function (r) {
     return { time: String(r.Time || ''), change: Math.round(Number(r.Change) || 0), source: String(r.Source || ''),
       note: String(r.Note || ''), trip: String(r.Trip || '') };
@@ -328,11 +337,15 @@ function walletFor_(trip, email) {
     cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key), auto: autoApplyList_(trip).emails.indexOf(email) >= 0 };
 }
 
-/** API: the signed-in person's wallet. */
+/**
+ * API: the signed-in person's wallet. Speed under load (7 Dec 2026): opening the wallet is a read, so it no longer
+ * waits for the script lock (which every write in the app shares). Only when welcome or GRANT_SPEC credits are due,
+ * and so a row would be written, does it take the lock, and ensureWelcome_ checks again under it.
+ */
 function getWallet(key, cred) {
   var trip = creditAccess_(key, cred);
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  if (!welcomeDue_(ACCESS.email, creditState_(ACCESS.email, isoDay_(new Date())))) return JSON.stringify(walletFor_(trip, ACCESS.email, true));
+  var lock = scriptLock_(20000);
   try { return JSON.stringify(walletFor_(trip, ACCESS.email)); } finally { lock.releaseLock(); }
 }
 
@@ -342,8 +355,7 @@ function buyCredits(key, cred, priceId) {
   if (!paySim_()) throw new Error('paysim');
   var p = prices_(ACCESS.email).filter(function (x) { return x.id === String(priceId || ''); })[0];
   if (!p) throw new Error('badpack');
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var isTrip = p.kind === 'trip';
     creditRow_({ email: ACCESS.email, change: p.credits, source: p.id === 'pass' ? 'Trip Pass' : 'Purchase', ref: newRef_('TEST'),
@@ -396,8 +408,7 @@ function giftCredits(key, cred, to, n) {
   var outside = !them;
   them = them || { name: '' };
   var fromName = ACCESS.name || ACCESS.email.split('@')[0], w;
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var today = isoDay_(new Date());
     // the one exception (JY, 26 Nov 2026): GIFT_ANY_EMAILS can gift any credits, the unlimited pool included
@@ -591,8 +602,7 @@ function applyNow(key, cred, pick) {
   // one credit covers at most RUN_BATCH requests (credit abuse review, JY 26 Nov 2026): urgent ones first, then the
   // oldest; the rest keep waiting for the next Apply
   rows = batchRows_(rows, texts);
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   var out;
   try {
     if (runGoing_(trip.key)) {
@@ -612,7 +622,7 @@ function applyNow(key, cred, pick) {
    and has a credit pays for one run of the oldest RUN_BATCH rows. Stored in Trip settings as Setting "Auto apply",
    Value = the emails, comma separated. */
 function autoApplyList_(trip) {
-  var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'auto apply'; })[0];
+  var row = tripSettingRow_(trip.key, 'auto apply');
   return { row: row, emails: String(row ? row.Value : '').split(',').map(normEmail_).filter(String) };
 }
 
@@ -620,8 +630,7 @@ function autoApplyList_(trip) {
 function setAutoApply(key, cred, on) {
   var trip = creditAccess_(key, cred);
   writeAs_('');
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var a = autoApplyList_(trip), me = ACCESS.email;
     var list = a.emails.filter(function (e) { return e !== me; });
@@ -647,8 +656,8 @@ function autoApply_(trip, id, rows) {
     if (waiting.length < RUN_BATCH) return '';
     var a = autoApplyList_(trip);
     if (!a.emails.length) return '';
-    lock = LockService.getScriptLock();
-    if (!lock.tryLock(5000)) { lock = null; return ''; }
+    lock = tryScriptLock_(5000);
+    if (!lock) return '';
     if (runGoing_(trip.key)) return '';
     var active = {};
     membersRows_('Members').forEach(function (r) { if (r.Trip === trip.key && String(r.Status) === 'Active') active[normEmail_(r.Email)] = true; });

@@ -122,8 +122,7 @@ function invitePeople(key, cred, emails, names) {
   inviteCount_(trip, list.length);
   var rows = tripRows_(trip.key), fromName = displayName_(ACCESS.email, rows);
   var sent = [], already = [];
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     list.forEach(function (e) {
       var r = rows.filter(function (m) { return normEmail_(m.Email) === e; })[0];
@@ -158,8 +157,7 @@ function addViewer(key, cred, viewerJson) {
   inviteCount_(trip, 1);
   membersEnsureCols_('Members', ['Display name']);
   var vals = { 'Status': 'Invited', 'Role': 'Viewer', 'Name': '', 'Display name': name, 'Added': nowText_(), 'Added by': ACCESS.email };
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     if (r) membersUpdate_('Members', r._row, vals);
     else membersAppend_('Members', Object.assign({ 'Trip': trip.key, 'Email': email }, vals));
@@ -253,7 +251,7 @@ function setTripAccess(key, cred, mode) {
   var trip = organiserAccess_(key, cred);
   mode = mode === 'pin' ? 'pin' : 'signin';
   if (mode === 'pin' && !String(trip.pin || '').trim()) throw new Error('notallowed');
-  var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'access'; })[0];
+  var row = tripSettingRow_(trip.key, 'access');
   var vals = { 'Value': mode, 'Updated': nowText_(), 'Updated by': ACCESS.email };
   if (row) membersUpdate_('Trip settings', row._row, vals);
   else membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': 'Access' }, vals));
@@ -275,7 +273,7 @@ function setTripPin(key, cred, pin) {
   if (!/^\d{4}$/.test(pin) || weakPin_(pin)) throw new Error('badpin');
   if (pin === String(trip.pin || '').trim()) return JSON.stringify({ pin: pin });
   if (getTrips_(true).some(function (t) { return t.key !== trip.key && String(t.pin || '').trim() === pin; })) throw new Error('pintaken');
-  var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'pin'; })[0];
+  var row = tripSettingRow_(trip.key, 'pin');
   var vals = { 'Value': pin, 'Updated': nowText_(), 'Updated by': ACCESS.email };
   if (row) membersUpdate_('Trip settings', row._row, vals);
   else membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': 'PIN' }, vals));
@@ -320,7 +318,7 @@ function setTripIcon(key, cred, url) {
   var trip = checkAccess_(key, cred);
   writeAs_('');
   url = cleanIcon_(url);
-  var row = membersRows_('Trip settings').filter(function (r) { return r.Trip === trip.key && String(r.Setting).toLowerCase() === 'icon'; })[0];
+  var row = tripSettingRow_(trip.key, 'icon');
   var vals = { 'Value': url, 'Updated': nowText_(), 'Updated by': ACCESS.email || ('trip ' + ACCESS.kind) };
   if (row) membersUpdate_('Trip settings', row._row, vals);
   else if (url) membersAppend_('Trip settings', Object.assign({ 'Trip': trip.key, 'Setting': 'Icon' }, vals));

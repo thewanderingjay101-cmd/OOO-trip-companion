@@ -1105,7 +1105,11 @@ window.DUCKS = (function () {
 /* ---------- server calls: google.script.run inside Apps Script, or the JSON API (doPost) from the
    GitHub Pages copy. Both hand back the same string (or an Error whose message is a short code). ---------- */
 function canCallServer() { return !!((window.google && google.script && google.script.run) || window.__api); }
-function callServer(fn, args, ok, fail) {
+// A page newer than its backend (deploy order, 7 Dec 2026): the page can reach phones a little before the backend
+// that has its new calls, e.g. through the old github.io address. The backend answers "badcall" for a call it doesn't
+// know yet, so the page waits and asks again (every 15 seconds, for up to 3 minutes) instead of failing.
+var BADCALL_WAIT_MS = 15000, BADCALL_TRIES = 12;
+function callServer(fn, args, ok, fail, tries) {
   if (window.google && google.script && google.script.run) {
     var r = google.script.run.withSuccessHandler(ok).withFailureHandler(fail);
     r[fn].apply(r, args);
@@ -1119,6 +1123,10 @@ function callServer(fn, args, ok, fail) {
     .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
     .then(function (j) {
       if (j && j.ok) { ok(j.result); return; }
+      if (j && j.error === 'badcall' && (tries || 0) < BADCALL_TRIES) {
+        setTimeout(function () { callServer(fn, args, ok, fail, (tries || 0) + 1); }, BADCALL_WAIT_MS);
+        return;
+      }
       // an unexpected error carries a reference (JF-XXXXXX) that Get help sends along
       var e = new Error((j && j.error) || 'error'); if (j && j.ref) { e.ref = j.ref; window.__lastRef = j.ref; }
       fail(e);
