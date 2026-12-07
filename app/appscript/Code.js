@@ -28,6 +28,13 @@ var LAST_GOOD_SECONDS = 21600;  // last good copy of each trip (6 h, the cache m
 var MAX_FAILS = 20;          // wrong PINs allowed per trip per 10 minutes, across everyone
 var LOCK_SECONDS = 600;
 var MAX_SAVED = 30;          // saved trip keys a device may send in one call
+// Home Screen keys (code review, JY 6 Dec 2026): a key is an HMAC of the trip and its PIN with a secret only the backend
+// knows (script property KEY_SECRET, made by the backend itself), 32 characters. Keys made before this were a plain
+// hash of public values (24 characters), so anyone could work one out for each of the 10,000 PINs. Those old keys still
+// open until LEGACY_KEYS_UNTIL (and are swapped for new ones on that open), but only while the trip has had fewer than
+// MAX_FAILS wrong keys in 10 minutes, so they can no longer be used to try PINs.
+var LEGACY_KEYS_UNTIL = '2027-02-28';
+var SNAP_KEEP_DAYS = 2;      // a trip's "changes since this morning" snapshot is dropped this many days after it ends
 var TRIPS_SHEET_ID = '';  // kept out of the public repo: set script property TRIPS_SHEET to the Trips sheet's id
 var TRIPS_CACHE_SECONDS = 60;
 var APP_NAME = 'Just Follow';  // app name, shown in the tab and under the Home Screen icon
@@ -84,7 +91,8 @@ function cellFileId_(v) {
 
 /** Trips from the Trips sheet. Header row names the columns, so their order doesn't matter. Throws on read errors. */
 function sheetTrips_(sheetId, own) {
-  var res = Sheets.Spreadsheets.Values.get(sheetId, 'Trips!A1:Z300',
+  // open-ended: every row, however many trips there are (it was capped at 299 trips before 6 Dec 2026)
+  var res = Sheets.Spreadsheets.Values.get(sheetId, 'Trips!A1:Z',
     { valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
   var rows = res.values || [];
   if (!rows.length) return [];
@@ -149,7 +157,8 @@ function getTrips_(fresh) {
     catch (err) { if (!/Unable to parse range/i.test(err.message)) { sheetOk = false; console.error('App Trips tab unreadable: ' + err.message); } }
     // per-trip settings: Access = signin moves a PIN trip to sign-in only (task 8)
     try {
-      var st = (Sheets.Spreadsheets.Values.get(mid, "'Trip settings'!A1:C2000").values || []).slice(1);
+      // open-ended: a capped read would silently drop "Access = signin" and "Draft = private" for later trips
+      var st = (Sheets.Spreadsheets.Values.get(mid, "'Trip settings'!A1:C").values || []).slice(1);
       st.forEach(function (r) {
         var t = byKey[String(r[0] || '')];
         if (t && String(r[1] || '').trim().toLowerCase() === 'access') t.access = String(r[2] || '').trim().toLowerCase();
@@ -164,7 +173,29 @@ function getTrips_(fresh) {
   trips.sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
   // if the sheet couldn't be read, don't cache, so its trips come back on the next call
   if (sheetOk) { try { cache.put('trips-list', JSON.stringify(trips), TRIPS_CACHE_SECONDS); } catch (err) { /* optional */ } }
+  if (sheetOk) sweepSnaps_(trips, props, cache);
   return trips;
+}
+
+/**
+ * Deletes "changes since this morning" snapshots (SNAP_<key>) of trips that ended over SNAP_KEEP_DAYS ago or no longer
+ * exist, at most every 6 hours. Script properties share one 500 KB limit, so without this they would fill up as trips
+ * come and go. Uses the properties getTrips_ already read: no extra reads when there is nothing to delete.
+ */
+function sweepSnaps_(trips, props, cache) {
+  try {
+    if (cache.get('snap-sweep')) return;
+    var byKey = {}, today = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd'), store = null;
+    trips.forEach(function (t) { byKey[t.key] = t; });
+    Object.keys(props).forEach(function (name) {
+      var m = /^SNAP_(.+)$/.exec(name);
+      if (!m) return;
+      var t = byKey[m[1]];
+      if (t && addDays_(t.end, SNAP_KEEP_DAYS) >= today) return;
+      (store = store || PropertiesService.getScriptProperties()).deleteProperty(name);
+    });
+    cache.put('snap-sweep', '1', 21600);
+  } catch (err) { console.error('sweepSnaps: ' + err.message); }
 }
 
 function pickTrip_(trips, requested) {
@@ -378,10 +409,64 @@ function parseKs_(v) {
   return out;
 }
 
-/** Key that stands in for the PIN in a Home Screen link. Changing the trip's PIN changes it. */
+/**
+ * Wrong-try counters for the PIN and key lockouts, with a fixed 10-minute window from the first miss (code review,
+ * 6 Dec 2026). Before, every miss restarted the 10 minutes, so on the plain link everyone's occasional typos added up
+ * through a busy day until PIN entry locked for everyone. Stored as "count|ends at" in the script cache.
+ */
+function failCount_(key) {
+  var v = String(CacheService.getScriptCache().get(key) || '').split('|');
+  return Number(v[1]) > Date.now() || v.length < 2 ? Number(v[0]) || 0 : 0;
+}
+function failAdd_(key) {
+  var cache = CacheService.getScriptCache(), v = String(cache.get(key) || '').split('|');
+  var n = Number(v[0]) || 0, until = Number(v[1]) || 0, now = Date.now();
+  if (!(until > now)) { n = 0; until = now + LOCK_SECONDS * 1000; }
+  cache.put(key, (n + 1) + '|' + until, Math.max(1, Math.ceil((until - now) / 1000)));
+}
+
+/** The backend's own secret for Home Screen keys (script property KEY_SECRET), made the first time it is needed. */
+var KEY_SECRET_ = null;
+function keySecret_() {
+  if (KEY_SECRET_) return KEY_SECRET_;
+  var props = PropertiesService.getScriptProperties(), s = props.getProperty('KEY_SECRET');
+  if (!s) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      s = props.getProperty('KEY_SECRET');
+      if (!s) { s = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); props.setProperty('KEY_SECRET', s); }
+    } finally { lock.releaseLock(); }
+  }
+  KEY_SECRET_ = s;
+  return s;
+}
+
+/** Key that stands in for the PIN in a Home Screen link (32 characters). Changing the trip's PIN changes it. */
 function deviceKey_(trip) {
+  var raw = Utilities.computeHmacSha256Signature('jf-key|' + trip.key + '|' + String(trip.pin).trim(), keySecret_());
+  return Utilities.base64EncodeWebSafe(raw).replace(/=+$/, '').slice(0, 32);
+}
+
+/** The old key (before 6 Dec 2026): a plain hash of the trip key and PIN, 24 characters. Only checked by keyOk_. */
+function legacyKey_(trip) {
   var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'trip-companion|' + trip.key + '|' + String(trip.pin).trim());
   return Utilities.base64EncodeWebSafe(raw).replace(/=+$/, '').slice(0, 24);
+}
+
+/**
+ * Whether k is the trip's Home Screen key. A wrong key counts towards the trip's key lockout; once a trip has had
+ * MAX_FAILS wrong keys in 10 minutes, old-style keys stop opening it for the rest of that time (new keys can't be
+ * guessed, so they always work). trip.pin must be set (pinOpen_).
+ */
+function keyOk_(trip, k) {
+  k = String(k || '');
+  if (k.length === 32 && k === deviceKey_(trip)) return true;
+  var fk = 'key-fails-' + trip.key, fails = failCount_(fk);
+  if (k.length === 24 && fails < MAX_FAILS && Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd') <= LEGACY_KEYS_UNTIL &&
+    k === legacyKey_(trip)) return true;
+  if (fails < MAX_FAILS) failAdd_(fk);
+  return false;
 }
 
 /** Throws 'setup', 'locked' or 'wrong' unless cred is the trip's PIN or its Home Screen key ('k:<key>'). */
@@ -397,16 +482,16 @@ function checkAccess_(key, cred) {
     return trip;
   }
   if (!pinOpen_(trip)) throw new Error('signin');
-  var cache = CacheService.getScriptCache();
   var failKey = 'pin-fails-' + trip.key;
-  var fails = Number(cache.get(failKey) || 0);
-  if (fails >= MAX_FAILS) throw new Error('locked');
   var c = String(cred || '').trim();
   var isKey = c.indexOf('k:') === 0;
-  var ok = isKey ? c.slice(2) === deviceKey_(trip) : c === String(trip.pin).trim();
+  // the PIN lockout stops typed PINs only: a Home Screen key has its own lockout (keyOk_), so someone trying PINs
+  // can't lock out the phones that already hold the trip
+  if (!isKey && failCount_(failKey) >= MAX_FAILS) throw new Error('locked');
+  var ok = isKey ? keyOk_(trip, c.slice(2)) : c === String(trip.pin).trim();
   if (!ok) {
-    // saved keys are long random strings, so a stale one (PIN changed) doesn't count towards the lockout
-    if (!isKey) cache.put(failKey, String(fails + 1), LOCK_SECONDS);
+    // a wrong key counts towards the trip's separate key lockout (keyOk_), so a stale one never locks out PINs
+    if (!isKey) failAdd_(failKey);
     Utilities.sleep(700);
     throw new Error('wrong');
   }
@@ -427,20 +512,19 @@ function savedTrips_(trips, saved) {
   trips.forEach(function (t) {
     if (keys.indexOf(t.key) < 0 || !pinOpen_(t)) return;
     var c = String(saved[t.key] || '').trim();
-    if (c.indexOf('k:') === 0 && c.slice(2) === deviceKey_(t)) out.push(t);
+    if (c.indexOf('k:') === 0 && keyOk_(t, c.slice(2))) out.push(t);
   });
   return out;
 }
 
 /** Finds the trip a PIN belongs to (plain link, no trip named). Wrong PINs count towards one shared lockout. */
 function tripForPin_(trips, pin) {
-  var cache = CacheService.getScriptCache();
-  var fails = Number(cache.get('pin-fails-any') || 0);
+  var fails = failCount_('pin-fails-any');
   if (fails >= MAX_FAILS) throw new Error('locked');
   var p = String(pin || '').trim();
   var hits = trips.filter(function (t) { return p && pinOpen_(t) && p === String(t.pin).trim(); });
   if (!hits.length) {
-    cache.put('pin-fails-any', String(fails + 1), LOCK_SECONDS);
+    failAdd_('pin-fails-any');
     Utilities.sleep(700);
     throw new Error('wrong');
   }
@@ -464,7 +548,8 @@ function openTrip(key, cred, saved, fast, pick) {
   key = String(key || '');
   cred = String(cred || '').trim();
   ACCESS = null;
-  var mine = savedTrips_(trips, saved);
+  var savedOk = savedTrips_(trips, saved);  // checked once per call, so a wrong key counts once
+  var mine = savedOk.slice();
   var trip, session = null;
   if (cred === 'demo') trip = checkAccess_(key || demoKey_(), 'demo');
   else if (cred.indexOf('s:') === 0) {
@@ -513,7 +598,7 @@ function openTrip(key, cred, saved, fast, pick) {
   // Home Screen keys only for trips this device opened with a PIN or key (never for sign-in-only trips)
   data.keys = {};
   mine.forEach(function (t) {
-    if (pinOpen_(t) && (savedTrips_([t], saved).length || (typed && cred === String(t.pin).trim()) || (t.key === trip.key && (ACCESS.kind === 'pin' || ACCESS.kind === 'key')))) data.keys[t.key] = deviceKey_(t);
+    if (pinOpen_(t) && (savedOk.some(function (x) { return x.key === t.key; }) || (typed && cred === String(t.pin).trim()) || (t.key === trip.key && (ACCESS.kind === 'pin' || ACCESS.kind === 'key')))) data.keys[t.key] = deviceKey_(t);
   });
   return JSON.stringify(data);
 }
@@ -615,8 +700,8 @@ function getTripData_(trip, fresh, fast) {
   function vals(i) { return (res.valueRanges[i] && res.valueRanges[i].values) || []; }
   var data = buildTripData(doc, vals(0), vals(1), vals(2), open ? vals(3) : null);
   data.mode = 'live';
-  data.meta = { key: trip.key, name: trip.name, tz: trip.tz, place: trip.place,
-    doc: trip.doc, sheet: trip.sheet, start: trip.start, end: trip.end };
+  // never the doc or sheet ids: the page doesn't need them, and viewers and the demo shouldn't get them (6 Dec 2026)
+  data.meta = { key: trip.key, name: trip.name, tz: trip.tz, place: trip.place, start: trip.start, end: trip.end };
   addChanges_(trip, data);  // changes since this morning (Changes.js); never fails the read
   try {
     var gz = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(data), 'application/json')).getBytes());

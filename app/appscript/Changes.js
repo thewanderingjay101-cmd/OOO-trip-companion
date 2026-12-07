@@ -201,8 +201,14 @@ function applyChanges_(trip, data, today, now) {
 /** Wrapper used by getTripData_: the trip's own time zone, and never fails the read. */
 function addChanges_(trip, data) {
   try {
-    var tz = trip.tz || 'Asia/Singapore', d = new Date();
-    applyChanges_(trip, data, Utilities.formatDate(d, tz, 'yyyy-MM-dd'), Utilities.formatDate(d, tz, 'HH:mm'));
+    var tz = trip.tz || 'Asia/Singapore', d = new Date(), today = Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+    // a trip that ended over SNAP_KEEP_DAYS ago keeps no snapshot (script properties share one 500 KB limit)
+    if (trip.end && today > addDays_(trip.end, SNAP_KEEP_DAYS)) {
+      var props = PropertiesService.getScriptProperties();
+      if (props.getProperty('SNAP_' + trip.key) != null) props.deleteProperty('SNAP_' + trip.key);
+      return;
+    }
+    applyChanges_(trip, data, today, Utilities.formatDate(d, tz, 'HH:mm'));
   } catch (err) {
     console.error('Changes for ' + trip.key + ': ' + (err && err.message));
   }

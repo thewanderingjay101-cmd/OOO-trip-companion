@@ -81,6 +81,7 @@ function makeWorld(props) {
       sleep() {},
       DigestAlgorithm: { SHA_256: 'sha256' },
       computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s).digest()),
+      computeHmacSha256Signature: (v, k) => Array.from(crypto.createHmac('sha256', k).update(v).digest()),
       base64EncodeWebSafe: bytes => Buffer.from(bytes).toString('base64url') + '=',
       base64Encode: bytes => Buffer.from(bytes).toString('base64')
     },
@@ -1913,6 +1914,61 @@ function tripsSheet(world, withOrganiser) {
   w.ctx.UrlFetchApp = { fetch(url) { calls.push({ url, method: 'x' }); return /upload/.test(url) ? { getResponseCode: () => 400, getContentText: () => 'bad' } : { getResponseCode: () => 200, getContentText: () => '' }; } };
   r = res(api('readPlan', [tok, pdf]));
   check(r.text === '', 'a file Drive can\'t read gives no text instead of an error, so the person types where and when');
+}
+
+// Code review (6 Dec 2026): Home Screen keys use the backend's secret, wrong keys count, lockouts use fixed windows,
+// no row caps on the Trips tabs, old snapshots are swept, and the page never gets the doc or sheet ids
+{
+  const w = makeWorld({});
+  const tid = tripsSheet(w, false);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [] } });
+  w.ctx.LEGACY_KEYS_UNTIL = '2999-12-31';  // the real cut-off date is checked at the end
+  const one = () => w.ctx.getTrips_().find(t => t.key === 't-one');
+  const key = w.ctx.deviceKey_(one()), old = w.ctx.legacyKey_(one());
+  check(key.length === 32 && /^[A-Za-z0-9_-]+$/.test(key) && /^[a-f0-9]{64}$/.test(w.props.KEY_SECRET || ''), 'a Home Screen key is 32 characters, made with the backend\'s own secret (KEY_SECRET, made by itself)');
+  const crypto = require('crypto');
+  const formula = crypto.createHash('sha256').update('trip-companion|t-one|1111').digest('base64url').slice(0, 24);
+  check(old === formula && key !== formula && !key.startsWith(formula), 'the new key can\'t be worked out from the trip key and PIN alone');
+  let o = JSON.parse(api('openTrip', ['t-one', 'k:' + key, {}, false]).result);
+  check(o.deviceKey === key, 'the new key opens the trip');
+  o = JSON.parse(api('openTrip', ['t-one', 'k:' + old, {}, false]).result);
+  check(o.deviceKey === key && o.keys['t-one'] === key, 'an old key still opens the trip (until ' + w.ctx.LEGACY_KEYS_UNTIL + ') and is swapped for a new one');
+  o = JSON.parse(api('openTrip', ['', '', { 't-one': 'k:' + old }, false]).result);
+  check(o.keys['t-one'] === key, 'an old saved key is swapped for a new one too');
+  // trying keys: each wrong one counts; after MAX_FAILS old keys stop working, new ones never do
+  for (let i = 0; i < w.ctx.MAX_FAILS; i++) api('openTrip', ['t-one', 'k:' + crypto.randomBytes(18).toString('base64url').slice(0, 24), {}, false]);
+  check(api('openTrip', ['t-one', 'k:' + old, {}, false]).error === 'wrong', 'after ' + w.ctx.MAX_FAILS + ' wrong keys in 10 minutes, old-style keys stop opening the trip');
+  check(api('openTrip', ['', '', { 't-one': 'k:' + old }, false]).error === 'needpin', '... saved ones too, so they can\'t be used to try PINs');
+  check(JSON.parse(api('openTrip', ['t-one', 'k:' + key, {}, false]).result).deviceKey === key, 'new keys still open the trip while old ones are locked out');
+  check(JSON.parse(api('openTrip', ['t-one', '1111', {}, false]).result).deviceKey === key, 'wrong keys never lock out the PIN');
+  // the PIN lockout: a fixed window, and it never stops a phone that holds the key
+  for (let i = 0; i < w.ctx.MAX_FAILS; i++) api('openTrip', ['t-one', '9999', {}, false]);
+  check(api('openTrip', ['t-one', '1111', {}, false]).error === 'locked', 'after ' + w.ctx.MAX_FAILS + ' wrong PINs the trip\'s PIN entry locks');
+  check(JSON.parse(api('openTrip', ['t-one', 'k:' + key, {}, false]).result).deviceKey === key, 'a phone holding the key still opens a PIN-locked trip');
+  const until = Number(String(w.cacheStore['pin-fails-t-one']).split('|')[1]);
+  check(until > Date.now() && until <= Date.now() + 600000, 'the lockout ends 10 minutes after the first miss, not the last');
+  w.cacheStore['pin-fails-any'] = '19|' + (Date.now() - 1000);
+  w.ctx.failAdd_('pin-fails-any');
+  check(w.ctx.failCount_('pin-fails-any') === 1, 'typos from an earlier window don\'t add up (plain link)');
+  w.cacheStore['pin-fails-any'] = '5';
+  check(w.ctx.failCount_('pin-fails-any') === 5, 'a count saved before this change is still read');
+  // no row caps: trip 350 on the Trips sheet is read
+  const T = w.files[tid].tabs.Trips;
+  for (let i = 3; i <= 350; i++) T.push(['t-' + i, 'Trip ' + i, '2027-01-01', '2027-01-05', 'docid000000000000000000', 'sheetid00000000000000000', String(3000 + i), '', '', '']);
+  check(w.ctx.getTrips_(true).some(t => t.key === 't-350'), 'the Trips sheet is read past row 300');
+  // snapshots: kept for a trip on now or ended within SNAP_KEEP_DAYS, deleted for a trip long over or gone
+  delete w.cacheStore['snap-sweep'];
+  T.push(['t-now', 'Now', w.ctx.isoDay_(new Date()), w.ctx.isoDay_(new Date()), 'docid000000000000000000', 'sheetid00000000000000000', '4444', '', '', '']);
+  w.props.SNAP_t_gone = '{}'; w.props['SNAP_t-one'] = '{}'; w.props['SNAP_t-now'] = '{}';
+  w.ctx.getTrips_(true);
+  check(!('SNAP_t_gone' in w.props) && !('SNAP_t-one' in w.props) && 'SNAP_t-now' in w.props, 'snapshots of trips long over or removed are deleted, the current trip\'s is kept');
+  w.props['SNAP_t-one'] = '{}';
+  w.ctx.addChanges_(one(), {});
+  check(!('SNAP_t-one' in w.props), 'opening a trip long over drops its snapshot instead of keeping one');
+  // after the cut-off, old keys never open a trip
+  w.ctx.LEGACY_KEYS_UNTIL = '2000-01-01'; delete w.cacheStore['key-fails-t-one'];
+  check(api('openTrip', ['t-one', 'k:' + old, {}, false]).error === 'wrong', 'after LEGACY_KEYS_UNTIL old keys no longer open the trip (the PIN does)');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

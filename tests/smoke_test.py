@@ -61,6 +61,8 @@ with tempfile.TemporaryDirectory() as tmp:
         node_check(src, f + ' parses')
     code = read(root, 'app', 'appscript', 'Code.js')
     check(re.search(r"TRIPS_SHEET_ID = '';", code) is not None, 'Code.js keeps the Trips sheet id out of the public repo')
+    meta = re.search(r"data\.meta = \{[^}]*\}", code)
+    check(meta is not None and 'trip.doc' not in meta.group(0) and 'trip.sheet' not in meta.group(0), 'the page never gets the doc or sheet ids (data.meta)')
     for fn in ['openTrip', 'refreshTrip', 'getInbox', 'postInbox', 'doGet', 'doPost']:
         check(re.search(r'\nfunction ' + fn + r'\(', code) is not None, 'Code.js defines ' + fn)
 
