@@ -3335,7 +3335,7 @@ function startApp(DATA) {
     if (walletLoading || !DATA.credits || !CAN_RUN || !window.__tripCred) return;
     walletLoading = true;
     callServer('getWallet', [window.__tripKey || META.key, window.__tripCred],
-      function (json) { walletLoading = false; state.wallet = JSON.parse(json); render(); if (document.querySelector('#sheet [data-ap-sheet]')) applySheet(); },
+      function (json) { walletLoading = false; state.wallet = JSON.parse(json); render(); if (document.querySelector('#sheet [data-ap-sheet]')) applySheet(); runWatch(); },
       function () { walletLoading = false; state.wallet = state.wallet || false; render(); });
   }
   function credN(n) { return n + ' credit' + (n === 1 ? '' : 's'); }
@@ -3450,7 +3450,7 @@ function startApp(DATA) {
         var r = JSON.parse(json), a = r.applied || {};
         state.applying = false; state.wallet = r;
         if (a.already) state.toast = 'Already on it. No extra credit used.';
-        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = (pick || a.left ? 'Applying ' + a.rows + ' of them. The rest keep waiting. ' : '') + 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; }
+        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = (pick || a.left ? 'Applying ' + a.rows + ' of them. The rest keep waiting. ' : '') + 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; runWatch(); }
         else if (a.status === 'Failed') state.toast = 'Hit a snag, so no credit used. Try again in a bit.';
         else state.toast = '1 credit used. Beta: updates aren\'t hooked up yet.';
         render();
@@ -3503,7 +3503,7 @@ function startApp(DATA) {
     el.className = 'chat-wait' + (run ? ' run' : soon ? ' soon' : '');
     if (run) {
       el.removeAttribute('data-apply-open');
-      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Updating the plan</b><span>Ready for everyone in 2 to 5 minutes. Pull down to see it.</span></span>';
+      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Updating the plan</b><span>Usually 2 to 5 minutes. The plan refreshes by itself when it\'s done.</span></span>';
       return;
     }
     el.setAttribute('data-apply-open', '');
@@ -3515,7 +3515,7 @@ function startApp(DATA) {
   function applySheet() {
     var W = state.wallet, wait = waitingAll().filter(function (m) { return !m.sending; }), cap = (W && W.batch) || 15, n = wait.length;
     if (W === undefined) loadWallet();
-    if (runningNow()) { sheetOpen('<h3>Updating the plan</h3><p class="hint">Someone just tapped Apply now. The plan updates for everyone in 2 to 5 minutes. Pull down to see it.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
+    if (runningNow()) { sheetOpen('<h3>Updating the plan</h3><p class="hint">Someone just tapped Apply now. It usually takes 2 to 5 minutes, and this bar goes away when it\'s done. The plan then refreshes by itself on this phone, and everyone else sees it when they next open or pull down.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
     if (!n) { sheetOpen('<h3>All caught up</h3><p class="hint">Nothing is waiting. Type a change below and it waits here until someone taps Apply now.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
     // the order the run takes them: urgent first, then the oldest
     var list = wait.filter(function (m) { return isUrgent(m.text); }).concat(wait.filter(function (m) { return !isUrgent(m.text); }));
@@ -3537,11 +3537,30 @@ function startApp(DATA) {
   function waitingAll() {
     return (state.inbox || []).filter(function (m) { return reqState(m)[1] === 'wait'; });
   }
-  // a run someone on the trip started in the last 10 minutes (this phone's tap, or the wallet's latest run)
+  // a run someone on the trip started (this phone's tap, or the wallet's latest run) that is still going.
+  // It counts as done once none of its requests is still Waiting in the inbox (JY 7 Dec 2026: the banner used to
+  // stay up for the full 10 minutes even when the plan was ready in 2). 10 minutes stays as the outer limit,
+  // in case a run stops without marking its requests.
   function runningNow() {
     var r = state.wallet && state.wallet.run, t = state.runAt || 0;
     if (r && r.status === 'Started') t = Math.max(t, new Date(r.time).getTime() || 0);
-    return !!(t && Date.now() - t < 10 * 60e3);
+    if (!(t && Date.now() - t < 10 * 60e3)) return false;
+    var rows = r && r.status === 'Started' ? String(r.rows || '').split(',').map(Number).filter(Boolean) : [];
+    if (!rows.length || !state.inbox || Date.now() - t < 30e3) return true;
+    return rows.some(function (n) { var m = inboxRow(n); return m && reqState(m)[1] === 'wait'; });
+  }
+  // while a run is going, check the inbox every 30 seconds (only while the page is open); when it finishes,
+  // fetch the new plan by itself so nobody has to pull down
+  function runWatch() {
+    clearTimeout(runWatch.tm);
+    if (!CAN_RUN || !DATA.credits) return;
+    if (runningNow()) {
+      runWatch.on = true;
+      runWatch.tm = setTimeout(function () { if (document.visibilityState === 'visible') loadInbox(); else runWatch(); }, 30000);
+    } else if (runWatch.on) {
+      runWatch.on = false;
+      if (typeof doRefresh === 'function') doRefresh('Plan updated');
+    }
   }
   // the Waiting box on Messages: how many wait, and the same Apply sheet as the bar (credits only show on the sheet)
   function renderNextUp() {
@@ -3550,7 +3569,7 @@ function startApp(DATA) {
     var n = wait.length;
     var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b></div>' +
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
-    if (runningNow()) h += '<p class="hint">Updating now. Pull down in a few minutes.</p>';
+    if (runningNow()) h += '<p class="hint">Updating now. Usually 2 to 5 minutes; the plan refreshes by itself when it\'s done.</p>';
     else if (n) h += '<button type="button" class="btn duck" data-apply-open style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply now') + '</button>' +
       '<p class="hint">Nothing changes until someone applies ' + (n === 1 ? 'it' : 'them') + '.' + (W && W.auto ? ' Auto-apply is on: they go in once ' + cap + ' are waiting.' : '') + '</p>';
     else h += '<p class="hint">All caught up. Nothing waiting.' + (W && W.auto ? ' Auto-apply is on.' : '') + '</p>';
@@ -3878,7 +3897,8 @@ function startApp(DATA) {
     if (!meOk() || !x.split) return '';
     var mine = splitOf(x, state.me);
     if (isSettle(x)) return sameName(x.paid_by, state.me) ? '<span class="y">You paid</span>' : mine ? '<span class="y">To you</span>' : '';
-    return mine ? '<span class="y">You ' + M.m(mine.owes) + '</span>' : '<span class="y no">Not you</span>';
+    // the same rounded part as the split sheet shows (splitParts)
+    return mine ? '<span class="y">You ' + M.fix(splitParts(x, x.split, M)[x.split.indexOf(mine)]) + '</span>' : '<span class="y no">Not you</span>';
   }
   function involves(x, name) { return sameName(x.paid_by, name) || !!splitOf(x, name); }
   // "Only mine" (JY 7 Dec 2026): the expenses with a part for you, i.e. the rows marked "You ..." rather than "Not you".
@@ -3929,19 +3949,6 @@ function startApp(DATA) {
         }).join('') + '<span class="tot">Total</span><span class="tot">' + tot.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span class="tot">' + M.fix(owed) + '</span></div>';
       var out = travellers().filter(function (n) { return !sp.some(function (p) { return sameName(p.name, n); }); });
       if (out.length) h += '<p class="hint">Not in this one: ' + esc(out.join(', ')) + '</p>';
-      // who owes whom for this one expense, in words (JY 7 Dec 2026: replaces a general note on how splits work)
-      var owers = [];
-      sp.forEach(function (p, j) { if (!sameName(p.name, x.paid_by) && parts[j] > 0) owers.push({ name: p.name, v: parts[j] }); });
-      var meN = meOk() ? state.me : '', iPaid = meN && sameName(x.paid_by, meN);
-      function who(n) { return meN && sameName(n, meN) ? 'You' : esc(n); }
-      var payer = iPaid ? 'you' : esc(x.paid_by || 'the payer'), sum = '';
-      if (!owers.length) sum = (iPaid ? 'You' : esc(x.paid_by)) + ' paid for this alone, so nobody owes anything for it.';
-      else if (owers.length === 1) sum = '<b>' + who(owers[0].name) + ' owe' + (who(owers[0].name) === 'You' ? '' : 's') + ' ' + payer + ' ' + M.fix(owers[0].v) + ' ' + esc(M.cur) + '</b> for this.';
-      else {
-        var mineO = owers.filter(function (o) { return meN && sameName(o.name, meN); })[0];
-        sum = (mineO ? '<b>You owe ' + payer + ' ' + M.fix(mineO.v) + ' ' + esc(M.cur) + '</b> for this. ' : '') + 'Together, ' + owers.length + ' people owe ' + payer + ' ' + M.fix(owers.reduce(function (a, o) { return a + o.v; }, 0)) + ' ' + esc(M.cur) + '.';
-      }
-      h += '<p style="margin:0">' + sum + ' It is already counted in Balances.</p>';
     } else {
       h += '<p class="hint">The split for this expense can\'t be shown. It is in the expense sheet.</p>';
     }
@@ -4243,7 +4250,7 @@ function startApp(DATA) {
     if (inboxLoading || !CAN_RUN || !window.__tripCred) return;
     inboxLoading = true;
     callServer('getInbox', [window.__tripKey || META.key, window.__tripCred, state.me || ''],
-      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); draftCheck(); render(); pollAsks(); },
+      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); draftCheck(); render(); pollAsks(); runWatch(); },
       function () { inboxLoading = false; state.inbox = state.inbox || []; if (state.tab === 'requests') { state.toast = "Couldn't load messages. Pull down to try again."; } render(); });
   }
   // Ask Claude (task 12): while one of my questions is being answered, check every 20 seconds (only while the page is open)
@@ -5375,12 +5382,15 @@ function startApp(DATA) {
     ptrT.textContent = d >= PULL ? 'Release to refresh' : 'Pull to refresh';
   }
   function ptrHide() { ptr.className = 'ptr done'; ptr.style.transform = ''; ptr.style.opacity = ''; }
-  function doRefresh() {
+  // done: the word to show when it worked ("Plan updated" after a run finishes, runWatch)
+  function doRefresh(done) {
+    if (busy) return;
+    done = typeof done === 'string' ? done : 'Updated';
     busy = true; ptr.className = 'ptr busy'; ptr.style.transform = ''; ptr.style.opacity = ''; ptrT.textContent = 'Rounding up the latest…';
     function finish(text) { ptrT.textContent = text; setTimeout(function () { busy = false; ptrHide(); }, text === 'Updated' ? 600 : 2200); }
     if (!(canCallServer() && window.__tripCred)) { location.reload(); return; }
     callServer('refreshTrip', [window.__tripKey || META.key, window.__tripCred],
-      function (json) { var nd = JSON.parse(json); if (window.__tripSaveLast) window.__tripSaveLast(nd); window.__tripApp.update(nd); finish('Updated'); },
+      function (json) { var nd = JSON.parse(json); if (window.__tripSaveLast) window.__tripSaveLast(nd); window.__tripApp.update(nd); finish(done); },
       function () { finish("Couldn't refresh. Check your connection."); });
   }
   document.addEventListener('touchstart', function (e) {
