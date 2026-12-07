@@ -2332,7 +2332,7 @@ function tripsSheet(world, withOrganiser) {
   const r2 = api('addCategory', ['t-one', S, 'Spa', 'JY', true]);
   const o2 = r2.ok && JSON.parse(r2.result), IB = w.files[ib].tabs.Inbox, last = IB[IB.length - 1];
   check(o2 && o2.added === 'Spa' && o2.sort === 'Started' && bal() === b0 - 1 && fired.length === 1, 'add and sort charges 1 credit and starts a run');
-  check(/^Category: "Spa"/.test(last[2]) && last[1] === 'JY' && last[3] === 'Waiting', 'the sort request is in the inbox, from the organiser');
+  check(last[2] === 'Category: move past expenses that fit into the new "Spa" category.' && last[1] === 'JY' && last[3] === 'Waiting', 'the sort request is in the inbox, from the organiser');
   const RH = M.Runs[0], run = M.Runs[M.Runs.length - 1];
   check(run[RH.indexOf('Rows')] === String(IB.length) && run[RH.indexOf('Email')] === 'organiser@example.com' && new RegExp('Waiting rows: ' + IB.length + '\\. ').test(fired[0]), 'the run is for the sort request only; other waiting rows keep waiting');
   const r3 = api('addCategory', ['t-one', S, 'Laundry', 'JY', true]);

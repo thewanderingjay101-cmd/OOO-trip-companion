@@ -80,8 +80,7 @@ function getCategories(key, cred) {
 /** The inbox request that sorts past expenses into a new category (JY 7 Dec 2026). It starts with "Category:" so
  * Apply now routes it to the expense task (isExpense_), and that task's prompt knows to re-tag rows, not log one. */
 function categorySortText_(name) {
-  return 'Category: "' + name + '" was just added to the expense sheet. Move any past expenses that clearly fit it into "' +
-    name + '", and leave every other expense as it is.';
+  return 'Category: move past expenses that fit into the new "' + name + '" category.';
 }
 
 /**

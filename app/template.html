@@ -4217,7 +4217,7 @@ function startApp(DATA) {
         var r = JSON.parse(json), E = DATA.expenses, add = 'Added "' + r.added + '". ';
         if (E && !(E.by_category || []).some(function (c) { return c.name === r.added; })) (E.by_category = E.by_category || []).push({ name: r.added, total: 0, share: 0 });
         sheetClose();
-        if (r.sort) state.wallet = undefined;
+        if (r.sort) { state.wallet = undefined; loadInbox(); }  // the sort request shows in My requests straight away
         if (r.sort === 'Started') { state.runAt = Date.now(); state.toast = add + 'Moving past expenses that fit. Ready in 2 to 5 minutes.'; runWatch(); }
         else if (r.sort === 'waiting') state.toast = add + 'An update is already running, so moving past expenses into it waits for the next Apply now.';
         else if (r.sort === 'Failed') state.toast = add + 'Couldn\'t start moving past expenses, so no credit used. Apply now will pick it up.';
