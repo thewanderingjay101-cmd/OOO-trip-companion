@@ -3479,7 +3479,7 @@ function startApp(DATA) {
     el.className = 'chat-wait' + (run ? ' run' : soon ? ' soon' : '');
     if (run) {
       el.removeAttribute('data-apply-open');
-      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Updating the plan</b><span>Usually 2 to 5 minutes. The plan refreshes by itself when it\'s done.</span></span>';
+      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Applying changes</b><span>Usually 2 to 5 minutes. The trip refreshes by itself when it\'s done.</span></span>';
       return;
     }
     el.setAttribute('data-apply-open', '');
@@ -3491,7 +3491,7 @@ function startApp(DATA) {
   function applySheet() {
     var W = state.wallet, wait = waitingAll().filter(function (m) { return !m.sending; }), cap = (W && W.batch) || 15, n = wait.length;
     if (W === undefined) loadWallet();
-    if (runningNow()) { sheetOpen('<h3>Updating the plan</h3><p class="hint">Someone just tapped Apply now. It usually takes 2 to 5 minutes, and this bar goes away when it\'s done. The plan then refreshes by itself on this phone, and everyone else sees it when they next open or pull down.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
+    if (runningNow()) { sheetOpen('<h3>Applying changes</h3><p class="hint">Someone just tapped Apply now, or added a category. It usually takes 2 to 5 minutes, and this bar goes away when it\'s done. The plan and expenses then refresh by themselves on this phone, and everyone else sees it when they next open or pull down.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
     if (!n) { sheetOpen('<h3>All caught up</h3><p class="hint">Nothing is waiting. Type a change below and it waits here until someone taps Apply now.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
     // the order the run takes them: urgent first, then the oldest
     var list = wait.filter(function (m) { return isUrgent(m.text); }).concat(wait.filter(function (m) { return !isUrgent(m.text); }));
@@ -3535,7 +3535,7 @@ function startApp(DATA) {
       runWatch.tm = setTimeout(function () { if (document.visibilityState === 'visible') loadInbox(); else runWatch(); }, 30000);
     } else if (runWatch.on) {
       runWatch.on = false;
-      if (typeof doRefresh === 'function') doRefresh('Plan updated');
+      if (typeof doRefresh === 'function') doRefresh('Changes applied');
     }
   }
   // the Waiting box on Messages: how many wait, and the same Apply sheet as the bar (credits only show on the sheet)
@@ -3545,7 +3545,7 @@ function startApp(DATA) {
     var n = wait.length;
     var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b></div>' +
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
-    if (runningNow()) h += '<p class="hint">Updating now. Usually 2 to 5 minutes; the plan refreshes by itself when it\'s done.</p>';
+    if (runningNow()) h += '<p class="hint">Applying now. Usually 2 to 5 minutes; the trip refreshes by itself when it\'s done.</p>';
     else if (n) h += '<button type="button" class="btn duck" data-apply-open style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply now') + '</button>' +
       '<p class="hint">Nothing changes until someone applies ' + (n === 1 ? 'it' : 'them') + '.' + (W && W.auto ? ' Auto-apply is on: they go in once ' + cap + ' are waiting.' : '') + '</p>';
     else h += '<p class="hint">All caught up. Nothing waiting.' + (W && W.auto ? ' Auto-apply is on.' : '') + '</p>';
@@ -5502,7 +5502,7 @@ function startApp(DATA) {
     ptrT.textContent = d >= PULL ? 'Release to refresh' : 'Pull to refresh';
   }
   function ptrHide() { ptr.className = 'ptr done'; ptr.style.transform = ''; ptr.style.opacity = ''; }
-  // done: the word to show when it worked ("Plan updated" after a run finishes, runWatch)
+  // done: the word to show when it worked ("Changes applied" after a run finishes, runWatch)
   function doRefresh(done) {
     if (busy) return;
     done = typeof done === 'string' ? done : 'Updated';
