@@ -293,10 +293,13 @@ button.li:first-child { border-top: 0; }
 .li .y.no { font-weight: 500; color: var(--ink-3); }
 .ex-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .seg.sm button { min-height: 32px; padding: 0 12px; font-size: 13px; }
-.cat-gs { display: flex; flex-direction: column; gap: 6px; }
-.cat-g { display: flex; flex-direction: column; font-size: 14px; line-height: 1.35; }
-.cat-g b { font-weight: 700; color: var(--ink); }
-.cat-g span { color: var(--ink-2); }
+.cat-gs { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
+.cat-gs > .hint { padding-top: 8px; }
+.cat-g { display: flex; flex-direction: column; gap: 6px; }
+.cat-gl { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.cat-cs { display: flex; flex-wrap: wrap; gap: 6px; }
+.cat-c { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--chip); color: var(--on-chip); font-size: 13px; font-weight: 600; }
+.cat-c.own { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 0 0 1px var(--duck); }
 .sp-amt { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .sp-amt b { font-family: var(--font-display); font-size: 24px; font-weight: 800; }
 .sp-t { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 14px; font-size: 14px; }
@@ -4243,21 +4246,18 @@ function startApp(DATA) {
   /* Custom categories (JY 7 Dec 2026): the organiser adds one to the trip's expense sheet (addCategory, Categories.js).
      It goes into the sheet's Category list for everyone logging expenses; By category shows it once something is in it. */
   function canAddCategory() { return isOrganiser() && CAN_RUN && !DATA.demo && !!DATA.expenses; }
-  // the "Already there" list, grouped so each category sits under one heading (JY 7 Dec 2026); anything the
-  // organiser added that isn't a standard name goes under "Added for this trip"
-  var CAT_GROUPS = [
-    ['Transport', /^(flights?|ferry|ferries|car rental|fuel|tolls|parking|fuel and tolls|fuel, tolls and parking|taxi and ride-hailing|public transport)$/i],
-    ['Accommodation', /^accommodation$/i], ['Food and drink', /^food and drink$/i], ['Activities and tickets', /^activities and tickets$/i],
-    ['Shopping', /^shopping$/i], ['Other', /^other$/i]];
+  // the "Already on this trip" list (JY 7 Dec 2026): chips in three groups, so each category shows once and the
+  // list scans at a glance. Transport names are matched; the rest of the standard list is "Other spending";
+  // anything the organiser added is "Added for this trip", in the accent style.
+  var CAT_TRANSPORT = /^(flights?|ferry|ferries|car rental|fuel|tolls|parking|fuel and tolls|fuel, tolls and parking|taxi and ride-hailing|public transport)$/i;
+  var CAT_STANDARD = /^(accommodation|food and drink|activities and tickets|shopping|other)$/i;
   function catGroupsHtml(names) {
-    var used = {}, out = CAT_GROUPS.map(function (g) {
-      var list = names.filter(function (n) { if (!used[n] && g[1].test(n)) { used[n] = 1; return true; } return false; });
-      return list.length ? [g[0], list] : null;
-    }).filter(Boolean);
-    var own = names.filter(function (n) { return !used[n]; });
-    if (own.length) out.push(['Added for this trip', own]);
-    return out.map(function (g) {
-      return '<div class="cat-g"><b>' + esc(g[0]) + '</b>' + (g[1].length === 1 && g[1][0] === g[0] ? '' : '<span>' + esc(g[1].join(' · ')) + '</span>') + '</div>';
+    var groups = [['Transport', names.filter(function (n) { return CAT_TRANSPORT.test(n); }), ''],
+      ['Other spending', names.filter(function (n) { return CAT_STANDARD.test(n); }), ''],
+      ['Added for this trip', names.filter(function (n) { return !CAT_TRANSPORT.test(n) && !CAT_STANDARD.test(n); }), ' own']];
+    return groups.filter(function (g) { return g[1].length; }).map(function (g) {
+      return '<div class="cat-g"><span class="cat-gl">' + esc(g[0]) + '</span><div class="cat-cs">' +
+        g[1].map(function (n) { return '<span class="cat-c' + g[2] + '">' + esc(n) + '</span>'; }).join('') + '</div></div>';
     }).join('');
   }
   function catNames() { return ((DATA.expenses && DATA.expenses.by_category) || []).map(function (c) { return c.name; }).filter(Boolean); }
@@ -4267,10 +4267,10 @@ function startApp(DATA) {
   function catSheet(msg, val) {
     var names = catNames();
     sheetOpen('<form class="wal-f" id="cat-f"><h3>Add a category</h3><p class="hint">It goes into the trip\'s expense sheet for everyone, and expenses can be logged under it straight away.</p>' +
-      (names.length ? '<div class="cat-gs"><p class="hint" style="margin:0">Already there</p>' + catGroupsHtml(names) + '</div>' : '') +
       '<input id="cat-name" type="text" maxlength="30" autocomplete="off" placeholder="For example: Souvenirs" value="' + esc(val || '') + '" style="width:100%;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">' +
       (msg ? '<p class="hint" style="color:var(--persimmon);margin:0">' + esc(msg) + '</p>' : '') +
       '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">Add</button>' +
+      (names.length ? '<div class="cat-gs"><p class="hint" style="margin:0">Already on this trip</p>' + catGroupsHtml(names) + '</div>' : '') +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
   }
   document.addEventListener('submit', function (e) {
