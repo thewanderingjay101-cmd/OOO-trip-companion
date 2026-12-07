@@ -481,17 +481,24 @@ function batchRows_(rows, texts) {
  * "Apply only these rows". Users see no change and pay 1 credit either way. A row the sorter isn't sure about goes
  * to Sonnet. If the expense task can't start, all the rows go to Sonnet as before.
  */
-var EXPENSE_MONEY_RE = new RegExp('(?:[$€£¥₫฿₩]|\\b(?:s\\$|us\\$|rp|rm)\\s?)\\s?\\d|\\d[\\d.,]*\\s?(?:k\\b|m\\b)?\\s?(?:baht|thb|yen|jpy|sgd|usd|vnd|dong|đ|idr|rupiah|myr|ringgit|eur|euro|euros|gbp|krw|won|aud|hkd|twd|php|peso|pesos|rmb|cny|yuan|dollars?|bucks)\\b', 'i');
+// an amount with a currency after it ("450 baht") or a currency code or sign before it ("SGD 13.34", "IDR 22,700", "$12").
+// A code before the number was missed until 7 Dec 2026, so "Itsumo tart Sgd 13.34" went to the plan run (Batam).
+var EXPENSE_CUR = 'baht|thb|yen|jpy|sgd|usd|vnd|dong|đ|idr|rupiah|myr|ringgit|eur|euro|euros|gbp|krw|won|aud|hkd|twd|php|peso|pesos|rmb|cny|yuan|dollars?|bucks';
+var EXPENSE_MONEY_RE = new RegExp('(?:[$€£¥₫฿₩]|\\b(?:s\\$|us\\$|rp|rm)\\s?)\\s?\\d|\\d[\\d.,]*\\s?(?:k\\b|m\\b)?\\s?(?:' + EXPENSE_CUR + ')\\b|\\b(?:' + EXPENSE_CUR + ')\\s?\\d', 'i');
 var EXPENSE_WORD_RE = /\b(paid|pay|paying|split|owes?|owed|settle[ds]?|reimburse|expenses?|receipt|bill|tab|refund(?:ed)?|deposit|transfer(?:red)?)\b/i;
-var PLAN_WORD_RE = /\b(move|moved|reschedule|change the time|swap|replace|cancel|cancelled|book|booked|booking|reservation|itinerary|plan|schedule|add .{0,30}\b(?:stop|visit|day|activity|restaurant|dinner|lunch|breakfast) (?:to|on|at)|remove|delete|earlier|later|instead|meet(?:ing)? (?:at|point)|pick ?up|check.?in|check.?out|flight|train|ferry|transfer to)\b/i;
+// words that ask to change the plan. Transport nouns (flight, train, ferry, check-in, pick-up) only count when the
+// message has no amount: "Grab to ferry terminal IDR 28,100" is an expense (JY, 7 Dec 2026).
+var PLAN_WORD_RE = /\b(move|moved|reschedule|change the time|swap|replace|cancel|cancelled|book|booked|booking|reservation|itinerary|plan|schedule|add .{0,30}\b(?:stop|visit|day|activity|restaurant|dinner|lunch|breakfast) (?:to|on|at)|remove|delete|earlier|later|instead|meet(?:ing)? (?:at|point))\b/i;
+var PLAN_NOUN_RE = /\b(flight|train|ferry|transfer to|pick ?up|check.?in|check.?out)\b/i;
 
 /** True when an inbox message reads like an expense to log, and nothing in it asks to change the plan. */
 function isExpense_(text) {
   var t = String(text || '').replace(/^urgent:\s*/i, '');
   if (/^receipt:/i.test(t)) return true;  // a receipt photo its sender checked and sent (task 32)
   if (/^category:/i.test(t)) return true;  // re-sort past spend into a new category (Categories.js)
-  if (!EXPENSE_MONEY_RE.test(t) && !(EXPENSE_WORD_RE.test(t) && /\d/.test(t))) return false;
-  return !PLAN_WORD_RE.test(t);
+  var money = EXPENSE_MONEY_RE.test(t);
+  if (!money && !(EXPENSE_WORD_RE.test(t) && /\d/.test(t))) return false;
+  return !PLAN_WORD_RE.test(t) && (money || !PLAN_NOUN_RE.test(t));
 }
 
 /** Splits rows ([{row, text}]) into { expenses: [row], plan: [row] }. */

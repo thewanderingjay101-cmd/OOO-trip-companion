@@ -723,6 +723,8 @@ function tripsSheet(world, withOrganiser) {
   wl = res(api('applyNow', ['t-one', S]));
   check(wl.applied.status === 'Started' && fired3.length === 2 && /trig_01ABC/.test(fired3[1].url), 'the expense task can\'t start: the Apply now task takes it');
   check(w.ctx.isExpense_('Lunch 450 baht paid by JY') && w.ctx.isExpense_('MW owes JY 500 baht') && !w.ctx.isExpense_('Cancel the 500 baht boat tour') && !w.ctx.isExpense_('Book a table, 50 usd each') && !w.ctx.isExpense_('Add a beach day'), 'the sorter: money and no plan words is an expense; anything else goes to Sonnet');
+  check(['Itsumo tart Sgd 13.34', 'Grab itsumo back to hotel IDR 22700', 'Grab hotel to lunch IDR 23800', 'Grab to ferry terminal IDR 28,100', 'Horizon Fast Ferry SGD254'].every(t => w.ctx.isExpense_(t)), 'the sorter: a currency code before the amount, and a ferry or flight with an amount, are expenses (Batam, 7 Dec 2026)');
+  check(!w.ctx.isExpense_('Take the 9am ferry instead') && !w.ctx.isExpense_('Flight 2 is at 10am') && !w.ctx.isExpense_('Booked the ferry for 9am, SGD 40'), 'the sorter: a ferry or flight with no amount, or a booking, stays with the plan run');
   delete w.props.EXPENSE_FIRE_URL; delete w.props.EXPENSE_FIRE_TOKEN;
   // live with CREDITS unset: nothing here runs and openTrip doesn't offer it
   delete w.props.APP_ENV;
