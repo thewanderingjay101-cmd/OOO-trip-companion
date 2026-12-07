@@ -381,32 +381,24 @@ function giftPeople_(trip) {
 }
 
 /**
- * API: gift n credits. to is "p:<id>" (someone on the trip, from the wallet's people list) or an email
- * (someone outside the trip: at most 10 such gifts a day per giver; they sign in with that email to use them).
- * Gifted credits keep their lapse dates. The receiver gets an email.
+ * API: gift n credits. to is "p:<id>", someone else on this trip from the wallet's people list (joined by email
+ * sign-in, Status Active). Only people on the trip can get a gift (JY, 7 Dec 2026): we never email anyone who
+ * isn't on a trip, so the old "Other" email box is gone. Gifted credits keep their lapse dates. The receiver gets an email.
  */
 function giftCredits(key, cred, to, n) {
   var trip = creditAccess_(key, cred);
   n = Math.floor(Number(n) || 0);
   if (n < 1 || n > GIFT_MAX) throw new Error('badgift');
-  var them = null, pick = /^p:([A-Za-z0-9_-]{8,64})$/.exec(String(to || '').trim());
-  if (pick) {
-    var hit = tripRows_(trip.key).filter(function (m) {
-      return String(m.Status || 'Active') === 'Active' && emailHash_(m.Email) === pick[1];
-    })[0];
-    if (!hit) throw new Error('badgift');
-    to = normEmail_(hit.Email);
-    them = { name: String(hit.Name || '') };
-  } else {
-    to = normEmail_(to);
-    if (!to) throw new Error('badgift');
-    var on = memberOf_(trip.key, to);
-    them = on && on.status !== 'Removed' ? on : null;
-    if (!them) rateLimit_('gift-out-' + emailHash_(ACCESS.email), 10, 86400, 'toomany');
-  }
+  var pick = /^p:([A-Za-z0-9_-]{8,64})$/.exec(String(to || '').trim());
+  if (!pick) throw new Error('badgift');
+  var hit = tripRows_(trip.key).filter(function (m) {
+    return String(m.Status || 'Active') === 'Active' && normEmail_(m.Email) && emailHash_(m.Email) === pick[1];
+  })[0];
+  if (!hit) throw new Error('badgift');
+  to = normEmail_(hit.Email);
   if (to === ACCESS.email) throw new Error('badgift');
-  var outside = !them;
-  them = them || { name: '' };
+  // the giver sees the name the Gift sheet showed (giftPeople_), never the receiver's email
+  var them = { name: String(hit.Name || '') || to.split('@')[0] };
   var fromName = ACCESS.name || ACCESS.email.split('@')[0], w;
   var lock = scriptLock_(20000);
   try {
@@ -414,7 +406,7 @@ function giftCredits(key, cred, to, n) {
     // the one exception (JY, 26 Nov 2026): GIFT_ANY_EMAILS can gift any credits, the unlimited pool included
     var parts = creditTake_(creditState_(ACCESS.email, today), n, !giftsAny_(ACCESS.email));
     var ref = newRef_('GIFT'), now = isoNow_();
-    creditRow_({ time: now, email: ACCESS.email, change: -n, source: 'Gift', ref: ref, trip: trip.key, by: ACCESS.email, note: 'To ' + (them.name || to) });
+    creditRow_({ time: now, email: ACCESS.email, change: -n, source: 'Gift', ref: ref, trip: trip.key, by: ACCESS.email, note: 'To ' + them.name });
     parts.forEach(function (pt) {
       creditRow_({ time: now, email: to, change: pt.n, source: 'Gift', ref: ref, trip: trip.key, by: ACCESS.email, lapses: pt.lapses, note: 'From ' + fromName });
     });
@@ -423,13 +415,11 @@ function giftCredits(key, cred, to, n) {
   try {
     sendEmail_({ to: to, kind: 'gift', trip: trip.key, subject: fromName + ' gave you ' + n + ' Just Follow credit' + (n === 1 ? '' : 's'),
       text: fromName + ' gave you ' + n + ' Just Follow credit' + (n === 1 ? '' : 's') + '.\n\n' +
-        (outside ? 'Sign in with this email (' + to + ') to use them on your own trips. Quack!' :
-          'Use them to apply the group\'s requests. They\'re in your wallet under Me. Quack!'),
-      button: outside ? { label: 'Sign in to Just Follow', url: appUrl_() + '?signin=' + encodeURIComponent(to) } :
-        { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) + '#me' } });
+        'Use them to apply the group\'s requests. They\'re in your wallet under Me. Quack!',
+      button: { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) + '#me' } });
     w.told = true;
   } catch (err) { w.told = false; }
-  w.gave = { to: them.name || to, n: n };
+  w.gave = { to: them.name, n: n };
   return JSON.stringify(w);
 }
 
