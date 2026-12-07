@@ -703,7 +703,8 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 body.tour-spot .chatbar { z-index: 55; pointer-events: none; }
 body.tour-spot .chatbar .chat-box { box-shadow: 0 0 0 3px var(--duck); }
 body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
-body.tour-spot[data-tour-ring="wait"] .chatbar .chat-wait { box-shadow: 0 0 0 3px var(--duck); }
+.tour-bg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0 auto; z-index: 56; pointer-events: none; }
+.tour-ring { box-shadow: 0 0 0 3px var(--ink); }
 .sheet.tour-spot { flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 12px calc(var(--tabbar-h) + var(--chat-h) + env(safe-area-inset-bottom, 0px) + 16px); }
 .sheet.tour-spot .sheet-in { border-radius: 20px; padding-bottom: 18px; max-width: 536px; }
 .tour-arrow { width: 0; height: 0; border: 12px solid transparent; border-top-color: var(--surface); border-bottom: 0; flex: none; }
@@ -5151,8 +5152,8 @@ function startApp(DATA) {
         '', 'It waits as a request until ' + apply + ', then the plan updates for everyone.' +
           (ask ? ' A question ticks <b>Ask a question</b>: only you get the answer and the plan stays as it is.' : '') +
           ' If we need more from you, a red dot shows on the clock.'],
-      cr ? ['2 of 4 · Apply now', 'Changes wait here until someone applies them',
-        '', 'Apply now shows what\'s waiting and who sent it. Apply, and the plan updates for everyone in 2 to 5 minutes. No rush unless a change is for today or tomorrow: one apply covers up to 15.'] :
+      cr ? ['2 of 4 · Apply now', 'Anyone can tap Apply now',
+        '', 'Once something is waiting, Apply now shows on a bar above the message box. Tapping it opens this.'] :
         ['2 of 4 · Updates', 'Your organiser applies the changes',
         '', 'The plan then updates for everyone in 2 to 5 minutes.'],
       ['3 of 4 · Let the group decide', 'Can\'t agree? Let the group vote.',
@@ -5194,22 +5195,32 @@ function startApp(DATA) {
     document.body.classList.remove('tour-spot');
     var sh = document.getElementById('sheet'); sh.classList.remove('tour-spot');
     var ar = sh.querySelector('.tour-arrow'); if (ar) ar.remove();
+    var bg = document.getElementById('tour-bg'); if (bg) bg.remove();
+    sh.style.paddingBottom = '';
     if (had) drawChat();
   }
   // called at the end of drawChat, so a redraw during the tour keeps the step's example in the bar
   function tourDress() {
-    var i = state.tourSpot;
+    var i = state.tourSpot, old = document.getElementById('tour-bg');
     document.body.removeAttribute('data-tour-ring');
+    if (old) { old.remove(); document.getElementById('sheet').style.paddingBottom = ''; }
     if (!i) return;
     var ta = document.getElementById('chat-text'), day = tourDayName();
     if (!ta.value) ta.placeholder = i === 1 ? day + ' dinner at 7pm' : i === 3 ? 'Seafood or night market?' : i === 4 ? 'Lunch 60, paid by me' : ta.placeholder;
     if (i === 1) document.getElementById('chat-badge').hidden = false;
-    if (i === 2) {
-      // the waiting bar (with a sample when nothing is waiting) on trips with credits; nothing to point at without them
-      var cw = document.getElementById('chat-wait');
-      if (DATA.credits && cw.hidden) { cw.className = 'chat-wait'; cw.innerHTML = '<span class="cw-n" aria-hidden="true">1</span><span class="cw-t"><b>1 change waiting</b><span>Nothing changes until someone applies it</span></span><span class="cw-go" aria-hidden="true">Apply now</span>'; cw.hidden = false; }
-      document.body.setAttribute('data-tour-ring', DATA.credits ? 'wait' : 'none');
+    if (i === 2 && DATA.credits) {
+      // what Apply now opens (JY 7 Dec 2026): a still copy of the Apply sheet with one sample change, under the card
+      var me = meOk() ? state.me : 'You', bg = document.createElement('div');
+      bg.className = 'sheet-in tour-bg'; bg.id = 'tour-bg'; bg.setAttribute('aria-hidden', 'true');
+      bg.innerHTML = '<h3>Ready to update the plan</h3><p class="hint">This is waiting. Applying puts it into the plan and expenses for everyone, in about 2 to 5 minutes.</p>' +
+        '<div class="ap-l"><div class="ap-r"><span class="ap-av">' + esc(initialsOf(me)) + '</span><span><b>' + esc(day) + ' dinner at 7pm</b><small>' + esc(me) + ' · just now</small></span></div></div>' +
+        '<span class="btn duck tour-ring" style="justify-content:center;min-height:48px">Apply 1 change</span><p class="hint" style="text-align:center">Uses 1 credit</p>' +
+        '<div class="ap-when"><b>When should I apply?</b>Now, if it\'s for today or tomorrow. Otherwise let changes pile up: one apply covers up to 15 of them.</div>';
+      document.body.appendChild(bg);
+      document.body.setAttribute('data-tour-ring', 'none');
+      document.getElementById('sheet').style.paddingBottom = (bg.offsetHeight + 16) + 'px';
     }
+    if (i === 2 && !DATA.credits) document.body.setAttribute('data-tour-ring', 'none');
     if (i === 3) {
       // the chips as drawAsk draws them once Ask the group first is ticked
       var ca = document.getElementById('chat-ask');
