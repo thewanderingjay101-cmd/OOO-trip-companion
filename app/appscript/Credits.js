@@ -332,7 +332,7 @@ function walletFor_(trip, email, readOnly) {
   }
   // a companion who hasn't started a trip of their own yet: the page says how many welcome credits that brings
   var later = st.unlimited || st.rows.some(function (r) { return String(r.Source) === 'Welcome'; }) ? undefined : welcomeCredits_(today);
-  return { on: true, balance: st.balance, giftable: giftsAny_(email) ? st.balance : st.giftable, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(email, today), sim: paySim_(), people: giftPeople_(trip),
+  return { on: true, balance: st.balance, giftable: giftsAny_(email) ? st.balance : st.giftable, unlimited: st.unlimited || undefined, lapse: soon, tx: tx.slice(0, 60), prices: prices_(email, today), sim: paySim_(), people: giftPeople_(trip), giftOther: giftsAny_(email) || undefined,
     welcomeLater: later,
     cost: RUN_COST, batch: RUN_BATCH, run: lastRun_(trip.key), auto: autoApplyList_(trip).emails.indexOf(email) >= 0 };
 }
@@ -382,23 +382,35 @@ function giftPeople_(trip) {
 
 /**
  * API: gift n credits. to is "p:<id>", someone else on this trip from the wallet's people list (joined by email
- * sign-in, Status Active). Only people on the trip can get a gift (JY, 7 Dec 2026): we never email anyone who
- * isn't on a trip, so the old "Other" email box is gone. Gifted credits keep their lapse dates. The receiver gets an email.
+ * sign-in, Status Active). Only people on the trip can get a gift (JY, 7 Dec 2026), because we never email anyone
+ * who isn't on a trip. The one exception is GIFT_ANY_EMAILS (JY's own): they also get "Other", which takes any
+ * email so JY can gift friends; outside the trip that's at most 10 a day and the email has a sign-in link.
+ * Gifted credits keep their lapse dates. The receiver gets an email.
  */
 function giftCredits(key, cred, to, n) {
   var trip = creditAccess_(key, cred);
   n = Math.floor(Number(n) || 0);
   if (n < 1 || n > GIFT_MAX) throw new Error('badgift');
-  var pick = /^p:([A-Za-z0-9_-]{8,64})$/.exec(String(to || '').trim());
-  if (!pick) throw new Error('badgift');
-  var hit = tripRows_(trip.key).filter(function (m) {
-    return String(m.Status || 'Active') === 'Active' && normEmail_(m.Email) && emailHash_(m.Email) === pick[1];
-  })[0];
-  if (!hit) throw new Error('badgift');
-  to = normEmail_(hit.Email);
+  var them, outside = false, pick = /^p:([A-Za-z0-9_-]{8,64})$/.exec(String(to || '').trim());
+  if (pick) {
+    var hit = tripRows_(trip.key).filter(function (m) {
+      return String(m.Status || 'Active') === 'Active' && normEmail_(m.Email) && emailHash_(m.Email) === pick[1];
+    })[0];
+    if (!hit) throw new Error('badgift');
+    to = normEmail_(hit.Email);
+    // the giver sees the name the Gift sheet showed (giftPeople_), never the receiver's email
+    them = { name: String(hit.Name || '') || to.split('@')[0] };
+  } else {
+    // by email: only GIFT_ANY_EMAILS (JY, 7 Dec 2026). Everyone else is limited to people on the trip
+    if (!giftsAny_(ACCESS.email)) throw new Error('badgift');
+    to = normEmail_(to);
+    if (!to) throw new Error('badgift');
+    var on = memberOf_(trip.key, to);
+    outside = !(on && on.status !== 'Removed');
+    if (outside) rateLimit_('gift-out-' + emailHash_(ACCESS.email), 10, 86400, 'toomany');
+    them = { name: (!outside && on.name) || to };
+  }
   if (to === ACCESS.email) throw new Error('badgift');
-  // the giver sees the name the Gift sheet showed (giftPeople_), never the receiver's email
-  var them = { name: String(hit.Name || '') || to.split('@')[0] };
   var fromName = ACCESS.name || ACCESS.email.split('@')[0], w;
   var lock = scriptLock_(20000);
   try {
@@ -415,8 +427,10 @@ function giftCredits(key, cred, to, n) {
   try {
     sendEmail_({ to: to, kind: 'gift', trip: trip.key, subject: fromName + ' gave you ' + n + ' Just Follow credit' + (n === 1 ? '' : 's'),
       text: fromName + ' gave you ' + n + ' Just Follow credit' + (n === 1 ? '' : 's') + '.\n\n' +
-        'Use them to apply the group\'s requests. They\'re in your wallet under Me. Quack!',
-      button: { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) + '#me' } });
+        (outside ? 'Sign in with this email (' + to + ') to use them on your own trips. Quack!' :
+          'Use them to apply the group\'s requests. They\'re in your wallet under Me. Quack!'),
+      button: outside ? { label: 'Sign in to Just Follow', url: appUrl_() + '?signin=' + encodeURIComponent(to) } :
+        { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) + '#me' } });
     w.told = true;
   } catch (err) { w.told = false; }
   w.gave = { to: them.name, n: n };
