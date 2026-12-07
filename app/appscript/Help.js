@@ -62,5 +62,7 @@ function sendHelp(key, cred, kind, text, details, replyTo) {
   } else if (status === 'New') status = 'No ' + (kind === 'access' ? 'organiser or ' : '') + 'ADMIN_EMAIL set';
   membersAppend_('Support', { 'Time': nowText_(), 'Ref': ref, 'Kind': kind, 'Trip': trip ? trip.key : String(key || '').slice(0, 64),
     'Name': who.name, 'Email': reply, 'Message': text, 'Details': det, 'Sent to': kind === 'access' && to !== admin ? 'organiser' : (to ? 'admin' : ''), 'Status': status });
+  // without a sign-in the answer doesn't say whether the trip was found (so it can't be used to check trip keys)
+  if (!who.email && kind === 'access' && key && to) return JSON.stringify({ ref: ref, to: 'either' });
   return JSON.stringify({ ref: ref, to: kind === 'access' && trip && trip.organiser && to === trip.organiser ? 'organiser' : 'team' });
 }
