@@ -1464,6 +1464,14 @@ function tripsSheet(world, withOrganiser) {
   global.Date = RD; w.ctx.Date = RD; Date.now = realNow;
   check(c.removed === 5 && trashed.length === 6 && B.slice(1).every(x => x[bh.indexOf('Status')] === 'Removed'), 'on the day, the files go to Drive\'s bin and the bookings are marked Removed');
   check(res(api('listBookings', ['t-one', O, []])).files.length === 0, 'removed bookings no longer show');
+  check(B.slice(1).every(x => x[bh.indexOf('Text')] === '' && x[bh.indexOf('Subject')] !== ''), 'removing a booking blanks its email text; the subject stays as a short note');
+  // a row removed before the text was blanked (7 Dec 2026) is cleared on the next run, and only its Text cell changes
+  B[1][bh.indexOf('Text')] = 'Old email text with a name and a ticket number';
+  const before = B[1].slice();
+  c = w.ctx.cleanBookings();
+  check(c.textCleared === 1 && B[1][bh.indexOf('Text')] === '' && B[1].every((v, j) => j === bh.indexOf('Text') || v === before[j]), 'old removed rows lose their email text, nothing else changes');
+  c = w.ctx.cleanBookings();
+  check(c.textCleared === 0, 'and the next run has nothing to clear');
 }
 
 // 20. Start a trip with a first draft (Draft.js, tasks 25b to 29): Plan it for me and Upload my plan

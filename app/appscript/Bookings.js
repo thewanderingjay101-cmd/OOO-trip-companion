@@ -350,10 +350,10 @@ function setBookingSettings(key, cred, who, keep, newAddress) {
  * Daily time-driven trigger (JY adds it once in each Apps Script project: Triggers > Add Trigger > cleanBookings >
  * Time-driven > Day timer). Three daily clean-ups, each kept apart so one failing doesn't stop the others:
  * booking files (below), photos and files sent to the inbox (cleanUploads_) and old sign-ins (pruneSessions_).
- * Returns {warned, removed, uploadsWarned, uploadsRemoved, sessions}.
+ * Returns {warned, removed, textCleared, uploadsWarned, uploadsRemoved, sessions}.
  */
 function cleanBookings() {
-  var out = { warned: 0, removed: 0, uploadsWarned: 0, uploadsRemoved: 0, sessions: 0 };
+  var out = { warned: 0, removed: 0, textCleared: 0, uploadsWarned: 0, uploadsRemoved: 0, sessions: 0 };
   try { cleanBookingFiles_(out); } catch (err) { console.error('cleanBookings: ' + err.message); }
   try { cleanUploads_(out); } catch (err) { console.error('cleanUploads: ' + err.message); }
   try { out.sessions = pruneSessions_(); } catch (err) { console.error('pruneSessions: ' + err.message); }
@@ -370,11 +370,17 @@ function organiserEmails_(trip) {
 
 /**
  * Booking files: a week before a trip's files are due to go, emails its organiser; on the day, moves them
- * to Drive's bin (recoverable for 30 days) and marks the rows Removed.
+ * to Drive's bin (recoverable for 30 days), blanks the email text kept on the Bookings row and marks the rows
+ * Removed. The subject stays as a short note of the booking (policy promises, JY 7 Dec 2026).
  */
 function cleanBookingFiles_(out) {
   var today = new Date();
-  var rows = membersRows_('Bookings').filter(function (b) { return String(b.Status) === 'Saved'; });
+  var all = membersRows_('Bookings');
+  // Rows removed before 7 Dec 2026 still hold their email text: blank it (only the Text cell changes).
+  all.forEach(function (b) {
+    if (String(b.Status) === 'Removed' && String(b.Text || '') !== '') { membersUpdate_('Bookings', b._row, { 'Text': '' }); out.textCleared++; }
+  });
+  var rows = all.filter(function (b) { return String(b.Status) === 'Saved'; });
   if (!rows.length) return out;
   var byTrip = {};
   rows.forEach(function (b) { (byTrip[b.Trip] = byTrip[b.Trip] || []).push(b); });
@@ -390,7 +396,7 @@ function cleanBookingFiles_(out) {
         var fl = [];
         try { fl = JSON.parse(b.Files || '[]'); } catch (err) { fl = []; }
         fl.forEach(function (f) { try { DriveApp.getFileById(f.id).setTrashed(true); } catch (err) { console.error('cleanBookings: ' + err.message); } });
-        membersUpdate_('Bookings', b._row, { 'Status': 'Removed', 'Removed': nowText_() });
+        membersUpdate_('Bookings', b._row, { 'Status': 'Removed', 'Removed': nowText_(), 'Text': '' });
         out.removed++;
       });
       return;
