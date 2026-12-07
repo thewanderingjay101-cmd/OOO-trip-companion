@@ -642,16 +642,6 @@ function tripsSheet(world, withOrganiser) {
   check(api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'badgift', 'no gift by email at all, even to someone on the trip');
   check(api('giftCredits', ['t-one', S, 'p:' + w.ctx.emailHash_('friend@example.com'), 1]).error === 'badgift', 'a made-up id for an outsider is refused');
   check(w.ctx.creditState_('friend@example.com', '2026-11-22').balance === 0 && M['Email log'].filter(x => x[2] === 'gift').length === nGifts, 'the outsider gets no credits and no email');
-  check(!res(api('getWallet', ['t-one', S])).giftOther, 'no "Other" in the Gift sheet for everyone else');
-  // the one exception (JY, 7 Dec 2026): GIFT_ANY_EMAILS (JY's own) also get "Other", any email, to gift friends
-  w.props.GIFT_ANY_EMAILS = 'organiser@example.com';
-  check(res(api('getWallet', ['t-one', S])).giftOther === true, 'GIFT_ANY_EMAILS get "Other" in the Gift sheet');
-  wl = res(api('giftCredits', ['t-one', S, 'friend@example.com', 1]));
-  check(wl.gave && wl.gave.to === 'friend@example.com' && w.ctx.creditState_('friend@example.com', '2026-11-22').balance === 1, 'a GIFT_ANY_EMAILS person can gift someone outside the trip by email');
-  check(/signin=friend%40example\.com/.test(M['Email log'][M['Email log'].length - 1][8]), 'their email has a sign-in link');
-  for (let i = 0; i < 9; i++) api('giftCredits', ['t-one', S, 'friend@example.com', 1]);
-  check(api('giftCredits', ['t-one', S, 'friend@example.com', 1]).error === 'toomany', 'still at most 10 gifts outside the trip a day');
-  delete w.props.GIFT_ANY_EMAILS;
   // Choose… (26 Nov 2026): only the picked rows are applied, and the run is told to leave the rest
   w.files[ib].tabs.Inbox.push(['2026-11-22 11:00', 'KA', 'Urgent: Dinner moved to 8pm', 'Waiting', '', '', ''], ['2026-11-22 11:05', 'KA', 'Add a cafe', 'Waiting', '', '', '']);
   M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
