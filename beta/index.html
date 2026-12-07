@@ -5149,9 +5149,9 @@ function startApp(DATA) {
         '', 'It waits as a request until ' + apply + ', then the plan updates for everyone.' +
           (ask ? ' Just asking? End it with a ? and <b>Ask a question</b> switches on. The answer comes back to you alone, with nothing to apply.' : '')],
       ['2 of 4 · Log what you paid', 'Paid for something? Log it here.',
-        '', 'On Expenses the same box logs what you paid, or tap + to snap the receipt. We keep a running tally of who owes who.'],
+        '', 'Type what you paid here on Expenses, or tap + to snap the receipt. We keep a running tally of who owes who, so nobody has to.'],
       ['3 of 4 · Let the group decide', 'Can\'t agree? Ask the group first.',
-        '', 'Type the choice, then tap <b>Ask the group first</b>' + (ask ? ' instead of Ask a question' : '') + '. Everyone votes on Group, and the winner goes into the plan.'],
+        '', 'Type the choice, then tap <b>Ask the group first</b>' + (ask ? ' instead of Ask a question' : '') + '. Everyone votes here on Group, and the winner goes into the plan.'],
       cr ? ['4 of 4 · Apply to make it happen', 'Changes wait until someone taps Apply now',
         '', 'This bar counts everyone\'s waiting changes. Apply now when one is for today or tomorrow; otherwise let a few pile up, since one apply covers up to 15. A red dot on the clock means a question needs your answer.'] :
         ['4 of 4 · Updates', 'Changes wait until they\'re applied',
@@ -5219,8 +5219,8 @@ function startApp(DATA) {
     var i = Math.max(0, Math.min(4, (state.tourStep || 0) + d));
     if (i === state.tourStep) return;
     state.tourStep = i;
-    // the step's screen behind the card: Expenses for logging what you paid, Plan for the rest
-    var want = i === 2 && DATA.expenses && !isViewer() ? 'expenses' : 'plan';
+    // the step's own tab behind the card (JY 7 Dec 2026): Expenses for logging what you paid, Group for votes, Plan for the rest
+    var want = i === 2 && DATA.expenses && !isViewer() ? 'expenses' : i === 3 ? 'group' : 'plan';
     if (state.tab !== want) goTab(want);
     tourDraw();
   }
