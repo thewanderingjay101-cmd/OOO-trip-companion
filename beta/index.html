@@ -4141,7 +4141,7 @@ function startApp(DATA) {
     else if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'asking' && rowStatus(m) === 'drafting') res = m.reply || 'Writing the first draft of your plan. Usually 10 to 20 minutes.';
-    else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
+    else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'We\'re on it. Usually 2 to 5 minutes.';
     else if (isRead(m)) res = m.reply || 'Read.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
@@ -4207,7 +4207,7 @@ function startApp(DATA) {
     h += '<div class="seg' + (org ? ' seg4' : '') + '" role="group" aria-label="Show">' + segs.map(function (o) {
       return '<button type="button" data-req="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + ' · ' + o[2] + '</button>';
     }).join('') + '</div>';
-    if (f === 'everyone') h += '<p class="hint" style="margin:0 0 8px">Every request on the trip, newest first. Questions to Claude stay private to whoever asked.</p>';
+    if (f === 'everyone') h += '<p class="hint" style="margin:0 0 8px">Every request on the trip, newest first. Questions stay private to whoever asked.</p>';
     var nc = f === 'everyone' || f === 'done' ? 0 : state.inbox.filter(canCancel).length;
     if (nc > 1) h += '<div style="display:flex;justify-content:flex-end;margin:0 0 6px"><button type="button" class="linkbtn" data-req-cancel-all>Cancel all open (' + nc + ')</button></div>';
     h += '<section class="section">' + (list.length ? '<div>' + list.map(function (m) { return reqHtml(m, f === 'everyone' && m.from !== state.me); }).join('') + '</div>' :
@@ -4230,7 +4230,7 @@ function startApp(DATA) {
     if (!mine) return;
     pollAsks.tm = setTimeout(function () { if (document.visibilityState === 'visible') loadInbox(); else pollAsks(); }, 20000);
   }
-  // a draft that reads like a question gets "Ask Claude" switched on by itself; the chip turns it off or on
+  // a draft that reads like a question gets "Ask a question" switched on by itself (no Claude name on the page, JY 7 Dec 2026); the chip turns it off or on
   function looksAsk(t) {
     t = String(t || '').trim();
     return /\?\s*$/.test(t) || /^(what|when|where|which|who|whose|how|why|is|are|was|do|does|did|can|could|should|will|would|any)\b/i.test(t);
@@ -4256,9 +4256,9 @@ function startApp(DATA) {
       function (json) {
         var r = JSON.parse(json);
         state.sending = false; state.draft = ''; state.askClaude = null; state.inbox = r.inbox;
-        state.toast = 'Asking Claude. Your answer lands in My requests in 2 to 5 minutes.' +
+        state.toast = 'Asked. Your answer lands in My requests in 2 to 5 minutes.' +
           (r.charged ? ' 1 credit used.' : r.free !== null && r.free !== undefined ? ' ' + (r.free === 1 ? '1 free question' : r.free + ' free questions') + ' left today.' : '');
-        if (r.status === 'Failed') state.toast = 'Saved. Claude is busy, so it may take a little longer. No credit used.';
+        if (r.status === 'Failed') state.toast = 'Saved. It\'s busy just now, so it may take a little longer. No credit used.';
         if (r.charged) state.wallet = undefined;
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render(); pollAsks();
@@ -4578,7 +4578,7 @@ function startApp(DATA) {
     el.hidden = !show;
     if (!show) { el.innerHTML = ''; return; }
     var ac = askingClaude();
-    el.innerHTML = (DATA.ask && !state.ask ? '<button type="button" class="chip" data-ask-claude aria-pressed="' + ac + '">' + (ac ? '✓ ' : '') + 'Ask Claude</button>' : '') +
+    el.innerHTML = (DATA.ask && !state.ask ? '<button type="button" class="chip" data-ask-claude aria-pressed="' + ac + '">' + (ac ? '✓ ' : '') + 'Ask a question</button>' : '') +
       (ac ? '<span class="hint" style="margin:0">Answered just for you. The plan stays as it is.</span>' :
       '<button type="button" class="chip" data-ask aria-pressed="' + !!state.ask + '">' + (state.ask ? '✓ ' : '') + 'Ask the group first</button>' +
       (DATA.credits && !state.ask ? '<button type="button" class="chip" data-urgent aria-pressed="' + !!state.urgent + '">' + (state.urgent ? '✓ ' : '') + 'Urgent</button>' : '')) +
