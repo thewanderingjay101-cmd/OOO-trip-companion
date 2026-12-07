@@ -9,7 +9,8 @@
  * (Organiser email is optional; it seeds the organiser's row in the app's Members sheet, see Members.js.)
  * Its id is script property TRIPS_SHEET (Project Settings > Script properties). TRIPS_SHEET_ID below
  * is only a fallback and stays blank in the repo, which is public. Adding a row there adds
- * a trip: no editor step, no redeploy. A row without a PIN is ignored.
+ * a trip: no editor step, no redeploy. A row without a PIN is ignored there; trips set up in the app live in the Members
+ * sheet's Trips tab instead and may be sign-in only (no PIN).
  *
  * Trips can also still be added in Project Settings > Script properties (the sheet wins on the same key):
  *   Property  TRIP_<key>            e.g. TRIP_26-11-kansai
@@ -17,7 +18,7 @@
  *             pin=<PIN>; tz=Asia/Tokyo; place=Japan
  * (tz and place are optional; they default to Asia/Singapore and blank.)
  *
- * Nobody sees a trip, not even its name, until they enter that trip's PIN.
+ * Nobody sees a trip, not even its name, until they enter that trip's PIN or sign in as one of its members (Auth.js).
  * The plain /exec link asks for a PIN and opens the trip that PIN belongs to.
  * /exec?trip=<key> asks for that trip's PIN only. A device that has unlocked trips
  * before opens the current one of them straight away, and its Trip tab lists only
@@ -710,14 +711,14 @@ function getTripData_(trip, fresh, fast) {
   return data;
 }
 
-/* ---------- Inbox: trip members send expenses and requests; Claude applies them on a schedule ----------
+/* ---------- Inbox: trip members send expenses and requests; Claude applies them when someone taps Apply now ----------
  * Each trip gets its own "<name> Trip Inbox" spreadsheet, created by this script the first time the trip
  * is opened (or on the first message), and moved straight into the trip's own Drive folder (the folder
  * of the trip's itinerary doc, see fileBeside_). The script only ever writes to sheets it created itself;
  * the itinerary doc and expense sheet are only read. Its id is kept in script property INBOX_<key>.
  * Columns: Time | From | Message | Status | Reply | Done at | Re. Status starts as "Waiting".
  * Status: Waiting, Done, Pending (Claude asks a question in Reply), Skipped, Voting (a group vote is open, see
- * Votes.js; the scheduled run leaves it alone), Asking (a question for Claude, Ask.js; only the question task takes it). Reply is left empty
+ * Votes.js; Apply now leaves it alone), Asking (a question for Claude, Ask.js; only the question task takes it). Reply is left empty
  * unless a question is needed. Re holds the row number of the Pending message an answer replies to.
  */
 var INBOX_RANGE = 'Inbox!A1:H';  // H: Attachment (a photo or file's Drive link, Upload.js)

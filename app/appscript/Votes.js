@@ -2,7 +2,7 @@
  * Group votes in the app (upgrade task 14).
  *
  * "Ask the group first" in the chat bar starts a yes / no vote on a request instead of sending it straight to
- * the inbox. The request still lands in the trip inbox, with Status "Voting", so the scheduled run leaves it
+ * the inbox. The request still lands in the trip inbox, with Status "Voting", so Apply now leaves it
  * alone. When the vote closes, most votes wins:
  *   - Yes wins: the inbox row becomes "Waiting" (the next run applies it), Reply says how the vote went.
  *   - No wins: the inbox row becomes "Skipped" ("Not done" in the app), Reply says the group kept the plan.
@@ -44,7 +44,7 @@ function votesReady_() {
 function cleanName_(s) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40); }
 
 /** When a vote closes: 'hour' (in an hour), 'tonight' (22:00 trip time, or an hour from now if that is sooner
- * than an hour away), 'tomorrow' (9:00 tomorrow, before the first scheduled run). */
+ * than an hour away), 'tomorrow' (9:00 tomorrow). */
 function voteCloses_(trip, choice, now) {
   now = now || new Date();
   var tz = trip.tz || 'Asia/Singapore';
