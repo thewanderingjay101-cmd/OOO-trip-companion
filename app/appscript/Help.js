@@ -12,7 +12,11 @@
  * the Support and Error log tabs when asked. Works without a trip too (from the sign-in screen), so a person who
  * can't get in can still ask.
  */
-var HELP_PER_HOUR = 30;  // help requests from everyone together per hour
+var HELP_PER_HOUR = 20;  // help requests from everyone together per hour
+// Help from someone not signed in is emailed at most this many times a day, all together (code review, JY 7 Dec 2026):
+// anyone can send it, and every email counts toward the app's daily email allowance. Past it the request is still kept
+// in the Support tab, just not emailed. Help from a signed-in person is always emailed (within the allowance).
+var HELP_ANON_EMAILS_PER_DAY = 10;
 
 function sendHelp(key, cred, kind, text, details, replyTo) {
   kind = kind === 'access' ? 'access' : 'bug';
@@ -31,6 +35,10 @@ function sendHelp(key, cred, kind, text, details, replyTo) {
   var to = kind === 'access' && trip && trip.organiser ? trip.organiser : admin;
   var det = String(details || '').slice(0, 1500);
   var status = 'New';
+  if (to && !who.email) {
+    try { rateLimit_('help-anon-mail', HELP_ANON_EMAILS_PER_DAY, 86400, 'toomany'); }
+    catch (err) { to = ''; status = 'Not emailed (help without sign-in: ' + HELP_ANON_EMAILS_PER_DAY + ' a day)'; }
+  }
   if (to) {
     try {
       sendEmail_({ to: to, kind: 'help', trip: trip ? trip.key : '', replyTo: reply,
@@ -39,8 +47,8 @@ function sendHelp(key, cred, kind, text, details, replyTo) {
           '\n\n"' + text + '"\n\nFrom: ' + (who.name ? who.name + ' ' : '') + (reply || 'no email given') + (who.email ? ' (signed in)' : ' (not signed in)') +
           '\nReference: ' + ref + '\n\nDetails: ' + det + (reply ? '\n\nPress Reply to answer them at ' + reply + '.' : '') });
     } catch (err) { status = 'Email not sent (' + err.message + ')'; }
-  } else status = 'No ' + (kind === 'access' ? 'organiser or ' : '') + 'ADMIN_EMAIL set';
+  } else if (status === 'New') status = 'No ' + (kind === 'access' ? 'organiser or ' : '') + 'ADMIN_EMAIL set';
   membersAppend_('Support', { 'Time': nowText_(), 'Ref': ref, 'Kind': kind, 'Trip': trip ? trip.key : String(key || '').slice(0, 64),
     'Name': who.name, 'Email': reply, 'Message': text, 'Details': det, 'Sent to': kind === 'access' && to !== admin ? 'organiser' : (to ? 'admin' : ''), 'Status': status });
-  return JSON.stringify({ ref: ref, to: kind === 'access' && trip && trip.organiser ? 'organiser' : 'team' });
+  return JSON.stringify({ ref: ref, to: kind === 'access' && trip && trip.organiser && to === trip.organiser ? 'organiser' : 'team' });
 }

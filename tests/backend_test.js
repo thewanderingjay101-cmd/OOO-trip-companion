@@ -1993,5 +1993,103 @@ function tripsSheet(world, withOrganiser) {
   check(read.length === w.ctx.WARM_MAX && !read.includes('w-soon'), 'at most WARM_MAX (' + w.ctx.WARM_MAX + ') trips a run, trips on now first');
 }
 
+// Code review part 3 (7 Dec 2026): sign-in codes keep their share of the day's emails; help and booking replies are
+// capped; PIN and code tries are counted before they are checked; repeated lockouts start a long lock
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one: PIN 1111, organiser organiser@example.com
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'organiser@example.com', 'Organiser', 'JY', '', '', 'Active']);
+  M.Members.push(['t-one', 'ka@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [] } });
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const lastLog = () => M['Email log'][M['Email log'].length - 1];
+  const lh = M['Email log'][0];
+
+  // the email allowance: with a cap of 90, other emails stop at 60 and the last 30 are for sign-in codes
+  check(w.ctx.emailLimit_(90, 'help') === 60 && w.ctx.emailLimit_(90, 'code') === 90 && w.ctx.emailLimit_(100, 'invite') === 70 && w.ctx.emailLimit_(6, 'help') === 4,
+    'the day\'s last 30 emails (at most a third of the cap) are kept for sign-in codes');
+  w.props.EMAIL_DAILY_CAP = '90';
+  w.props.EMAIL_COUNT = JSON.stringify({ day: w.ctx.Utilities.formatDate(new Date(), 'Asia/Singapore', 'yyyy-MM-dd'), n: 60 });
+  let threw = null; try { w.ctx.sendEmail_({ to: 'b@example.com', subject: 's', text: 't', kind: 'help' }); } catch (e) { threw = e; }
+  check(threw && threw.message === 'mailcap' && /kept for sign-in codes/.test(lastLog()[lh.indexOf('Status')]), 'past the cap less the reserve, a help email is refused');
+  let r = api('requestCode', ['ka@example.com', 'x']);
+  check(r.ok && JSON.parse(r.result).sent === true && /\d{6} is your Just Follow code/.test(lastLog()[lh.indexOf('Body')]), '... but a sign-in code still goes out');
+  delete w.props.EMAIL_DAILY_CAP; delete w.props.EMAIL_COUNT;
+
+  // sign-in codes: the try is counted before the check, and a right code still works on the last try
+  const code = /(\d{6}) is your/.exec(lastLog()[lh.indexOf('Body')])[1], wrongCode = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < w.ctx.CODE_TRIES - 1; i++) api('verifyCode', ['ka@example.com', wrongCode, 'x']);
+  r = api('verifyCode', ['ka@example.com', code, 'x']);
+  check(r.ok && /^[a-f0-9]{64}$/.test(JSON.parse(r.result).token), 'the right code on the last try signs in');
+  check(api('verifyCode', ['ka@example.com', code, 'x']).error === 'codeexpired', 'and is then used up');
+
+  // help without sign-in: emailed HELP_ANON_EMAILS_PER_DAY times a day, then only kept in the Support tab
+  w.props.ADMIN_EMAIL = 'team@example.com';
+  for (let i = 0; i < w.ctx.HELP_ANON_EMAILS_PER_DAY; i++) api('sendHelp', ['t-one', '', 'access', 'Cannot get in ' + i, '{}', 'x' + i + '@example.com']);
+  const helpMails = () => M['Email log'].filter(x => x[lh.indexOf('Kind')] === 'help' && !/^Refused/.test(x[lh.indexOf('Status')])).length;
+  check(helpMails() === w.ctx.HELP_ANON_EMAILS_PER_DAY, 'help without sign-in is emailed ' + w.ctx.HELP_ANON_EMAILS_PER_DAY + ' times a day');
+  r = res(api('sendHelp', ['t-one', '', 'access', 'One more', '{}', 'y@example.com']));
+  const sup = M.Support[M.Support.length - 1], sh = M.Support[0];
+  check(helpMails() === w.ctx.HELP_ANON_EMAILS_PER_DAY && sup[sh.indexOf('Message')] === 'One more' && /^Not emailed/.test(sup[sh.indexOf('Status')]) && r.to === 'team',
+    'past that it is kept in the Support tab, not emailed, and the page says the team has it');
+  const KA = 's:' + w.ctx.newSession_('ka@example.com', 'x');
+  api('sendHelp', ['t-one', KA, 'bug', 'Signed in and stuck', '{}', '']);
+  check(helpMails() === w.ctx.HELP_ANON_EMAILS_PER_DAY + 1, 'help from a signed-in person is still emailed');
+
+  // booking replies: at most BOOKING_REPLIES_PER_SENDER a day to one sender; the bookings are still saved
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  let n = 0;
+  const fold = { getFoldersByName: () => iter([]), createFolder: () => fold, createFile: () => { const id = 'bk' + (++n); return { getId: () => id }; } };
+  w.ctx.DriveApp.getFileById = () => ({ getParents: () => iter([fold]) });
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ mime, name, getAs: m => ({ mime: m, setName(x) { return this; } }) });
+  w.props.BOOKING_SECRET = 'sekret-123';
+  const addr = res(api('listBookings', ['t-one', KA, []])).address;
+  for (let i = 0; i < w.ctx.BOOKING_REPLIES_PER_SENDER + 2; i++) check(api('receiveBooking', ['sekret-123', addr, 'stranger@else.com', 'Flight ' + i, 'Ref ' + i, []]).ok, 'booking ' + i + ' is saved');
+  const replies = M['Email log'].filter(x => x[lh.indexOf('Kind')] === 'booking-saved' && x[lh.indexOf('To')] === 'stranger@else.com').length;
+  check(replies === w.ctx.BOOKING_REPLIES_PER_SENDER && M.Bookings.length === w.ctx.BOOKING_REPLIES_PER_SENDER + 3, 'one sender gets at most ' + w.ctx.BOOKING_REPLIES_PER_SENDER + ' "Saved" replies a day');
+
+  // PIN tries: counted before the check (a right PIN gives its try back), and the window can't be overrun
+  check(res(api('openTrip', ['t-one', '1111', {}, false])).deviceKey && !w.ctx.failCount_('pin-fails-t-one'), 'a right PIN doesn\'t count as a try');
+  const lockouts = () => Number(String(w.cacheStore['lockouts-pin-fails-t-one'] || '0').split('|')[0]);
+  for (let i = 0; i < w.ctx.MAX_FAILS; i++) api('openTrip', ['t-one', '9999', {}, false]);
+  check(api('openTrip', ['t-one', '1111', {}, false]).error === 'locked' && lockouts() === 1, 'a used-up window locks PIN entry and counts one lockout');
+  check(api('openTrip', ['t-one', '9998', {}, false]).error === 'locked' && lockouts() === 1, 'tries while locked are refused and don\'t count again');
+  // two more used-up windows within 6 hours: the long lock, and the organiser is told
+  for (let k = 0; k < w.ctx.LOCKOUTS_BEFORE_LONG - 1; k++) {
+    delete w.cacheStore['pin-fails-t-one'];
+    for (let i = 0; i < w.ctx.MAX_FAILS; i++) api('openTrip', ['t-one', '9999', {}, false]);
+  }
+  delete w.cacheStore['pin-fails-t-one'];
+  const until = Number(w.props['LOCK_pin-fails-t-one']);
+  check(until > Date.now() + (w.ctx.LONG_LOCK_HOURS - 1) * 3600e3, 'after ' + w.ctx.LOCKOUTS_BEFORE_LONG + ' lockouts the trip\'s PIN entry locks for ' + w.ctx.LONG_LOCK_HOURS + ' hours');
+  check(api('openTrip', ['t-one', '1111', {}, false]).error === 'lockedlong', '... even with the right PIN ("lockedlong")');
+  const lk = M['Email log'].filter(x => x[lh.indexOf('Kind')] === 'lockout');
+  check(lk.length === 1 && lk[0][lh.indexOf('To')] === 'organiser@example.com', 'the organiser gets one email about it');
+  const key = w.ctx.deviceKey_(w.ctx.getTrips_().find(t => t.key === 't-one'));
+  check(res(api('openTrip', ['t-one', 'k:' + key, {}, false])).deviceKey === key, 'a phone that holds the key still opens the trip');
+  check(res(api('openTrip', ['', KA, {}, false])).meta, 'and so does someone signed in');
+  w.props['LOCK_pin-fails-t-one'] = String(Date.now() - 1000);
+  check(res(api('openTrip', ['t-one', '1111', {}, false])).deviceKey === key && !('LOCK_pin-fails-t-one' in w.props), 'once it ends, the PIN works again and the lock is cleared');
+
+  // the plain link has the same, for ANY_LONG_LOCK_HOURS, and tells ADMIN_EMAIL
+  for (let k = 0; k < w.ctx.LOCKOUTS_BEFORE_LONG; k++) {
+    delete w.cacheStore['pin-fails-any'];
+    for (let i = 0; i < w.ctx.MAX_FAILS; i++) api('openTrip', ['', '9999', {}, false]);
+  }
+  delete w.cacheStore['pin-fails-any'];
+  const anyUntil = Number(w.props['LOCK_pin-fails-any']);
+  check(anyUntil > Date.now() && anyUntil <= Date.now() + w.ctx.ANY_LONG_LOCK_HOURS * 3600e3 && api('openTrip', ['', '1111', {}, false]).error === 'lockedlong',
+    'the plain link locks for ' + w.ctx.ANY_LONG_LOCK_HOURS + ' hours after ' + w.ctx.LOCKOUTS_BEFORE_LONG + ' lockouts');
+  check(M['Email log'].filter(x => x[lh.indexOf('Kind')] === 'lockout').pop()[lh.indexOf('To')] === 'team@example.com', 'and ADMIN_EMAIL is told');
+
+  // an ended long lock is also swept with the snapshots
+  w.props['LOCK_pin-fails-any'] = String(Date.now() - 1000);
+  delete w.cacheStore['snap-sweep']; w.ctx.getTrips_(true);
+  check(!('LOCK_pin-fails-any' in w.props), 'ended long locks are cleared from script properties');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
