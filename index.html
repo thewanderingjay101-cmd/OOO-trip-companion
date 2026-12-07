@@ -2840,7 +2840,7 @@ function startApp(DATA) {
     return [
       ['Monday dinner at 7pm', cr ? 'Waiting for Apply now.' : 'Sent.', 'Change the plan by typing it',
         'It waits as a request until it\'s applied, then the plan updates for everyone.' + (DATA.ask ? ' A question ticks Ask a question: only you get the answer.' : '')],
-      cr ? ['', '', 'Apply, so the plan updates', 'A bar above the message box shows what\'s waiting. Apply when a change is for today or tomorrow; one apply covers up to 15.'] :
+      cr ? ['', '', 'Apply, so the plan updates', 'Once something is waiting, a bar above the message box shows Apply now. Each apply uses 1 credit and covers up to 15 changes.'] :
         ['', '', 'Updates reach everyone', 'Once changes are applied, the plan updates on everyone\'s phone in 2 to 5 minutes.'],
       ['Seafood or night market?', 'Vote started.', 'Let the group decide', 'Tick Ask the group first before you send. Everyone votes on Group, and the winner goes into the plan.'],
       ['Lunch 60, paid by me', 'Logged.', 'Log what you paid', 'Type it on Expenses, or tap + for a receipt. Tap your name under Balances to see your share.']
