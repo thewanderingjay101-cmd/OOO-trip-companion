@@ -35,7 +35,7 @@ var BOOKING_FOLDER = 'Bookings';
 var BOOKING_DOMAIN = 'justfollow.app';
 
 function bookingSetting_(trip, name) {
-  var r = membersRows_('Trip settings').filter(function (x) { return x.Trip === trip.key && String(x.Setting).toLowerCase() === name.toLowerCase(); })[0];
+  var r = tripSettingRow_(trip.key, name);
   return r || null;
 }
 
@@ -173,18 +173,21 @@ function receiveBooking(secret, to, from, subject, text, files) {
   var label = member && member.Name ? String(member.Name).slice(0, 40) : 'Booking email';
   var prefs = bookingPrefs_(trip);
   var id = inboxId_(trip, true);
-  var lock = LockService.getScriptLock(), row = '', ref = '';
-  lock.waitLock(20000);
+  // the slow part (the email as a PDF, the files saved to Drive) runs outside the script lock, which every write in the
+  // app shares (speed under load, 7 Dec 2026); only finding or making the Bookings folder, and the rows, are under it
+  var row = '', ref = '', lock = scriptLock_(20000), folder;
+  try { folder = bookingFolder_(trip); } finally { lock.releaseLock(); }
+  var stamp = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HHmm'), when = Utilities.formatDate(new Date(), trip.tz, 'd MMM yyyy, HH:mm');
+  var saved = [];
+  var main = folder.createFile(bookingPdf_(subject, label === 'Booking email' ? 'a forwarded email' : label, when, text || '(No text. See the attachments.)',
+    stamp + ' ' + subject.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80)));
+  saved.push({ id: main.getId(), name: subject + '.pdf', mime: 'application/pdf', kind: 'email' });
+  list.forEach(function (f) {
+    var file = folder.createFile(Utilities.newBlob(f.bytes, f.mime, stamp + ' ' + f.name));
+    saved.push({ id: file.getId(), name: f.name, mime: f.mime, kind: 'attachment' });
+  });
+  lock = scriptLock_(20000);
   try {
-    var stamp = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HHmm'), when = Utilities.formatDate(new Date(), trip.tz, 'd MMM yyyy, HH:mm');
-    var folder = bookingFolder_(trip), saved = [];
-    var main = folder.createFile(bookingPdf_(subject, label === 'Booking email' ? 'a forwarded email' : label, when, text || '(No text. See the attachments.)',
-      stamp + ' ' + subject.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80)));
-    saved.push({ id: main.getId(), name: subject + '.pdf', mime: 'application/pdf', kind: 'email' });
-    list.forEach(function (f) {
-      var file = folder.createFile(Utilities.newBlob(f.bytes, f.mime, stamp + ' ' + f.name));
-      saved.push({ id: file.getId(), name: f.name, mime: f.mime, kind: 'attachment' });
-    });
     var links = saved.map(function (s) { return 'https://drive.google.com/file/d/' + s.id + '/view'; }).join('\n');
     ensureAttachHead_(id);
     var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
@@ -244,8 +247,7 @@ function listBookings(key, cred, codes) {
   if (!demo) {
     local = bookingLocal_(trip, false);
     if (!local) {
-      var lock = LockService.getScriptLock();
-      lock.waitLock(20000);
+      var lock = scriptLock_(20000);
       try { local = bookingLocal_(trip, true); } finally { lock.releaseLock(); }
     }
   }
@@ -297,8 +299,7 @@ function claimBooking(key, cred, ref) {
   var b = bookingRow_(trip, ref), also = normEmail_(b.Email), me = normEmail_(ACCESS.email);
   if (String(b.From) !== 'Booking email' || !also || !me) throw new Error('nothing');
   var label = String(name || me.split('@')[0]).slice(0, 40);
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var known = membersRows_('Other emails').some(function (o) {
       return String(o.Status) !== 'Removed' && canonEmail_(o.Email) === canonEmail_(me) && canonEmail_(o.Also) === canonEmail_(also);
@@ -335,12 +336,11 @@ function setBookingSettings(key, cred, who, keep, newAddress) {
   if (who === 'everyone' || who === 'sender') setBookingSetting_(trip, 'Bookings who', who);
   keep = Number(keep);
   if (keep) {
-    if (BOOKING_KEEP.indexOf(keep) < 0) throw new Error('badcall');
+    if (BOOKING_KEEP.indexOf(keep) < 0) throw new Error('badvalue');  // not badcall: the page waits and retries on badcall (deploy order)
     setBookingSetting_(trip, 'Bookings keep', String(keep));
   }
   if (newAddress === true || newAddress === 'true') {
-    var lock = LockService.getScriptLock();
-    lock.waitLock(20000);
+    var lock = scriptLock_(20000);
     try { setBookingSetting_(trip, 'Booking address', newBookingLocal_(trip, bookingLocals_())); } finally { lock.releaseLock(); }
   }
   return listBookings(key, cred, []);

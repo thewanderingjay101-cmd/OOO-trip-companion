@@ -26,9 +26,10 @@ function membersEnsureCols_(tab, cols) {
   var cache = CacheService.getScriptCache(), ck = 'cols-' + tab + '-' + cols.join('|');
   if (cache.get(ck)) return;
   var id = membersId_(true);
-  var head = ((Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!1:1").values || [[]])[0] || []).map(String);
+  var head = membersHead_(id, tab);
   var missing = cols.filter(function (c) { return head.indexOf(c) < 0; });
   if (missing.length) {
+    membersMemoClear_(tab);
     var col = head.length;  // first empty header cell
     Sheets.Spreadsheets.Values.update({ values: [missing] }, id, "'" + tab + "'!" + String.fromCharCode(65 + col) + '1',
       { valueInputOption: 'RAW' });
@@ -136,8 +137,7 @@ function closeDueVotes_(tripKey, now) {
     return (!tripKey || v.Trip === tripKey) && v.Status === 'Open' && new Date(v.Closes).getTime() <= now.getTime();
   });
   if (!due.length) return 0;
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var ballots = membersRows_('Ballots'), trips = getTrips_();
     due.forEach(function (v) {
@@ -226,8 +226,7 @@ function castVote(key, cred, voteId, name, choice) {
   choice = Number(choice);
   if (!name || !(choice === 0 || choice === 1)) throw new Error('empty');
   votesReady_();
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var v = voteRows_(trip.key).filter(function (x) { return x.Vote === String(voteId); })[0];
     if (!v || v.Status !== 'Open' || new Date(v.Closes).getTime() <= Date.now()) throw new Error('closed');

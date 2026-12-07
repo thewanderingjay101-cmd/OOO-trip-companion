@@ -201,8 +201,7 @@ function createTrip_(spec) {
   spec = cleanSpec_(spec, L);
   // Start a trip > Use my saves (Saves.js): the picks are read again from the organiser's own saves, never from the page
   try { spec.savedPicks = savesForNewTrip_(spec.organiser, spec, pick); } catch (err) { spec.savedPicks = null; logError_(err, { fn: 'savesForNewTrip', person: spec.organiser }); }
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  var lock = scriptLock_(30000);
   try {
     var key = newTripKey_(spec);
     // 'pin': the organiser chose "Trip PIN as well"; the PIN lives only in the app's data sheet, never in the repo

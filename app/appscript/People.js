@@ -142,7 +142,7 @@ function peopleSetupValues_(people, L) {
 /* ---------- stored list ---------- */
 
 function peopleRow_(tripKey) {
-  return membersRows_('Trip settings').filter(function (r) { return r.Trip === tripKey && String(r.Setting).toLowerCase() === 'people'; })[0];
+  return tripSettingRow_(tripKey, 'people');
 }
 
 /** The app's people list for a trip, or null for a trip whose sheet is the master. */
@@ -312,8 +312,7 @@ function addTraveller(key, cred, personJson) {
   for (var i = 0; i < a.layout.max; i++) if (used.indexOf(i) < 0) { slot = i; break; }
   if (slot < 0) throw new Error('toomany');
   p.slot = slot;
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   var invite = false;
   try {
     var cell = a.layout.tab + '!B' + (a.layout.first + slot);
@@ -340,8 +339,7 @@ function inviteTraveller(key, cred, label, email, role) {
   if (rows.some(function (m) { return m.Name === label && String(m.Status) !== 'Removed' && normEmail_(m.Email) !== email; })) throw new Error('taken');
   if (rows.some(function (m) { return normEmail_(m.Email) === email && m.Name && m.Name !== label && String(m.Status) !== 'Removed'; })) throw new Error('onalready');
   inviteCount_(a.trip, 1);
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   var invite;
   try { invite = tagTraveller_(a.trip, email, label, cleanRole_(role)); } finally { lock.releaseLock(); }
   if (invite) sendInvite_(a.trip, email, displayName_(ACCESS.email, tripRows_(a.trip.key)));
@@ -360,8 +358,7 @@ function renameTraveller(key, cred, label, toJson) {
   var to = parseJson_(toJson);
   var name = String(to.name || p.name).replace(/\s+/g, ' ').trim().slice(0, 30) || p.name;
   var nl = cleanLabel_(to.label) || p.label;
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var old = p.label;
     a.people.forEach(function (x) { if (x.group === old && nl !== old) x.group = nl; });
@@ -406,8 +403,7 @@ function removeTraveller(key, cred, label) {
   if (!p) throw new Error('nomember');
   if (a.people.length < 2) throw new Error('self');
   if (expenseCellsNaming_(a.trip, label).length) throw new Error('inuse');
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     writePeople_(a.trip, a.people.filter(function (x) { return x !== p; }));
     tripRows_(a.trip.key).forEach(function (m) {

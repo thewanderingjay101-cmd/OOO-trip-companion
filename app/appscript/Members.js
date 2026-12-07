@@ -58,8 +58,7 @@ function membersId_(create) {
   var props = PropertiesService.getScriptProperties();
   var id = props.getProperty('MEMBERS_SHEET');
   if (id || !create) return id;
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     id = props.getProperty('MEMBERS_SHEET');
     if (id) return id;
@@ -103,12 +102,21 @@ function membersReady_(id) {
   try { ensureMembersTabs_(id); cache.put(ck, '1', 21600); } catch (err) { console.error('ensureMembersTabs: ' + err.message); }
 }
 
-/** Rows of a tab as objects keyed by header name, each with its sheet row number in _row. */
-function membersRows_(tab) {
-  var id = membersId_(true);
-  membersReady_(id);
-  var res = Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!A1:Z", { valueRenderOption: 'UNFORMATTED_VALUE' });
-  var rows = res.values || [];
+/**
+ * Speed under load (7 Dec 2026): each tab is read from the sheet at most once per request. A request often needs the
+ * same tab in several places (the wallet reads Credit log, Members and Trip settings more than once), and every Sheets
+ * read is a round trip of a few hundred ms that counts toward the 60-reads-a-minute quota. The copy is dropped when
+ * this request writes to the tab, and all of it when the request takes the script lock (scriptLock_), so code that
+ * checks then writes under the lock always sees the sheet as it is now, never a copy read before it waited.
+ */
+var MEMBERS_MEMO_ = {};
+function membersMemoClear_(tab) {
+  if (tab) delete MEMBERS_MEMO_[tab]; else MEMBERS_MEMO_ = {};
+}
+
+/** Values from the sheet (header row first) as objects keyed by header name, each with its sheet row number in _row. */
+function rowsFromValues_(values) {
+  var rows = values || [];
   var head = (rows[0] || []).map(String);
   return rows.slice(1).map(function (r, i) {
     var o = { _row: i + 2 };
@@ -117,42 +125,72 @@ function membersRows_(tab) {
   });
 }
 
+/** Fresh copies, so a caller that changes a row object never changes the request's copy of the tab. */
+function memoRows_(tab) {
+  return MEMBERS_MEMO_[tab].map(function (o) { return Object.assign({}, o); });
+}
+
+/** Rows of a tab as objects keyed by header name, each with its sheet row number in _row. */
+function membersRows_(tab) {
+  if (!MEMBERS_MEMO_.hasOwnProperty(tab)) {
+    var id = membersId_(true);
+    membersReady_(id);
+    var res = Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!A1:Z", { valueRenderOption: 'UNFORMATTED_VALUE' });
+    MEMBERS_MEMO_[tab] = rowsFromValues_(res.values);
+  }
+  return memoRows_(tab);
+}
+
 /**
  * Rows of several tabs in one Sheets call (speed, JY 5 Dec 2026): {tab: rows}, each row as membersRows_ gives it.
  * Every Sheets call costs a round trip of a few hundred ms, so reads that always go together share one.
  */
 function membersRowsMany_(tabs) {
-  var id = membersId_(true);
-  membersReady_(id);
-  var res = Sheets.Spreadsheets.Values.batchGet(id, {
-    ranges: tabs.map(function (t) { return "'" + t + "'!A1:Z"; }), valueRenderOption: 'UNFORMATTED_VALUE' });
+  var need = tabs.filter(function (t) { return !MEMBERS_MEMO_.hasOwnProperty(t); });
+  if (need.length) {
+    var id = membersId_(true);
+    membersReady_(id);
+    var res = Sheets.Spreadsheets.Values.batchGet(id, {
+      ranges: need.map(function (t) { return "'" + t + "'!A1:Z"; }), valueRenderOption: 'UNFORMATTED_VALUE' });
+    need.forEach(function (t, k) { MEMBERS_MEMO_[t] = rowsFromValues_(((res.valueRanges || [])[k] || {}).values); });
+  }
   var out = {};
-  tabs.forEach(function (t, k) {
-    var rows = ((res.valueRanges || [])[k] || {}).values || [];
-    var head = (rows[0] || []).map(String);
-    out[t] = rows.slice(1).map(function (r, i) {
-      var o = { _row: i + 2 };
-      head.forEach(function (h, j) { o[h] = r[j] == null ? '' : r[j]; });
-      return o;
-    });
-  });
+  tabs.forEach(function (t) { out[t] = memoRows_(t); });
   return out;
+}
+
+/** One trip's row of a setting on the Trip settings tab (name matched without case), or null. */
+function tripSettingRow_(tripKey, name) {
+  name = String(name).toLowerCase();
+  return membersRows_('Trip settings').filter(function (r) { return r.Trip === tripKey && String(r.Setting).toLowerCase() === name; })[0] || null;
+}
+
+/** A tab's header row (column names), read fresh. */
+function membersHead_(id, tab) {
+  return ((Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!1:1").values || [[]])[0] || []).map(String);
 }
 
 /** Appends one row to a tab, placing values by header name (columns it doesn't know stay empty). */
 function membersAppend_(tab, obj) {
+  membersAppendRows_(tab, [obj]);
+}
+
+/** Appends several rows to a tab in one call, placing values by header name. */
+function membersAppendRows_(tab, objs) {
+  if (!objs.length) return;
   var id = membersId_(true);
   membersReady_(id);
-  var head = (Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!1:1").values || [[]])[0].map(String);
-  var row = head.map(function (h) { return obj[h] == null ? '' : obj[h]; });
-  Sheets.Spreadsheets.Values.append({ values: [row] }, id, "'" + tab + "'!A:A",
-    { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+  var head = membersHead_(id, tab);
+  membersMemoClear_(tab);
+  Sheets.Spreadsheets.Values.append({ values: objs.map(function (o) { return head.map(function (h) { return o[h] == null ? '' : o[h]; }); }) },
+    id, "'" + tab + "'!A:A", { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
 }
 
 /** Writes some named cells of one existing row (only those cells). */
 function membersUpdate_(tab, rowNum, obj) {
   var id = membersId_(true);
-  var head = (Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!1:1").values || [[]])[0].map(String);
+  var head = membersHead_(id, tab);
+  membersMemoClear_(tab);
   var data = [];
   Object.keys(obj).forEach(function (k) {
     var j = head.indexOf(k);
@@ -266,8 +304,26 @@ function endSession_(token) {
 function withScriptLock_(fn) {
   var lock = LockService.getScriptLock();
   if (lock.hasLock && lock.hasLock()) return fn();
-  lock.waitLock(20000);
+  lock = scriptLock_(20000);
   try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/**
+ * The one script lock, taken through these two only (tidy-up, 7 Dec 2026), because taking it also drops the request's
+ * copy of the Members tabs (see MEMBERS_MEMO_): what was read before the wait may have changed by the time it is held.
+ * scriptLock_ waits up to ms and throws 'busy' if it can't get it; tryScriptLock_ returns null instead.
+ * Keep the work under the lock short and free of slow calls (Drive files, Claude, email), since every write waits on it.
+ */
+function scriptLock_(ms) {
+  var lock = tryScriptLock_(ms);
+  if (!lock) throw new Error('busy');
+  return lock;
+}
+function tryScriptLock_(ms) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(ms)) return null;
+  membersMemoClear_();
+  return lock;
 }
 
 /**
@@ -301,6 +357,7 @@ function pruneSessions_() {
     Sheets.Spreadsheets.batchUpdate({ requests: runs.map(function (x) {
       return { deleteDimension: { range: { sheetId: tab.properties.sheetId, dimension: 'ROWS', startIndex: x.start - 1, endIndex: x.end } } };
     }) }, id);
+    membersMemoClear_('Sessions');
     return rows.length;
   });
 }

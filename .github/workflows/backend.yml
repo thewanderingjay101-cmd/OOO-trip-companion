@@ -1,6 +1,7 @@
 # Tests every change, keeps the TEST Apps Script backend in step with each pull request, and deploys the
 # LIVE backend automatically when a merge to main changes app/appscript/ (or this file). JY can still deploy
-# by hand with Actions > Backend > Run workflow (JY, 22 Nov 2026).
+# by hand with Actions > Backend > Run workflow (JY, 22 Nov 2026). Since 7 Dec 2026 it also publishes the page
+# (justfollow.app) after the live backend, so the page never goes live ahead of the backend it calls.
 # Setup (once): see README "Deploying from GitHub". Until the secrets below exist, only the tests run.
 #   secret   CLASPRC_JSON        contents of ~/.clasprc.json after `npx @google/clasp@2.4.2 login` (JY's Google sign-in)
 #   variable TEST_SCRIPT_ID      script id of the "Just Follow test" Apps Script project
@@ -209,3 +210,24 @@ jobs:
           npx -y @google/clasp@2.4.2 push --force
           NOTE="${NOTE%%$'\n'*}"
           npx -y @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "${NOTE:0:90}"
+
+  # The page goes live only after the live backend (deploy order, 7 Dec 2026): a new page must never call a backend
+  # that doesn't have its new parts yet. Runs after live-backend whether or not that merge changed the backend, and
+  # not at all if the backend deploy failed. Cloudflare's own build of main is turned off (README "Deploy order").
+  live-page:
+    needs: live-backend
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: live-page
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish the page to justfollow.app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx -y wrangler@4 deploy --message "main ${GITHUB_SHA:0:7}"

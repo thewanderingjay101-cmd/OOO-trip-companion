@@ -233,6 +233,7 @@ function findTrip_(key) {
 }
 
 function doGet(e) {
+  membersMemoClear_();  // a fresh copy of the Members tabs per request (Apps Script starts each one afresh anyway)
   // No trip names or list here: the page learns about a trip only after its PIN (or a saved key) checks out.
   var p = (e && e.parameter) || {};
   // the draft task's Google lookup for food stops (Draft.js): JSON, not the page
@@ -342,13 +343,15 @@ var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'close
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['lockedlong', 'signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
   'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'badname', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
-  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff'];  // credit abuse review, 26 Nov 2026
+  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff', 'badvalue'];  // credit abuse review, 26 Nov 2026
 
 function doPost(e) {
   var out, req = null;
+  membersMemoClear_();  // a fresh copy of the Members tabs per request (Apps Script starts each one afresh anyway)
   try {
     req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var fn = API_FNS.hasOwnProperty(req.fn) ? API_FNS[req.fn] : null;
+    // badcall means only "no such call": a newer page retries on it while the backend catches up (deploy order, 7 Dec 2026)
     if (!fn) throw new Error('badcall');
     var args = Array.isArray(req.args) ? req.args.slice(0, 8) : [];
     args = args.map(function (v, i) {
@@ -443,8 +446,7 @@ function failAdd_(key) {
  * when the window is used up (the try is refused and not counted). A try that turns out right is given back (failUndo_).
  */
 function failTry_(key) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) throw new Error('busy');
+  var lock = scriptLock_(10000);
   try {
     if (failCount_(key) >= MAX_FAILS) return 0;
     failAdd_(key);
@@ -452,8 +454,8 @@ function failTry_(key) {
   } finally { lock.releaseLock(); }
 }
 function failUndo_(key) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return;
+  var lock = tryScriptLock_(10000);
+  if (!lock) return;
   try {
     var cache = CacheService.getScriptCache(), v = String(cache.get(key) || '').split('|');
     var n = Number(v[0]) || 0, until = Number(v[1]) || 0, now = Date.now();
@@ -502,8 +504,7 @@ function keySecret_() {
   if (KEY_SECRET_) return KEY_SECRET_;
   var props = PropertiesService.getScriptProperties(), s = props.getProperty('KEY_SECRET');
   if (!s) {
-    var lock = LockService.getScriptLock();
-    lock.waitLock(20000);
+    var lock = scriptLock_(20000);
     try {
       s = props.getProperty('KEY_SECRET');
       if (!s) { s = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''); props.setProperty('KEY_SECRET', s); }
@@ -822,8 +823,7 @@ function inboxId_(trip, create) {
   var props = PropertiesService.getScriptProperties();
   var id = props.getProperty('INBOX_' + trip.key);
   if (id || !create) return id;
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     id = props.getProperty('INBOX_' + trip.key);
     if (id) return id;
@@ -971,14 +971,14 @@ function placeFacts_(place, tz) {
   var cache = CacheService.getScriptCache(), ck = 'place-' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, place));
   var hit = cache.get(ck);
   if (hit !== null) return hit;
-  var lock = LockService.getScriptLock();
+  var lock = null;
   try {
-    lock.waitLock(5000);
+    lock = scriptLock_(5000);
     var day = Utilities.formatDate(new Date(), tz || 'Asia/Singapore', 'yyyy-MM-dd'), c = String(props.getProperty('PLACES_COUNT') || '').split('|');
     var n = c[0] === day ? Number(c[1]) || 0 : 0, max = Number(props.getProperty('PLACES_DAILY_MAX')) || 30;
     if (n >= max) return '';
     props.setProperty('PLACES_COUNT', day + '|' + (n + 1));
-  } catch (e) { return ''; } finally { try { lock.releaseLock(); } catch (e2) {} }
+  } catch (e) { return ''; } finally { if (lock) lock.releaseLock(); }
   var out = '';
   try {
     var body = { textQuery: name, maxResultCount: 1 };

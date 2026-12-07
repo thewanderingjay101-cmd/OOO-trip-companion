@@ -119,8 +119,7 @@ function askQuestion(key, cred, from, text) {
   if (n >= 60) throw new Error('busy');
   cache.put(rk, String(n + 1), 600);
   var signed = !!(ACCESS && ACCESS.kind === 'session'), email = signed ? ACCESS.email : '';
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  var lock = scriptLock_(20000);
   try {
     var today = isoDay_(new Date());
     var asked = membersRows_('Questions');
@@ -182,8 +181,8 @@ function retryAsks_(trip, id, rows) {
     var cutoff = Utilities.formatDate(new Date(Date.now() - ASK_RETRY_MS), trip.tz, 'yyyy-MM-dd HH:mm');
     if (!waiting.some(function (m) { return String(m.time) <= cutoff; })) return;
     // only one caller starts it: skip if askQuestion or another read holds the lock, and claim the start first
-    lock = LockService.getScriptLock();
-    if (!lock.tryLock(100)) { lock = null; return; }
+    lock = tryScriptLock_(100);
+    if (!lock) return;
     var qrows = membersRows_('Questions');
     if (Date.now() - lastAskStart_(trip, qrows) < ASK_RETRY_MS) return;  // the sheet, not just the cache (see lastAskStart_)
     if (askStartsHour_(trip, qrows) >= ASK_STARTS_PER_HOUR) return;  // hourly limit: tried again on a later read
