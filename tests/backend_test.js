@@ -526,6 +526,7 @@ function tripsSheet(world, withOrganiser) {
   check(html.indexOf('20 March 2027 Saturday') > -1 && html.indexOf('23 March 2027 Tuesday') > -1, 'day headings read "20 March 2027 Saturday"');
   const sv = w.ctx.setupSheetValues_(spec);
   check(sv[0].values[0].join() === 'JY,Everyone,1' && sv[0].values[3].join() === ',,' && sv[3].values[0][1] === 'JPY', 'sheet: travellers, shares and the local currency');
+  check(sv[4].range === 'Setup!C35:C36' && w.ctx.setupSheetValues_(spec, null, 'Setup!C37:C38')[4].range === 'Setup!C37:C38', 'sheet: trip dates go where the template has Trip start (C35:C36 unless its category list grew)');
   check((() => { try { w.ctx.createTrip_(spec); return false; } catch (e) { return e.message === 'notemplate'; } })(), 'setup refuses until TEMPLATE_SHEET is set');
   w.ctx.createTrip_ = s2 => ({ key: '27-03-tokyo' });
   w.props.TRIP_CREATORS = 'organiser@example.com';

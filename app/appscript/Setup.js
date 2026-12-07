@@ -103,14 +103,18 @@ function createDocFromHtml_(name, html, folderId) {
   return JSON.parse(res.getContentText()).id;
 }
 
-/** The expense sheet's values for a trip (travellers, groups, shares, currency, dates). L: the template's layout. */
-function setupSheetValues_(spec, L) {
+/**
+ * The expense sheet's values for a trip (travellers, groups, shares, currency, dates). L: the template's layout.
+ * dates: where Trip start and Trip end are (setupDatesRange_; the template's category list can grow, JY 7 Dec 2026).
+ */
+function setupSheetValues_(spec, L, dates) {
   L = L || LAYOUT_CLASSIC;
+  dates = dates || 'Setup!C35:C36';
   if (spec.people) {  // Start a trip (25a): labels and groups from the app's people list
     return peopleSetupValues_(spec.people, L).concat([
       { range: 'Setup!C20', values: [[spec.currency || 'SGD']] },
       { range: 'Setup!B22:C22', values: [['Local currency', spec.local || spec.currency || 'SGD']] },
-      { range: 'Setup!C35:C36', values: [[spec.start], [spec.end]] }
+      { range: dates, values: [[spec.start], [spec.end]] }
     ]);
   }
   var names = spec.travellers.slice(0, L.max);
@@ -119,7 +123,7 @@ function setupSheetValues_(spec, L) {
       { range: 'People!B' + L.first + ':D' + (L.first + names.length - 1), values: names.map(function (n) { return [n, 'Everyone', 1]; }) },
       { range: 'Setup!C20', values: [[spec.currency || 'SGD']] },
       { range: 'Setup!B22:C22', values: [['Local currency', spec.local || spec.currency || 'SGD']] },
-      { range: 'Setup!C35:C36', values: [[spec.start], [spec.end]] }
+      { range: dates, values: [[spec.start], [spec.end]] }
     ];
   }
   var rows = [];
@@ -129,7 +133,7 @@ function setupSheetValues_(spec, L) {
     { range: 'Setup!B15:B17', values: [['Everyone'], [''], ['']] },
     { range: 'Setup!C20', values: [[spec.currency || 'SGD']] },
     { range: 'Setup!B22:C22', values: [['Local currency', spec.local || spec.currency || 'SGD']] },
-    { range: 'Setup!C35:C36', values: [[spec.start], [spec.end]] }
+    { range: dates, values: [[spec.start], [spec.end]] }
   ];
 }
 
@@ -214,7 +218,7 @@ function createTrip_(spec) {
     var folder = setupFolder_().createFolder(spec.start.slice(2, 4) + '-' + spec.start.slice(5, 7) + ' ' + spec.name);
     var docId = createDocFromHtml_(spec.name + ' Itinerary', tripDocHtml_(spec), folder.getId());
     var sheetId = DriveApp.getFileById(tpl).makeCopy(spec.name + ' Expenses', folder).getId();
-    Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: setupSheetValues_(spec, L) }, sheetId);
+    Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: setupSheetValues_(spec, L, setupDatesRange_(sheetId)) }, sheetId);
     membersAppend_('Trips', { 'Key': key, 'Name': spec.name, 'Start': spec.start, 'End': spec.end, 'Doc': docId, 'Sheet': sheetId,
       'PIN': pin, 'Time zone': spec.tz, 'Place': spec.place, 'Organiser email': spec.organiser, 'Folder': folder.getId(),
       'Created': nowText_(), 'Status': 'Active' });
