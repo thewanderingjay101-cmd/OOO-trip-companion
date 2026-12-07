@@ -2568,7 +2568,7 @@ function startApp(DATA) {
     if (!CAN_RUN || DATA.demo || !meOk()) return;
     callServer('setEntry', [window.__tripKey || META.key, window.__tripCred, state.me, field, value],
       function (json) { state.entry = JSON.parse(json); render(); },
-      function (err) { state.toast = (/viewonly/.test(String(err && err.message)) ? 'Viewers can\'t tick forms.' : "Couldn't save that. Try again.") + refT(err); render(); });
+      function (err) { var c = String(err && err.message); state.toast = /viewonly/.test(c) ? 'Viewers can\'t tick forms.' + refT(err) : /taken/.test(c) ? TAKEN_MSG : "Couldn't save that. Try again." + refT(err); render(); });
   }
   function entryClick(e) {
     var t = e.target.closest('[data-entry-fill]');
@@ -3299,7 +3299,7 @@ function startApp(DATA) {
     if (walletLoading || !DATA.credits || !CAN_RUN || !window.__tripCred) return;
     walletLoading = true;
     callServer('getWallet', [window.__tripKey || META.key, window.__tripCred],
-      function (json) { walletLoading = false; state.wallet = JSON.parse(json); render(); if (document.querySelector('#sheet [data-ap-sheet]')) applySheet(); },
+      function (json) { walletLoading = false; state.wallet = JSON.parse(json); render(); if (document.querySelector('#sheet [data-ap-sheet]')) applySheet(); runWatch(); },
       function () { walletLoading = false; state.wallet = state.wallet || false; render(); });
   }
   function credN(n) { return n + ' credit' + (n === 1 ? '' : 's'); }
@@ -3414,7 +3414,7 @@ function startApp(DATA) {
         var r = JSON.parse(json), a = r.applied || {};
         state.applying = false; state.wallet = r;
         if (a.already) state.toast = 'Already on it. No extra credit used.';
-        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = (pick || a.left ? 'Applying ' + a.rows + ' of them. The rest keep waiting. ' : '') + 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; }
+        else if (a.status === 'Started') { state.runAt = Date.now(); state.toast = (pick || a.left ? 'Applying ' + a.rows + ' of them. The rest keep waiting. ' : '') + 'Getting our ducks in a row. Ready in 2 to 5 minutes.'; runWatch(); }
         else if (a.status === 'Failed') state.toast = 'Hit a snag, so no credit used. Try again in a bit.';
         else state.toast = '1 credit used. Beta: updates aren\'t hooked up yet.';
         render();
@@ -3467,7 +3467,7 @@ function startApp(DATA) {
     el.className = 'chat-wait' + (run ? ' run' : soon ? ' soon' : '');
     if (run) {
       el.removeAttribute('data-apply-open');
-      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Updating the plan</b><span>Ready for everyone in 2 to 5 minutes. Pull down to see it.</span></span>';
+      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Updating the plan</b><span>Usually 2 to 5 minutes. The plan refreshes by itself when it\'s done.</span></span>';
       return;
     }
     el.setAttribute('data-apply-open', '');
@@ -3479,7 +3479,7 @@ function startApp(DATA) {
   function applySheet() {
     var W = state.wallet, wait = waitingAll().filter(function (m) { return !m.sending; }), cap = (W && W.batch) || 15, n = wait.length;
     if (W === undefined) loadWallet();
-    if (runningNow()) { sheetOpen('<h3>Updating the plan</h3><p class="hint">Someone just tapped Apply now. The plan updates for everyone in 2 to 5 minutes. Pull down to see it.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
+    if (runningNow()) { sheetOpen('<h3>Updating the plan</h3><p class="hint">Someone just tapped Apply now. It usually takes 2 to 5 minutes, and this bar goes away when it\'s done. The plan then refreshes by itself on this phone, and everyone else sees it when they next open or pull down.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
     if (!n) { sheetOpen('<h3>All caught up</h3><p class="hint">Nothing is waiting. Type a change below and it waits here until someone taps Apply now.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
     // the order the run takes them: urgent first, then the oldest
     var list = wait.filter(function (m) { return isUrgent(m.text); }).concat(wait.filter(function (m) { return !isUrgent(m.text); }));
@@ -3501,11 +3501,30 @@ function startApp(DATA) {
   function waitingAll() {
     return (state.inbox || []).filter(function (m) { return reqState(m)[1] === 'wait'; });
   }
-  // a run someone on the trip started in the last 10 minutes (this phone's tap, or the wallet's latest run)
+  // a run someone on the trip started (this phone's tap, or the wallet's latest run) that is still going.
+  // It counts as done once none of its requests is still Waiting in the inbox (JY 7 Dec 2026: the banner used to
+  // stay up for the full 10 minutes even when the plan was ready in 2). 10 minutes stays as the outer limit,
+  // in case a run stops without marking its requests.
   function runningNow() {
     var r = state.wallet && state.wallet.run, t = state.runAt || 0;
     if (r && r.status === 'Started') t = Math.max(t, new Date(r.time).getTime() || 0);
-    return !!(t && Date.now() - t < 10 * 60e3);
+    if (!(t && Date.now() - t < 10 * 60e3)) return false;
+    var rows = r && r.status === 'Started' ? String(r.rows || '').split(',').map(Number).filter(Boolean) : [];
+    if (!rows.length || !state.inbox || Date.now() - t < 30e3) return true;
+    return rows.some(function (n) { var m = inboxRow(n); return m && reqState(m)[1] === 'wait'; });
+  }
+  // while a run is going, check the inbox every 30 seconds (only while the page is open); when it finishes,
+  // fetch the new plan by itself so nobody has to pull down
+  function runWatch() {
+    clearTimeout(runWatch.tm);
+    if (!CAN_RUN || !DATA.credits) return;
+    if (runningNow()) {
+      runWatch.on = true;
+      runWatch.tm = setTimeout(function () { if (document.visibilityState === 'visible') loadInbox(); else runWatch(); }, 30000);
+    } else if (runWatch.on) {
+      runWatch.on = false;
+      if (typeof doRefresh === 'function') doRefresh('Plan updated');
+    }
   }
   // the Waiting box on Messages: how many wait, and the same Apply sheet as the bar (credits only show on the sheet)
   function renderNextUp() {
@@ -3514,7 +3533,7 @@ function startApp(DATA) {
     var n = wait.length;
     var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b></div>' +
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
-    if (runningNow()) h += '<p class="hint">Updating now. Pull down in a few minutes.</p>';
+    if (runningNow()) h += '<p class="hint">Updating now. Usually 2 to 5 minutes; the plan refreshes by itself when it\'s done.</p>';
     else if (n) h += '<button type="button" class="btn duck" data-apply-open style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply now') + '</button>' +
       '<p class="hint">Nothing changes until someone applies ' + (n === 1 ? 'it' : 'them') + '.' + (W && W.auto ? ' Auto-apply is on: they go in once ' + cap + ' are waiting.' : '') + '</p>';
     else h += '<p class="hint">All caught up. Nothing waiting.' + (W && W.auto ? ' Auto-apply is on.' : '') + '</p>';
@@ -3819,7 +3838,10 @@ function startApp(DATA) {
     var cur = local && state.cur === local ? local : base, k = cur === base ? 1 : rate;
     var dec = 2; try { dec = new Intl.NumberFormat('en', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits; } catch (e) {}
     return { base: base, local: local, rate: rate, cur: cur,
+      k: k, dec: dec,
       m: function (n) { return (n * k).toLocaleString('en-SG', { minimumFractionDigits: dec, maximumFractionDigits: dec }); },
+      // an amount already in the shown currency (no conversion)
+      fix: function (n) { return n.toLocaleString('en-SG', { minimumFractionDigits: dec, maximumFractionDigits: dec }); },
       fmtIn: function (v, c) {
         var dd = 2; try { dd = new Intl.NumberFormat('en', { style: 'currency', currency: c }).resolvedOptions().maximumFractionDigits; } catch (e) {}
         return v.toLocaleString('en-SG', { minimumFractionDigits: dd, maximumFractionDigits: dd });
@@ -3839,9 +3861,49 @@ function startApp(DATA) {
     if (!meOk() || !x.split) return '';
     var mine = splitOf(x, state.me);
     if (isSettle(x)) return sameName(x.paid_by, state.me) ? '<span class="y">You paid</span>' : mine ? '<span class="y">To you</span>' : '';
-    return mine ? '<span class="y">You ' + M.m(mine.owes) + '</span>' : '<span class="y no">Not you</span>';
+    // the same rounded part as the split sheet shows (splitParts)
+    return mine ? '<span class="y">You ' + M.fix(splitParts(x, x.split, M)[x.split.indexOf(mine)]) + '</span>' : '<span class="y no">Not you</span>';
   }
   function involves(x, name) { return sameName(x.paid_by, name) || !!splitOf(x, name); }
+  // "Only mine" (JY 7 Dec 2026): the expenses with a part for you, i.e. the rows marked "You ..." rather than "Not you".
+  // Paying for someone else's thing doesn't make it yours; a settlement counts when you paid it or it was paid to you.
+  function isMine(x, name) {
+    if (!x.split) return sameName(x.paid_by, name);
+    if (isSettle(x)) return sameName(x.paid_by, name) || !!splitOf(x, name);
+    var p = splitOf(x, name); return !!(p && (p.owes > 0 || p.share > 0));
+  }
+  // Only mine's total (JY 7 Dec 2026): the viewer's own part of every expense on the trip so far, whoever paid.
+  // Settlement payments aren't spending, so they are left out. Same rounded parts as each row shows.
+  function myTotal(tx) {
+    var M = expMoney(), sum = 0;
+    tx.forEach(function (r) {
+      var x = r.x, p = x.split && !isSettle(x) ? splitOf(x, state.me) : null;
+      if (!p) return;
+      sum += splitParts(x, x.split, M)[x.split.indexOf(p)];
+    });
+    return '<div class="sp-amt" id="tx-mine-total" style="align-items:center"><span>Your share so far</span><b style="white-space:nowrap">' + M.fix(sum) + ' ' + esc(M.cur) + '</b></div>';
+  }
+  // each person's part of one expense in the shown currency, rounded so the parts add up to the expense
+  // (the sheet rounds each part on its own, so 10.37 split two ways showed 5.19 + 5.19 = 10.38). Only when
+  // the gap is rounding (a cent or so per person); parts typed into the sheet are shown as they are.
+  function splitParts(x, sp, M) {
+    var f = Math.pow(10, M.dec), raw = sp.map(function (p) { return (p.owes || 0) * M.k; });
+    var given = raw.reduce(function (a, v) { return a + v; }, 0), whole = (x.sgd || 0) * M.k;
+    var parts = raw.map(function (v) { return Math.round(v * f) / f; });
+    var tot = sp.reduce(function (a, p) { return a + p.share; }, 0);
+    if (!whole || !tot || Math.abs(given - whole) > sp.length * M.k / 100 + 1e-9) return parts;
+    var target = Math.round(whole * f), exact = sp.map(function (p) { return whole * f * p.share / tot; });
+    var fl = exact.map(Math.floor), left = target - fl.reduce(function (a, v) { return a + v; }, 0);
+    // the leftover cents go to the biggest remainders; on a tie, to the people who owe the payer first
+    // (so what they owe matches the sheet's own rounding), then in sheet order
+    var order = sp.map(function (p, j) { return j; }).sort(function (a, b) {
+      var d = (exact[b] - fl[b]) - (exact[a] - fl[a]);
+      if (Math.abs(d) > 1e-9) return d;
+      return (sameName(sp[a].name, x.paid_by) ? 1 : 0) - (sameName(sp[b].name, x.paid_by) ? 1 : 0) || a - b;
+    });
+    for (var q = 0; q < left && q < order.length; q++) fl[order[q]] += 1;
+    return fl.map(function (v) { return v / f; });
+  }
   function txSheet(i) {
     var E = DATA.expenses || {}, x = (E.recent || [])[i];
     if (!x) return;
@@ -3853,17 +3915,15 @@ function startApp(DATA) {
     if (isSettle(x) && sp && sp.length) {
       h += '<p style="margin:0">' + esc(x.paid_by) + ' paid ' + esc(sp.map(function (p) { return p.name; }).join(', ')) + ' back. It counts towards balances, not towards trip spend.</p>';
     } else if (sp && sp.length) {
-      var tot = sp.reduce(function (a, p) { return a + p.share; }, 0), owed = sp.reduce(function (a, p) { return a + p.owes; }, 0);
+      var tot = sp.reduce(function (a, p) { return a + p.share; }, 0), parts = splitParts(x, sp, M), owed = parts.reduce(function (a, v) { return a + v; }, 0);
       var even = sp.every(function (p) { return p.share === sp[0].share; });
       h += '<div class="ex-head"><b>How it was split</b><span class="hint">' + (sp.length === 1 ? 'One person' : sp.length + ' ways, ' + (even ? 'equal shares' : 'by shares')) + '</span></div>' +
-        '<div class="sp-t" id="tx-split"><span class="h">Who</span><span class="h">Share</span><span class="h">Owes (' + esc(M.cur) + ')</span>' + sp.map(function (p) {
+        '<div class="sp-t" id="tx-split"><span class="h">Who</span><span class="h">Share</span><span class="h">Owes (' + esc(M.cur) + ')</span>' + sp.map(function (p, j) {
           var me = meOk() && sameName(p.name, state.me), cls = me ? ' class="me"' : '';
-          return '<span' + cls + '>' + esc(p.name) + (me ? ' (you)' : '') + (sameName(p.name, x.paid_by) ? ' · paid' : '') + '</span><span' + cls + '>' + p.share.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span' + cls + '>' + M.m(p.owes) + '</span>';
-        }).join('') + '<span class="tot">Total</span><span class="tot">' + tot.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span class="tot">' + M.m(owed) + '</span></div>';
+          return '<span' + cls + '>' + esc(p.name) + (me ? ' (you)' : '') + (sameName(p.name, x.paid_by) ? ' · paid' : '') + '</span><span' + cls + '>' + p.share.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span' + cls + '>' + M.fix(parts[j]) + '</span>';
+        }).join('') + '<span class="tot">Total</span><span class="tot">' + tot.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span class="tot">' + M.fix(owed) + '</span></div>';
       var out = travellers().filter(function (n) { return !sp.some(function (p) { return sameName(p.name, n); }); });
       if (out.length) h += '<p class="hint">Not in this one: ' + esc(out.join(', ')) + '</p>';
-      var payerIn = sp.some(function (p) { return sameName(p.name, x.paid_by); });
-      h += '<p class="hint">' + (payerIn ? esc(x.paid_by) + '\'s own part is what they spent on themselves. Everyone else owes ' + esc(x.paid_by) + ' their part.' : 'Everyone listed owes ' + esc(x.paid_by) + ' their part.') + '</p>';
     } else {
       h += '<p class="hint">The split for this expense can\'t be shown. It is in the expense sheet.</p>';
     }
@@ -3967,15 +4027,18 @@ function startApp(DATA) {
     }).join('') : '<div class="empty-duck">' + DUCKS('one', 22) + '<p class="hint">Nothing logged yet. Smooth paddling so far.</p></div>') + '</div></section>';
 
     // Expenses list: newest first, 5 rows, then "Show all"
-    // each row opens its split (tx index into E.recent); "Only mine" keeps the rows this phone's name is in
+    // each row opens its split (tx index into E.recent); "Only mine" keeps the rows with a part for this phone's name (isMine)
     var tx = (E.recent || []).map(function (x, i) { return { x: x, i: i }; });
     if (tx.length) {
-      var canMine = meOk() && hasSplits(), mine = canMine && state.txMine;
-      if (mine) tx = tx.filter(function (r) { return involves(r.x, state.me); });
+      var allN = tx.length, canMine = meOk() && hasSplits(), mine = canMine && state.txMine;
+      // when every expense has a part for you, the filter would change nothing, so it isn't offered
+      if (canMine && tx.every(function (r) { return isMine(r.x, state.me); })) canMine = mine = false;
+      if (mine) tx = tx.filter(function (r) { return isMine(r.x, state.me); });
       var shown = state.txAll ? tx : tx.slice(0, 5), fmtIn = M.fmtIn;
       h += '<section class="section" id="tx-list"><div class="ex-head"><h3>Expenses</h3>' + (canMine ?
         '<div class="seg sm" role="group" aria-label="Which expenses"><button type="button" data-tx-mine="0" aria-pressed="' + !mine + '">All</button><button type="button" data-tx-mine="1" aria-pressed="' + mine + '">Only mine</button></div>' : '') + '</div>' +
-        '<p class="hint">Tap an expense to see how it was split.</p><div class="list">' + shown.map(function (r) {
+        (mine ? myTotal(tx) : '') +
+        '<p class="hint">' + (mine ? 'Showing the ' + tx.length + ' of ' + allN + ' expenses with a part for you. ' : '') + 'Tap an expense to see how it was split.</p><div class="list">' + shown.map(function (r) {
         var x = r.x, c = String(x.currency || base).toUpperCase(), same = c === cur;
         var amt = same ? fmtIn(x.amount, c) : m(x.sgd || (c === base ? x.amount : 0));
         var sub = [String(x.date || '').replace(/\s\d{4}$/, ''), x.category, x.paid_by ? 'paid by ' + x.paid_by : ''].filter(Boolean).join(' · ');
@@ -4165,7 +4228,7 @@ function startApp(DATA) {
     if (inboxLoading || !CAN_RUN || !window.__tripCred) return;
     inboxLoading = true;
     callServer('getInbox', [window.__tripKey || META.key, window.__tripCred, state.me || ''],
-      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); draftCheck(); render(); pollAsks(); },
+      function (json) { inboxLoading = false; state.inbox = JSON.parse(json); draftCheck(); render(); pollAsks(); runWatch(); },
       function () { inboxLoading = false; state.inbox = state.inbox || []; if (state.tab === 'requests') { state.toast = "Couldn't load messages. Pull down to try again."; } render(); });
   }
   // Ask Claude (task 12): while one of my questions is being answered, check every 20 seconds (only while the page is open)
@@ -4296,12 +4359,15 @@ function startApp(DATA) {
     img.onerror = function () { URL.revokeObjectURL(url); asIs(); };
     img.src = url;
   }
+  // a signed-in member without a "Who are you?" name tried to write as another member's name (code review, 7 Dec 2026)
+  var TAKEN_MSG = 'That name belongs to someone else on the trip. Pick yours in Me.';
   function upErr(code) {
     if (/toobig/.test(code)) return 'That file is too big. Send something under 5 MB, or a screenshot of it.';
     if (/badfile/.test(code)) return 'Only photos and PDFs can be read.';
     if (/toomany/.test(code)) return 'That\'s 10 files today. Try again tomorrow, or type it in.';
     if (/readoff/.test(code)) return 'Photos aren\'t switched on for this trip yet. Type it in instead.';
     if (/viewonly/.test(code)) return 'View only people can\'t send requests.';
+    if (/taken/.test(code)) return TAKEN_MSG;
     if (/toolong/.test(code)) return TOOLONG;
     if (/busy/.test(code)) return 'Too many messages just now. Try again in a few minutes.';
     return 'Couldn\'t send that. Check your connection and try again.';
@@ -4615,7 +4681,7 @@ function startApp(DATA) {
     if (!meOk()) { goTab('me'); return; }
     callServer(fn, [window.__tripKey || META.key, window.__tripCred, id, state.me, choice],
       function (json) { state.votes = JSON.parse(json).votes || []; render(); },
-      function (err) { state.toast = /closed/.test(String(err && err.message || err)) ? 'That vote has closed.' : "Couldn't save your vote. Try again." + refT(err); votesLoading = false; loadVotes(); drawChat(); });
+      function (err) { var c = String(err && err.message || err); state.toast = /closed/.test(c) ? 'That vote has closed.' : /taken/.test(c) ? TAKEN_MSG : "Couldn't save your vote. Try again." + refT(err); votesLoading = false; loadVotes(); drawChat(); });
   }
   function renderGroup() {
     var h = votesSection() + overviewHtml(DATA.trip), names = travellers();
@@ -4657,7 +4723,7 @@ function startApp(DATA) {
     return ({ notorganiser: 'Only the trip\'s organiser can do that.', toomany: 'That\'s a lot of invites today. Try again tomorrow.',
       bademail: 'Check the email addresses.', mailcap: 'The app has sent its emails for today. Try again tomorrow.',
       taken: 'Someone else on the trip already has that name.', empty: 'That name isn\'t on the trip\'s expense sheet.', self: 'You can\'t remove the organiser.',
-      notallowed: 'This trip never had a PIN, so it stays sign-in only.', inuse: 'They have expenses on the sheet, so they stay. You can rename them instead.', badpeople: 'Check the name and initials: each traveller needs their own.', onalready: 'That email is already on the trip.', sheetrow: 'The expense sheet has someone in that row the app doesn\'t know about. Nothing was changed.', viewonly: 'View only people can\'t do that.', badpin: 'Pick a PIN that\'s harder to guess: 4 digits, not 1111 or 1234.', pintaken: 'Another trip uses that PIN. Pick a different one.', toomanygroups: 'The expense sheet splits between up to 3 groups.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
+      notallowed: 'This trip never had a PIN, so it stays sign-in only.', inuse: 'They have expenses on the sheet, so they stay. You can rename them instead.', badpeople: 'Check the name and initials: each traveller needs their own.', badname: 'Names can\'t start with = + - or @. Take that out and try again.', onalready: 'That email is already on the trip.', sheetrow: 'The expense sheet has someone in that row the app doesn\'t know about. Nothing was changed.', viewonly: 'View only people can\'t do that.', badpin: 'Pick a PIN that\'s harder to guess: 4 digits, not 1111 or 1234.', pintaken: 'Another trip uses that PIN. Pick a different one.', toomanygroups: 'The expense sheet splits between up to 3 groups.', nomember: 'That person isn\'t on the trip.', signin: 'Sign in again to manage people.' })[c] ||
       'Couldn\'t do that. Check your connection and try again.' + refT(err);
   }
   function mgCall(fn, extra, okMsg) {
@@ -5014,7 +5080,7 @@ function startApp(DATA) {
         if (!t) return;
         m.textContent = 'Sending…';
         callServer('sendHelp', [window.__tripKey || META.key, window.__tripCred, state.helpKind, t, JSON.stringify(helpDetails()), em ? em.value : ''],
-          function (json) { var r = JSON.parse(json); sheetOpen('<h3>Sent</h3><p class="hint">' + (r.to === 'organiser' ? 'Your organiser' : 'The Just Follow team') + ' will get back to you. Your reference is <b>' + esc(r.ref) + '</b>.</p><button type="button" class="btn" data-sheet-close style="justify-content:center">Done</button>'); },
+          function (json) { var r = JSON.parse(json); sheetOpen('<h3>Sent</h3><p class="hint">' + (r.to === 'organiser' ? 'Your organiser' : r.to === 'either' ? 'Your organiser or the Just Follow team' : 'The Just Follow team') + ' will get back to you. Your reference is <b>' + esc(r.ref) + '</b>.</p><button type="button" class="btn" data-sheet-close style="justify-content:center">Done</button>'); },
           function (err) { m.textContent = /busy/.test(String(err && err.message)) ? 'Lots of help requests just now. Try again in a few minutes.' : 'Couldn\'t send. Check your connection and try again.' + refT(err); });
       });
       setTimeout(function () { var ta = document.getElementById('help-t'); if (ta) ta.focus(); }, 50);
@@ -5373,12 +5439,15 @@ function startApp(DATA) {
     ptrT.textContent = d >= PULL ? 'Release to refresh' : 'Pull to refresh';
   }
   function ptrHide() { ptr.className = 'ptr done'; ptr.style.transform = ''; ptr.style.opacity = ''; }
-  function doRefresh() {
+  // done: the word to show when it worked ("Plan updated" after a run finishes, runWatch)
+  function doRefresh(done) {
+    if (busy) return;
+    done = typeof done === 'string' ? done : 'Updated';
     busy = true; ptr.className = 'ptr busy'; ptr.style.transform = ''; ptr.style.opacity = ''; ptrT.textContent = 'Rounding up the latest…';
     function finish(text) { ptrT.textContent = text; setTimeout(function () { busy = false; ptrHide(); }, text === 'Updated' ? 600 : 2200); }
     if (!(canCallServer() && window.__tripCred)) { location.reload(); return; }
     callServer('refreshTrip', [window.__tripKey || META.key, window.__tripCred],
-      function (json) { var nd = JSON.parse(json); if (window.__tripSaveLast) window.__tripSaveLast(nd); window.__tripApp.update(nd); finish('Updated'); },
+      function (json) { var nd = JSON.parse(json); if (window.__tripSaveLast) window.__tripSaveLast(nd); window.__tripApp.update(nd); finish(done); },
       function () { finish("Couldn't refresh. Check your connection."); });
   }
   document.addEventListener('touchstart', function (e) {
@@ -5565,7 +5634,8 @@ function startApp(DATA) {
     if (!c.deviceKey && c.me && SESSION) { c.cred = 's:' + SESSION; return c; }
     return null;
   }
-  var MSG = { wrong: "That PIN didn't work. Check it and try again.", locked: 'Too many wrong tries. Take a 10-minute paddle, then try again.', setup: "This trip isn’t ready yet. Ask your organiser to finish setting it up.",
+  var MSG = { wrong: "That PIN didn't work. Check it and try again.", locked: 'Too many wrong tries. Take a 10-minute paddle, then try again.',
+    lockedlong: 'Typing a PIN is paused for a while after a lot of wrong tries. Ask your organiser for an email invite, or try again later.', setup: "This trip isn’t ready yet. Ask your organiser to finish setting it up.",
     signin: 'This trip now uses email sign-in. Sign in with the email your organiser invited.' };
   // The page's own link: trip keys (k / ks) and, when signed in, the session (st), so a Home Screen icon opens without asking
   function linkFor(d, key) {
@@ -5634,7 +5704,7 @@ function startApp(DATA) {
       function (err) {
         btn.disabled = false;
         var m = String(err && err.message || err);
-        var key = m.indexOf('needpin') > -1 ? 'needpin' : m.indexOf('locked') > -1 ? 'locked' : m.indexOf('setup') > -1 ? 'setup' : m.indexOf('wrong') > -1 ? 'wrong' : m === 'signin' ? 'signin' : null;
+        var key = m.indexOf('needpin') > -1 ? 'needpin' : m.indexOf('lockedlong') > -1 ? 'lockedlong' : m.indexOf('locked') > -1 ? 'locked' : m.indexOf('setup') > -1 ? 'setup' : m.indexOf('wrong') > -1 ? 'wrong' : m === 'signin' ? 'signin' : null;
         if (key === 'needpin') { msg.textContent = ''; firstScreen(); return; }
         // the demo isn't set up on this backend (or can't be read): say so on the sign-in screen, never ask for a PIN
         if (pin === 'demo') { showSplash(false); history.replaceState(null, '', location.pathname); firstScreen(); siMsg("The demo trip isn't available right now. Please try again later."); return; }
@@ -5866,7 +5936,8 @@ function startApp(DATA) {
     if (st.file && st.file.mime === 'text/plain') {
       try { text += '\n' + decodeURIComponent(escape(atob(st.file.data))); } catch (e) { }
     } else if (st.file && st.file.text) text += '\n' + st.file.text;
-    var g = stGleanText(text, new Date().toISOString().slice(0, 10)), got = [];
+    // the phone's own date, not UTC (before 8am Singapore time, UTC is still yesterday; code review, 7 Dec 2026)
+    var g = stGleanText(text, todayIso()), got = [];
     ['name', 'country', 'start', 'end'].forEach(function (k) { if (g[k] && !st[k]) { st[k] = g[k]; got.push(k); } });
     st.gleaned = got.length ? 'We filled in what we found in your plan. Check it and change anything that\'s off.' :
       st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' : '';
@@ -6116,7 +6187,7 @@ function startApp(DATA) {
       function (err) {
         var code = String(err && err.message || err);
         st.busy = false;
-        st.msg = ({ badtrip: 'Check the dates, currency and time zone.', badpeople: 'Check the names and labels: each label can only be used once.',
+        st.msg = ({ badtrip: 'Check the dates, currency and time zone.', badpeople: 'Check the names and labels: each label can only be used once.', badname: 'Names and groups can\'t start with = + - or @. Take that out and try again.',
           toomanygroups: 'The expense sheet splits between up to 3 groups.', pintaken: 'Another trip already uses that PIN. Try another.', badpin: 'Pick a 4-digit PIN that isn\'t easy to guess.', notemplate: 'Trip setup isn\'t switched on yet.',
           notallowed: 'Starting trips isn\'t open to this email yet.', toomany: 'That\'s a lot of new trips today. Try again tomorrow.',
           draftoff: 'Writing drafts isn\'t switched on yet. Go back and set up the trip without a plan.', badfile: 'That file can\'t be read. Send a PDF, Word file, photo or text.',
@@ -6187,7 +6258,7 @@ function startApp(DATA) {
       var f = e.target.elements, m = document.getElementById('gh-msg');
       m.textContent = 'Sending…';
       callServer('sendHelp', [want, '', kind, f.t.value, JSON.stringify({ phone: navigator.userAgent.slice(0, 120), lastRef: window.__lastRef || '', trip: want, where: 'sign-in' }), f.e.value],
-        function (json) { var r = JSON.parse(json); box.innerHTML = '<div class="okcard gate">Sent. ' + (r.to === 'organiser' ? 'Your organiser' : 'The Just Follow team') + ' will get back to you. Reference ' + esc(r.ref) + '.</div>'; },
+        function (json) { var r = JSON.parse(json); box.innerHTML = '<div class="okcard gate">Sent. ' + (r.to === 'organiser' ? 'Your organiser' : r.to === 'either' ? 'Your organiser or the Just Follow team' : 'The Just Follow team') + ' will get back to you. Reference ' + esc(r.ref) + '.</div>'; },
         function (err) { m.textContent = "Couldn't send. Check your connection and try again." + refText(err); });
     });
     box.scrollIntoView({ behavior: 'smooth', block: 'start' });

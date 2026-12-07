@@ -185,18 +185,24 @@ function verifyCode(email, code, device) {
   email = normEmail_(email);
   if (!email) throw new Error('bademail');
   var cache = CacheService.getScriptCache(), ck = codeKey_(email);
-  var c = null;
-  try { c = JSON.parse(cache.get(ck) || 'null'); } catch (err) { c = null; }
-  if (!c || !(c.exp > Date.now())) throw new Error('codeexpired');
-  if (c.tries >= CODE_TRIES) { cache.remove(ck); throw new Error('toomany'); }
-  if (codeHash_(email, code) !== c.h) {
+  // each try is counted before the code is checked, under the script lock, so guesses sent at the same moment can't
+  // all get in before the count reaches CODE_TRIES (code review, JY 7 Dec 2026)
+  var c = null, lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('busy');
+  try {
+    try { c = JSON.parse(cache.get(ck) || 'null'); } catch (err) { c = null; }
+    if (!c || !(c.exp > Date.now())) throw new Error('codeexpired');
+    if (c.tries >= CODE_TRIES) { cache.remove(ck); throw new Error('toomany'); }
+    var right = codeHash_(email, code) === c.h;
     c.tries++;
-    var left = Math.max(1, Math.floor((c.exp - Date.now()) / 1000));
-    if (c.tries >= CODE_TRIES) cache.remove(ck); else cache.put(ck, JSON.stringify(c), left);
+    // a right code is used up at once; a wrong one uses a try, and the last wrong try throws the code away
+    if (right || c.tries >= CODE_TRIES) cache.remove(ck);
+    else cache.put(ck, JSON.stringify(c), Math.max(1, Math.floor((c.exp - Date.now()) / 1000)));
+  } finally { lock.releaseLock(); }
+  if (!right) {
     Utilities.sleep(500);
     throw new Error(c.tries >= CODE_TRIES ? 'toomany' : 'badcode');
   }
-  cache.remove(ck);
   var token = newSession_(email, device);
   joinInvites_(email);
   try { touchPerson_(email); } catch (err) { console.error('touchPerson: ' + err.message); }
@@ -246,5 +252,14 @@ function writeAs_(from, vote) {
   // View only travellers can vote but not send requests or expenses; viewers (not travelling) can do neither
   if (ACCESS && ACCESS.kind === 'session' && (ACCESS.role === 'Viewer' || (ACCESS.role === 'View only' && !vote))) throw new Error('viewonly');
   if (ACCESS && ACCESS.kind === 'session' && ACCESS.name) return ACCESS.name;
+  // signed in but no "Who are you?" name yet: the page sends the name to write as, so it must not be a name another
+  // member of the trip already has, or they could vote, tick or send as that person (code review, JY 7 Dec 2026).
+  // Trip-PIN phones have no one to check against: the PIN is shared, and the name is the only "who" there is.
+  if (ACCESS && ACCESS.kind === 'session' && ACCESS.trip) {
+    var want = String(from == null ? '' : from).replace(/\s+/g, ' ').trim();
+    if (want && tripRows_(ACCESS.trip).some(function (m) {
+      return String(m.Status) !== 'Removed' && String(m.Name || '') === want && normEmail_(m.Email) !== ACCESS.email;
+    })) throw new Error('taken');
+  }
   return from;
 }

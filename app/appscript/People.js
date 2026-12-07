@@ -41,6 +41,17 @@ function sheetLayout_(sheetId) {
 /** What the page needs to know about a layout's limits: max travellers and max groups (0 = no limit). */
 function layoutLimits_(L) { return { max: L.max, groups: L.groups, open: L.open }; }
 
+/**
+ * Text typed by a person that the app writes into an expense sheet as if typed there (USER_ENTERED, so numbers and
+ * dates work): a leading = + - or @ would make it a formula (code review, JY 7 Dec 2026). Such a name is refused with
+ * 'badname' so the person sees why (JY 7 Dec 2026: flag it, don't change it quietly). Returns the text trimmed.
+ */
+function sheetText_(s) {
+  var t = String(s == null ? '' : s).trim();
+  if (/^[=+\-@]/.test(t)) throw new Error('badname');
+  return t;
+}
+
 function cleanLabel_(s) { return String(s || '').replace(/[^A-Za-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 12); }
 
 /** "Jia Yi Lee" -> "JYL", "Kat" -> "KA". */
@@ -58,7 +69,7 @@ function cleanPerson_(p) {
   var label = cleanLabel_(p.label) || labelFrom_(name);
   if (!name && label) name = label;
   if (!name || !label) throw new Error('badpeople');
-  return { name: name, label: label, group: String(p.group || '').replace(/\s+/g, ' ').trim().slice(0, 20), email: normEmail_(p.email) };
+  return { name: name, label: label, group: sheetText_(String(p.group || '').replace(/\s+/g, ' ').trim()).slice(0, 20), email: normEmail_(p.email) };
 }
 
 /**

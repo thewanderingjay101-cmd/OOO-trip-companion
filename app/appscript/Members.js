@@ -11,7 +11,8 @@
  * Later tasks (sign-in, organiser tools, votes, profiles) build on these helpers.
  *
  * Tabs and columns are matched by name. New tabs are only ever added; existing tabs, columns and rows
- * are never moved, cleared or rebuilt.
+ * are never moved, cleared or rebuilt. The one exception: pruneSessions_ deletes Sessions rows that ended
+ * more than a week ago.
  */
 var MEMBERS_TABS = {
   'People': ['Email', 'Name', 'Created', 'Last seen', 'Status'],
@@ -250,13 +251,58 @@ function checkSession_(token) {
   return s;
 }
 
-/** Ends a session now (sign out). */
+/** Ends a session now (sign out). Under the script lock, so pruneSessions_ can't move the row between read and write. */
 function endSession_(token) {
   var h = tokenHash_(token);
-  membersRows_('Sessions').forEach(function (r) {
-    if (r['Token hash'] === h) membersUpdate_('Sessions', r._row, { 'Expires': new Date().toISOString() });
+  withScriptLock_(function () {
+    membersRows_('Sessions').forEach(function (r) {
+      if (r['Token hash'] === h) membersUpdate_('Sessions', r._row, { 'Expires': new Date().toISOString() });
+    });
   });
   CacheService.getScriptCache().put('sess-' + h, 'none', SESSION_CACHE_SECONDS);
+}
+
+/** Runs fn under the script lock, taking it only if this run doesn't already hold it. */
+function withScriptLock_(fn) {
+  var lock = LockService.getScriptLock();
+  if (lock.hasLock && lock.hasLock()) return fn();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/**
+ * Deletes Sessions rows that ended more than SESSION_PRUNE_DAYS ago (code review part 3, 7 Dec 2026), so the tab
+ * read on every uncached session check stays small. The one place rows are ever deleted from the Members sheet:
+ * only these old rows, newest last, under the script lock; everything that writes a Sessions row by number
+ * (endSession_, endAllSessions_) takes the same lock. Run by the daily cleanBookings trigger. Returns rows deleted.
+ */
+var SESSION_PRUNE_DAYS = 7;
+var SESSION_PRUNE_MAX = 2000;
+function pruneSessions_() {
+  var cutoff = Date.now() - SESSION_PRUNE_DAYS * 864e5;
+  return withScriptLock_(function () {
+    var rows = membersRows_('Sessions').filter(function (r) {
+      var t = new Date(r.Expires).getTime();
+      return r['Token hash'] && isFinite(t) && t < cutoff;
+    }).map(function (r) { return r._row; }).slice(0, SESSION_PRUNE_MAX);
+    if (!rows.length) return 0;
+    var id = membersId_(true);
+    var tab = (Sheets.Spreadsheets.get(id, { fields: 'sheets.properties' }).sheets || [])
+      .filter(function (s) { return s.properties.title === 'Sessions'; })[0];
+    if (!tab) return 0;
+    // runs of neighbouring rows, last run first, so earlier row numbers stay right while deleting
+    rows.sort(function (a, b) { return a - b; });
+    var runs = [];
+    rows.forEach(function (r) {
+      var last = runs[runs.length - 1];
+      if (last && last.end === r - 1) last.end = r; else runs.push({ start: r, end: r });
+    });
+    runs.reverse();
+    Sheets.Spreadsheets.batchUpdate({ requests: runs.map(function (x) {
+      return { deleteDimension: { range: { sheetId: tab.properties.sheetId, dimension: 'ROWS', startIndex: x.start - 1, endIndex: x.end } } };
+    }) }, id);
+    return rows.length;
+  });
 }
 
 /* ---------- Error log ----------

@@ -28,6 +28,15 @@ var CACHE_SECONDS = 60;
 var LAST_GOOD_SECONDS = 21600;  // last good copy of each trip (6 h, the cache maximum): shown at once while a fresh read runs
 var MAX_FAILS = 20;          // wrong PINs allowed per trip per 10 minutes, across everyone
 var LOCK_SECONDS = 600;
+// The long lock (code review, JY 7 Dec 2026): 20 wrong PINs every 10 minutes still let someone try all 10,000 PINs of a
+// trip in about 3 days. Now LOCKOUTS_BEFORE_LONG lockouts within 6 hours lock that trip's PIN entry for LONG_LOCK_HOURS
+// and email its organiser (or ADMIN_EMAIL). The plain link (one shared counter for every trip) locks for
+// ANY_LONG_LOCK_HOURS instead, because there it stops new phones joining every PIN trip. Phones that already hold a
+// trip's key, and people who sign in by email, are never locked out. Stored as script property LOCK_<counter> = the
+// time it ends (cleared once it has ended), because the cache can't keep anything longer than 6 hours.
+var LOCKOUTS_BEFORE_LONG = 3;
+var LONG_LOCK_HOURS = 24;
+var ANY_LONG_LOCK_HOURS = 6;
 var MAX_SAVED = 30;          // saved trip keys a device may send in one call
 // Home Screen keys (code review, JY 6 Dec 2026): a key is an HMAC of the trip and its PIN with a secret only the backend
 // knows (script property KEY_SECRET, made by the backend itself), 32 characters. Keys made before this were a plain
@@ -189,6 +198,8 @@ function sweepSnaps_(trips, props, cache) {
     var byKey = {}, today = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd'), store = null;
     trips.forEach(function (t) { byKey[t.key] = t; });
     Object.keys(props).forEach(function (name) {
+      // ended long locks (LOCK_<counter>, see LONG_LOCK_HOURS) go too
+      if (/^LOCK_/.test(name) && !(Number(props[name]) > Date.now())) { (store = store || PropertiesService.getScriptProperties()).deleteProperty(name); return; }
       var m = /^SNAP_(.+)$/.exec(name);
       if (!m) return;
       var t = byKey[m[1]];
@@ -329,8 +340,8 @@ var API_FNS = {
 };
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
-var API_CODES = ['signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
-  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
+var API_CODES = ['lockedlong', 'signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
+  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'badname', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
   'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff'];  // credit abuse review, 26 Nov 2026
 
 function doPost(e) {
@@ -426,6 +437,65 @@ function failAdd_(key) {
   cache.put(key, (n + 1) + '|' + until, Math.max(1, Math.ceil((until - now) / 1000)));
 }
 
+/**
+ * Counts one try before it is checked, under the script lock, so tries sent at the same moment can't all slip in
+ * before any of them is counted (code review, JY 7 Dec 2026). Returns the count with this try (1 to MAX_FAILS), or 0
+ * when the window is used up (the try is refused and not counted). A try that turns out right is given back (failUndo_).
+ */
+function failTry_(key) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('busy');
+  try {
+    if (failCount_(key) >= MAX_FAILS) return 0;
+    failAdd_(key);
+    return failCount_(key);
+  } finally { lock.releaseLock(); }
+}
+function failUndo_(key) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  try {
+    var cache = CacheService.getScriptCache(), v = String(cache.get(key) || '').split('|');
+    var n = Number(v[0]) || 0, until = Number(v[1]) || 0, now = Date.now();
+    if (n > 0 && until > now) cache.put(key, (n - 1) + '|' + until, Math.max(1, Math.ceil((until - now) / 1000)));
+  } finally { lock.releaseLock(); }
+}
+
+/** Whether the counter is under a long lock (script property LOCK_<key>); an ended one is cleared. */
+function longLocked_(key) {
+  var props = PropertiesService.getScriptProperties(), until = Number(props.getProperty('LOCK_' + key) || 0);
+  if (!until) return false;
+  if (until > Date.now()) return true;
+  try { props.deleteProperty('LOCK_' + key); } catch (err) { /* cleared next time */ }
+  return false;
+}
+
+/**
+ * Called once when a wrong try uses up a 10-minute window. Counts the lockout; the LOCKOUTS_BEFORE_LONG-th within
+ * 6 hours starts the long lock and emails the trip's organiser (or ADMIN_EMAIL for the plain link). Never throws.
+ */
+function lockedOut_(key, trip) {
+  try {
+    var cache = CacheService.getScriptCache(), ck = 'lockouts-' + key, v = String(cache.get(ck) || '').split('|');
+    var n = Number(v[0]) || 0, until = Number(v[1]) || 0, now = Date.now();
+    if (!(until > now)) { n = 0; until = now + 21600 * 1000; }
+    n++;
+    if (n < LOCKOUTS_BEFORE_LONG) { cache.put(ck, n + '|' + until, Math.max(1, Math.ceil((until - now) / 1000))); return; }
+    cache.remove(ck);
+    var hours = trip ? LONG_LOCK_HOURS : ANY_LONG_LOCK_HOURS;
+    PropertiesService.getScriptProperties().setProperty('LOCK_' + key, String(now + hours * 3600 * 1000));
+    var admin = normEmail_(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL'));
+    var to = (trip && trip.organiser) || admin;
+    if (!to) return;
+    sendEmail_({ to: to, kind: 'lockout', trip: trip ? trip.key : '',
+      subject: trip ? 'PIN entry for ' + trip.name + ' is paused for ' + hours + ' hours' : 'PIN entry on the plain app link is paused for ' + hours + ' hours',
+      text: (trip ? 'Someone typed a wrong PIN for ' + trip.name : 'Someone typed wrong PINs on the plain app link (no trip named)') + ' ' +
+        (MAX_FAILS * LOCKOUTS_BEFORE_LONG) + ' times in a few hours, so typing a PIN ' + (trip ? 'for this trip ' : '') + 'is paused for ' + hours + ' hours.\n\n' +
+        'Phones that have already opened the trip, and people who sign in with their email, can still get in.' +
+        (trip ? '\n\nIf this wasn\'t one of your travellers, think about moving the trip to email sign-in in Manage people, or changing its PIN.' : '') });
+  } catch (err) { console.error('lockedOut: ' + err.message); }
+}
+
 /** The backend's own secret for Home Screen keys (script property KEY_SECRET), made the first time it is needed. */
 var KEY_SECRET_ = null;
 function keySecret_() {
@@ -463,17 +533,33 @@ function legacyKey_(trip) {
 function keyOk_(trip, k) {
   k = String(k || '');
   if (k.length === 32 && k === deviceKey_(trip)) return true;
-  var fk = 'key-fails-' + trip.key, fails = failCount_(fk);
-  if (k.length === 24 && fails < MAX_FAILS && Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd') <= LEGACY_KEYS_UNTIL &&
-    k === legacyKey_(trip)) return true;
-  if (fails < MAX_FAILS) failAdd_(fk);
+  var fk = 'key-fails-' + trip.key;
+  if (k.length === 24 && Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd') <= LEGACY_KEYS_UNTIL) {
+    // an old-style key can be worked out from a PIN, so each one is counted before it is checked (failTry_)
+    if (!failTry_(fk)) return false;
+    if (k === legacyKey_(trip)) { failUndo_(fk); return true; }
+    return false;
+  }
+  if (failCount_(fk) < MAX_FAILS) failAdd_(fk);
   return false;
 }
 
 /** Throws 'setup', 'locked' or 'wrong' unless cred is the trip's PIN or its Home Screen key ('k:<key>'). */
 function checkAccess_(key, cred) {
   var trip = findTrip_(String(key || ''));
-  if (!trip) throw new Error('setup');
+  if (!trip) {
+    // a PIN or key for a trip that doesn't exist gets the same answer, delay and lockout as a wrong PIN for one that
+    // does, so trip keys can't be checked by guessing (code review, JY 7 Dec 2026). Sign-ins still get 'setup'.
+    var c1 = String(cred || '').trim();
+    if (c1 && c1.indexOf('s:') !== 0 && c1 !== 'demo') {
+      var fk1 = 'pin-fails-' + String(key || '').slice(0, 64);
+      if (longLocked_(fk1)) throw new Error('lockedlong');
+      if (c1.indexOf('k:') !== 0 && !failTry_(fk1)) throw new Error('locked');
+      Utilities.sleep(700);
+      throw new Error('wrong');
+    }
+    throw new Error('setup');
+  }
   ACCESS = null;
   var c0 = String(cred || '').trim();
   if (c0.indexOf('s:') === 0) return sessionAccess_(trip, c0);  // signed in (Auth.js)
@@ -488,14 +574,20 @@ function checkAccess_(key, cred) {
   var isKey = c.indexOf('k:') === 0;
   // the PIN lockout stops typed PINs only: a Home Screen key has its own lockout (keyOk_), so someone trying PINs
   // can't lock out the phones that already hold the trip
-  if (!isKey && failCount_(failKey) >= MAX_FAILS) throw new Error('locked');
+  var tryN = 0;
+  if (!isKey) {
+    if (longLocked_(failKey)) throw new Error('lockedlong');
+    tryN = failTry_(failKey);  // counted before it is checked, so tries sent at once can't slip past the limit
+    if (!tryN) throw new Error('locked');
+  }
   var ok = isKey ? keyOk_(trip, c.slice(2)) : c === String(trip.pin).trim();
   if (!ok) {
     // a wrong key counts towards the trip's separate key lockout (keyOk_), so a stale one never locks out PINs
-    if (!isKey) failAdd_(failKey);
+    if (tryN === MAX_FAILS) lockedOut_(failKey, trip);
     Utilities.sleep(700);
     throw new Error('wrong');
   }
+  if (tryN) failUndo_(failKey);
   ACCESS = { kind: isKey ? 'key' : 'pin', trip: trip.key };
   return trip;
 }
@@ -520,15 +612,17 @@ function savedTrips_(trips, saved) {
 
 /** Finds the trip a PIN belongs to (plain link, no trip named). Wrong PINs count towards one shared lockout. */
 function tripForPin_(trips, pin) {
-  var fails = failCount_('pin-fails-any');
-  if (fails >= MAX_FAILS) throw new Error('locked');
+  if (longLocked_('pin-fails-any')) throw new Error('lockedlong');
+  var tryN = failTry_('pin-fails-any');
+  if (!tryN) throw new Error('locked');
   var p = String(pin || '').trim();
   var hits = trips.filter(function (t) { return p && pinOpen_(t) && p === String(t.pin).trim(); });
   if (!hits.length) {
-    failAdd_('pin-fails-any');
+    if (tryN === MAX_FAILS) lockedOut_('pin-fails-any', null);
     Utilities.sleep(700);
     throw new Error('wrong');
   }
+  failUndo_('pin-fails-any');
   return pickTrip_(hits);  // trips sharing a PIN: open the current or next one of them
 }
 

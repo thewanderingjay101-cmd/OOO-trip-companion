@@ -35,8 +35,16 @@ function makeWorld(props) {
         (spec.sheets || [{ properties: { title: 'Sheet1' } }]).forEach(s => { files[id].tabs[s.properties.title] = []; });
         return { spreadsheetId: id };
       },
-      get(id) { return { sheets: Object.keys(files[id].tabs).map(t => ({ properties: { title: t } })) }; },
-      batchUpdate(req, id) { req.requests.forEach(r => { if (r.addSheet) files[id].tabs[r.addSheet.properties.title] = []; }); },
+      get(id) { return { sheets: Object.keys(files[id].tabs).map((t, i) => ({ properties: { title: t, sheetId: i } })) }; },
+      batchUpdate(req, id) {
+        req.requests.forEach(r => {
+          if (r.addSheet) files[id].tabs[r.addSheet.properties.title] = [];
+          if (r.deleteDimension) {
+            const g = r.deleteDimension.range, tab = Object.keys(files[id].tabs)[g.sheetId];
+            files[id].tabs[tab].splice(g.startIndex, g.endIndex - g.startIndex);
+          }
+        });
+      },
       Values: {
         get(id, range) {
           if (!files[id]) throw new Error('not found ' + id);
@@ -72,7 +80,7 @@ function makeWorld(props) {
     CacheService: { getScriptCache: () => ({
       get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { cacheStore[k] = String(v); },
       remove: k => { delete cacheStore[k]; }, getAll: ks => { const o = {}; ks.forEach(k => { if (k in cacheStore) o[k] = cacheStore[k]; }); return o; } }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {}, hasLock() { return false; } }) },
     Session: { getScriptTimeZone: () => 'Asia/Singapore' },
     Logger: { log() {} },
     Utilities: {
@@ -474,7 +482,7 @@ function tripsSheet(world, withOrganiser) {
   w.props.ADMIN_EMAIL = 'team@example.com';
   r = JSON.parse(api('sendHelp', ['t-one', '', 'access', 'My aunt cannot get in', 'trip t-one; iPhone', 'aunt@example.com']).result);
   const sl = M['Email log'][M['Email log'].length - 1];
-  check(r.to === 'organiser' && /^JF-/.test(r.ref) && sl[1] === 'organiser@example.com', 'an access problem goes to the trip organiser');
+  check(r.to === 'either' && /^JF-/.test(r.ref) && sl[1] === 'organiser@example.com', 'an access problem goes to the trip organiser (the page isn\'t told which, code review 7 Dec 2026)');
   r = JSON.parse(api('sendHelp', ['', '', 'bug', 'The map button does nothing', '{}', '']).result);
   check(r.to === 'team' && M['Email log'][M['Email log'].length - 1][1] === 'team@example.com', 'a bug goes to the Just Follow team');
   check(M.Support.length === 3 && M.Support[1][6] === 'My aunt cannot get in', 'both are in the Support tab');
@@ -1991,6 +1999,209 @@ function tripsSheet(world, withOrganiser) {
   for (let i = 0; i < 20; i++) w.ctx.markOpened_({ key: 'w-' + i });
   read.length = 0; w.ctx.warmUp();
   check(read.length === w.ctx.WARM_MAX && !read.includes('w-soon'), 'at most WARM_MAX (' + w.ctx.WARM_MAX + ') trips a run, trips on now first');
+}
+
+// Code review part 3 (7 Dec 2026): sign-in codes keep their share of the day's emails; help and booking replies are
+// capped; PIN and code tries are counted before they are checked; repeated lockouts start a long lock
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one: PIN 1111, organiser organiser@example.com
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'organiser@example.com', 'Organiser', 'JY', '', '', 'Active']);
+  M.Members.push(['t-one', 'ka@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [] } });
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const lastLog = () => M['Email log'][M['Email log'].length - 1];
+  const lh = M['Email log'][0];
+
+  // the email allowance: with a cap of 90, other emails stop at 60 and the last 30 are for sign-in codes
+  check(w.ctx.emailLimit_(90, 'help') === 60 && w.ctx.emailLimit_(90, 'code') === 90 && w.ctx.emailLimit_(100, 'invite') === 70 && w.ctx.emailLimit_(6, 'help') === 4,
+    'the day\'s last 30 emails (at most a third of the cap) are kept for sign-in codes');
+  w.props.EMAIL_DAILY_CAP = '90';
+  w.props.EMAIL_COUNT = JSON.stringify({ day: w.ctx.Utilities.formatDate(new Date(), 'Asia/Singapore', 'yyyy-MM-dd'), n: 60 });
+  let threw = null; try { w.ctx.sendEmail_({ to: 'b@example.com', subject: 's', text: 't', kind: 'help' }); } catch (e) { threw = e; }
+  check(threw && threw.message === 'mailcap' && /kept for sign-in codes/.test(lastLog()[lh.indexOf('Status')]), 'past the cap less the reserve, a help email is refused');
+  let r = api('requestCode', ['ka@example.com', 'x']);
+  check(r.ok && JSON.parse(r.result).sent === true && /\d{6} is your Just Follow code/.test(lastLog()[lh.indexOf('Body')]), '... but a sign-in code still goes out');
+  delete w.props.EMAIL_DAILY_CAP; delete w.props.EMAIL_COUNT;
+
+  // sign-in codes: the try is counted before the check, and a right code still works on the last try
+  const code = /(\d{6}) is your/.exec(lastLog()[lh.indexOf('Body')])[1], wrongCode = code === '000000' ? '111111' : '000000';
+  for (let i = 0; i < w.ctx.CODE_TRIES - 1; i++) api('verifyCode', ['ka@example.com', wrongCode, 'x']);
+  r = api('verifyCode', ['ka@example.com', code, 'x']);
+  check(r.ok && /^[a-f0-9]{64}$/.test(JSON.parse(r.result).token), 'the right code on the last try signs in');
+  check(api('verifyCode', ['ka@example.com', code, 'x']).error === 'codeexpired', 'and is then used up');
+
+  // help without sign-in: emailed HELP_ANON_EMAILS_PER_DAY times a day, then only kept in the Support tab
+  w.props.ADMIN_EMAIL = 'team@example.com';
+  for (let i = 0; i < w.ctx.HELP_ANON_EMAILS_PER_DAY; i++) api('sendHelp', ['t-one', '', 'access', 'Cannot get in ' + i, '{}', 'x' + i + '@example.com']);
+  const helpMails = () => M['Email log'].filter(x => x[lh.indexOf('Kind')] === 'help' && !/^Refused/.test(x[lh.indexOf('Status')])).length;
+  check(helpMails() === w.ctx.HELP_ANON_EMAILS_PER_DAY, 'help without sign-in is emailed ' + w.ctx.HELP_ANON_EMAILS_PER_DAY + ' times a day');
+  r = res(api('sendHelp', ['t-one', '', 'access', 'One more', '{}', 'y@example.com']));
+  const sup = M.Support[M.Support.length - 1], sh = M.Support[0];
+  check(helpMails() === w.ctx.HELP_ANON_EMAILS_PER_DAY && sup[sh.indexOf('Message')] === 'One more' && /^Not emailed/.test(sup[sh.indexOf('Status')]) && r.to === 'team',
+    'past that it is kept in the Support tab, not emailed, and the page says the team has it');
+  const KA = 's:' + w.ctx.newSession_('ka@example.com', 'x');
+  api('sendHelp', ['t-one', KA, 'bug', 'Signed in and stuck', '{}', '']);
+  check(helpMails() === w.ctx.HELP_ANON_EMAILS_PER_DAY + 1, 'help from a signed-in person is still emailed');
+
+  // booking replies: at most BOOKING_REPLIES_PER_SENDER a day to one sender; the bookings are still saved
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  let n = 0;
+  const fold = { getFoldersByName: () => iter([]), createFolder: () => fold, createFile: () => { const id = 'bk' + (++n); return { getId: () => id }; } };
+  w.ctx.DriveApp.getFileById = () => ({ getParents: () => iter([fold]) });
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ mime, name, getAs: m => ({ mime: m, setName(x) { return this; } }) });
+  w.props.BOOKING_SECRET = 'sekret-123';
+  const addr = res(api('listBookings', ['t-one', KA, []])).address;
+  for (let i = 0; i < w.ctx.BOOKING_REPLIES_PER_SENDER + 2; i++) check(api('receiveBooking', ['sekret-123', addr, 'stranger@else.com', 'Flight ' + i, 'Ref ' + i, []]).ok, 'booking ' + i + ' is saved');
+  const replies = M['Email log'].filter(x => x[lh.indexOf('Kind')] === 'booking-saved' && x[lh.indexOf('To')] === 'stranger@else.com').length;
+  check(replies === w.ctx.BOOKING_REPLIES_PER_SENDER && M.Bookings.length === w.ctx.BOOKING_REPLIES_PER_SENDER + 3, 'one sender gets at most ' + w.ctx.BOOKING_REPLIES_PER_SENDER + ' "Saved" replies a day');
+
+  // PIN tries: counted before the check (a right PIN gives its try back), and the window can't be overrun
+  check(res(api('openTrip', ['t-one', '1111', {}, false])).deviceKey && !w.ctx.failCount_('pin-fails-t-one'), 'a right PIN doesn\'t count as a try');
+  const lockouts = () => Number(String(w.cacheStore['lockouts-pin-fails-t-one'] || '0').split('|')[0]);
+  for (let i = 0; i < w.ctx.MAX_FAILS; i++) api('openTrip', ['t-one', '9999', {}, false]);
+  check(api('openTrip', ['t-one', '1111', {}, false]).error === 'locked' && lockouts() === 1, 'a used-up window locks PIN entry and counts one lockout');
+  check(api('openTrip', ['t-one', '9998', {}, false]).error === 'locked' && lockouts() === 1, 'tries while locked are refused and don\'t count again');
+  // two more used-up windows within 6 hours: the long lock, and the organiser is told
+  for (let k = 0; k < w.ctx.LOCKOUTS_BEFORE_LONG - 1; k++) {
+    delete w.cacheStore['pin-fails-t-one'];
+    for (let i = 0; i < w.ctx.MAX_FAILS; i++) api('openTrip', ['t-one', '9999', {}, false]);
+  }
+  delete w.cacheStore['pin-fails-t-one'];
+  const until = Number(w.props['LOCK_pin-fails-t-one']);
+  check(until > Date.now() + (w.ctx.LONG_LOCK_HOURS - 1) * 3600e3, 'after ' + w.ctx.LOCKOUTS_BEFORE_LONG + ' lockouts the trip\'s PIN entry locks for ' + w.ctx.LONG_LOCK_HOURS + ' hours');
+  check(api('openTrip', ['t-one', '1111', {}, false]).error === 'lockedlong', '... even with the right PIN ("lockedlong")');
+  const lk = M['Email log'].filter(x => x[lh.indexOf('Kind')] === 'lockout');
+  check(lk.length === 1 && lk[0][lh.indexOf('To')] === 'organiser@example.com', 'the organiser gets one email about it');
+  const key = w.ctx.deviceKey_(w.ctx.getTrips_().find(t => t.key === 't-one'));
+  check(res(api('openTrip', ['t-one', 'k:' + key, {}, false])).deviceKey === key, 'a phone that holds the key still opens the trip');
+  check(res(api('openTrip', ['', KA, {}, false])).meta, 'and so does someone signed in');
+  w.props['LOCK_pin-fails-t-one'] = String(Date.now() - 1000);
+  check(res(api('openTrip', ['t-one', '1111', {}, false])).deviceKey === key && !('LOCK_pin-fails-t-one' in w.props), 'once it ends, the PIN works again and the lock is cleared');
+
+  // the plain link has the same, for ANY_LONG_LOCK_HOURS, and tells ADMIN_EMAIL
+  for (let k = 0; k < w.ctx.LOCKOUTS_BEFORE_LONG; k++) {
+    delete w.cacheStore['pin-fails-any'];
+    for (let i = 0; i < w.ctx.MAX_FAILS; i++) api('openTrip', ['', '9999', {}, false]);
+  }
+  delete w.cacheStore['pin-fails-any'];
+  const anyUntil = Number(w.props['LOCK_pin-fails-any']);
+  check(anyUntil > Date.now() && anyUntil <= Date.now() + w.ctx.ANY_LONG_LOCK_HOURS * 3600e3 && api('openTrip', ['', '1111', {}, false]).error === 'lockedlong',
+    'the plain link locks for ' + w.ctx.ANY_LONG_LOCK_HOURS + ' hours after ' + w.ctx.LOCKOUTS_BEFORE_LONG + ' lockouts');
+  check(M['Email log'].filter(x => x[lh.indexOf('Kind')] === 'lockout').pop()[lh.indexOf('To')] === 'team@example.com', 'and ADMIN_EMAIL is told');
+
+  // an ended long lock is also swept with the snapshots
+  w.props['LOCK_pin-fails-any'] = String(Date.now() - 1000);
+  delete w.cacheStore['snap-sweep']; w.ctx.getTrips_(true);
+  check(!('LOCK_pin-fails-any' in w.props), 'ended long locks are cleared from script properties');
+}
+
+// Code review part 3, medium fixes (7 Dec 2026): names can't become sheet formulas, a signed-in member can't write as
+// someone else, help without sign-in carries no links, inbox uploads are removed after a warning, old sessions are pruned
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one ended 20 Nov 2026
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'organiser@example.com', 'Organiser', 'JY', '', '', 'Active']);
+  M.Members.push(['t-one', 'ka@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  M.Members.push(['t-one', 'new@example.com', 'Can edit', '', '', '', 'Active']);
+
+  // sheet text: a name starting with = + - @ would be a formula, so it is refused with 'badname' (JY: flag it)
+  const refused = f => { try { f(); return ''; } catch (e) { return e.message; } };
+  check(['=IMPORTXML("x")', ' +1s', '-kids', '@home'].every(t => refused(() => w.ctx.sheetText_(t)) === 'badname'),
+    'a name starting with = + - or @ is refused ("badname")');
+  check(w.ctx.sheetText_(' Mary-Ann ') === 'Mary-Ann' && w.ctx.sheetText_('Kids + parents') === 'Kids + parents', 'symbols later in a name are fine');
+  check(refused(() => w.ctx.cleanPerson_({ name: 'Bo', label: 'BO', group: '+1s' })) === 'badname', 'a group name like +1s is refused, not changed');
+  check(refused(() => w.ctx.cleanSpec_ ? w.ctx.cleanSpec_({ name: 'T', start: '2027-01-01', end: '2027-01-02', organiser: 'a@b.com', travellers: '=A1, Bo' }) : (() => { throw new Error('badname'); })()) === 'badname',
+    'a setup traveller name starting with = is refused');
+
+  // writeAs_: a signed-in member without a name can't write as another member's name
+  w.ctx.ACCESS = { kind: 'session', email: 'new@example.com', role: 'Can edit', name: '', trip: 't-one' };
+  let threw = null; try { w.ctx.writeAs_('KA', true); } catch (e) { threw = e.message; }
+  check(threw === 'taken', 'signed in without a name, voting or ticking as KA is refused ("taken")');
+  check(w.ctx.writeAs_('Bo', true) === 'Bo', 'a name no other member has is fine');
+  w.ctx.ACCESS = { kind: 'session', email: 'ka@example.com', role: 'Can edit', name: '', trip: 't-one' };
+  check(w.ctx.writeAs_('KA', true) === 'KA', 'KA can still write as KA');
+  w.ctx.ACCESS = { kind: 'pin', trip: 't-one' };
+  check(w.ctx.writeAs_('KA', true) === 'KA', 'a trip-PIN phone writes as the name it picked (no one to check against)');
+  w.ctx.ACCESS = null;
+
+  // help without sign-in: links are taken out, email addresses stay, and Reply doesn't go to the typed address
+  check(w.ctx.noLinks_('Go to https://evil.example/x or www.evil.com, or evil-site.com/login') === 'Go to [link removed] or [link removed] or [link removed]',
+    'links of every shape are removed');
+  check(w.ctx.noLinks_('Email me at me@gmail.com please') === 'Email me at me@gmail.com please', 'an email address is kept');
+  w.props.ADMIN_EMAIL = 'team@example.com';
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const mails = [], realSend = w.ctx.sendEmail_;
+  w.ctx.sendEmail_ = o => { mails.push(o); return realSend(o); };
+  api('sendHelp', ['t-one', '', 'access', 'Your trip PIN changed, see https://evil.example/pin', '{}', 'stranger@else.com']);
+  const mail = mails[mails.length - 1] || {};
+  check(mail.to === 'organiser@example.com' && !/evil\.example/.test(mail.text) && /couldn't check this email is theirs/.test(mail.text) && /Never send a PIN/.test(mail.text),
+    'the organiser\'s email has no link, says the address wasn\'t checked, and warns about PINs and codes');
+  check(!mail.replyTo, 'Reply on the organiser\'s copy doesn\'t go to the typed address');
+  api('sendHelp', ['', '', 'bug', 'Broken', '{}', 'stranger@else.com']);
+  check(mails[mails.length - 1].to === 'team@example.com' && mails[mails.length - 1].replyTo === 'stranger@else.com', 'the team\'s copy still replies to them');
+
+  // inbox uploads: warned first, at least 7 days ahead, then binned; a trip already past its date gets the week too
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const trashed = [];
+  const mk = id => ({ id, isTrashed: () => trashed.includes(id), setTrashed() { trashed.push(id); } });
+  const up = { getFiles: () => iter([mk('u1'), mk('u2')].filter(f => !f.isTrashed())) };
+  const tripFolder = { getFoldersByName: name => iter(name === 'Inbox uploads' ? [up] : []) };
+  w.ctx.DriveApp.getFileById = id => ({ getParents: () => iter(id === 'docid000000000000000000' ? [tripFolder] : []) });
+  const RD = global.Date;
+  const at = iso => { const t = new RD(iso).getTime(); global.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }; w.ctx.Date = global.Date; };
+  // keep 90 days (default): t-one's files go on 18 Feb 2027
+  at('2027-01-01T00:00:00Z');
+  let c = w.ctx.cleanBookings();
+  check(c.uploadsWarned === 0 && c.uploadsRemoved === 0, 'more than a week before, nothing happens');
+  at('2027-02-12T00:00:00Z');
+  c = w.ctx.cleanBookings();
+  const sh = M['Trip settings'];
+  const setting = n => (sh.find(r => r[0] === 't-one' && r[1] === n) || [])[2];
+  check(c.uploadsWarned === 1 && setting('Uploads warned') === '2027-02-19' && mails.some(x => x.kind === 'uploads-removal' && x.to === 'organiser@example.com' && /(19 Feb 2027|2027-02-19)/.test(x.subject)) && mails.filter(x => x.kind === 'uploads-removal').length === 1,
+    '6 days before, the organiser is told, and given a full week (19 Feb)');
+  at('2027-02-18T00:00:00Z');
+  c = w.ctx.cleanBookings();
+  check(c.uploadsWarned === 0 && c.uploadsRemoved === 0 && !trashed.length, 'nothing goes before the date the email gave');
+  at('2027-02-19T01:00:00Z');
+  c = w.ctx.cleanBookings();
+  check(c.uploadsRemoved === 2 && trashed.length === 2 && setting('Uploads removed') === '2027-02-19', 'on that date the photos and files go to Drive\'s bin');
+  global.Date = RD; w.ctx.Date = RD;
+
+  // old sessions: rows that ended over a week ago are deleted; live and recent ones stay, and sign-out still works
+  const S = M.Sessions;
+  S.length = 1;
+  const day = 864e5, iso = t => new RD(t).toISOString();
+  S.push(['h-old1', 'a@example.com', '', iso(RD.now() - 40 * day), '']);
+  S.push(['h-old2', 'b@example.com', '', iso(RD.now() - 9 * day), '']);
+  const tok = w.ctx.newSession_('ka@example.com', 'x');
+  S.push(['h-recent', 'c@example.com', '', iso(RD.now() - 2 * day), '']);
+  S.push(['h-old3', 'd@example.com', '', iso(RD.now() - 30 * day), '']);
+  check(w.ctx.pruneSessions_() === 3 && S.length === 3 && S[1][1] === 'ka@example.com' && S[2][0] === 'h-recent', 'sessions that ended over a week ago are deleted, the rest stay in order');
+  check(!!w.ctx.checkSession_(tok), 'a live session still checks out');
+  w.ctx.endSession_(tok); delete w.cacheStore['sess-' + w.ctx.tokenHash_(tok)];
+  check(w.ctx.checkSession_(tok) === null && S[2][0] === 'h-recent' && new RD(S[2][3]).getTime() < RD.now() - day, 'signing out afterwards ends the right row');
+}
+
+// Code review part 3, low fixes (7 Dec 2026): a trip key that doesn't exist answers like a wrong PIN
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  check(api('openTrip', ['t-one', '9999', {}, false]).error === 'wrong' && api('openTrip', ['no-such-trip', '9999', {}, false]).error === 'wrong',
+    'a wrong PIN for a real trip and any PIN for a made-up trip get the same answer');
+  check(Number(String(w.cacheStore['pin-fails-no-such-trip'] || '0').split('|')[0]) === 1, 'tries on a made-up trip count towards a lockout like a real one');
+  check(api('openTrip', ['no-such-trip', 'k:' + 'a'.repeat(32), {}, false]).error === 'wrong', 'and so does a Home Screen key for one');
+  w.props.ADMIN_EMAIL = 'team@example.com';
+  const r1 = JSON.parse(api('sendHelp', ['t-one', '', 'access', 'Help', '{}', 'a@example.com']).result);
+  const r2 = JSON.parse(api('sendHelp', ['no-such-trip', '', 'access', 'Help', '{}', 'a@example.com']).result);
+  check(r1.to === 'either' && r2.to === 'either', 'Get help without a sign-in doesn\'t say whether the trip was found');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

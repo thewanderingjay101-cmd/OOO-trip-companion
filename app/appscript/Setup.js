@@ -149,7 +149,7 @@ function cleanSpec_(spec, L) {
     access: spec.access === 'pin' ? 'pin' : 'signin',
     pin: String(spec.pin || '').trim(),
     travellers: (Array.isArray(spec.travellers) ? spec.travellers : String(spec.travellers || '').split(/[,\n]+/))
-      .map(function (t) { return String(t).replace(/\s+/g, ' ').trim().slice(0, 20); }).filter(Boolean)
+      .map(function (t) { return sheetText_(String(t).replace(/\s+/g, ' ').trim()).slice(0, 20); }).filter(Boolean)
   };
   var ok = s.name && /^\d{4}-\d\d-\d\d$/.test(s.start) && /^\d{4}-\d\d-\d\d$/.test(s.end) && s.end >= s.start &&
     tripDays_(s.start, s.end).length <= SETUP_MAX_DAYS && s.organiser && /^[A-Z]{3}$/.test(s.currency) && /^[A-Z]{3}$/.test(s.local) &&
