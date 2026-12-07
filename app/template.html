@@ -3797,7 +3797,10 @@ function startApp(DATA) {
     var cur = local && state.cur === local ? local : base, k = cur === base ? 1 : rate;
     var dec = 2; try { dec = new Intl.NumberFormat('en', { style: 'currency', currency: cur }).resolvedOptions().maximumFractionDigits; } catch (e) {}
     return { base: base, local: local, rate: rate, cur: cur,
+      k: k, dec: dec,
       m: function (n) { return (n * k).toLocaleString('en-SG', { minimumFractionDigits: dec, maximumFractionDigits: dec }); },
+      // an amount already in the shown currency (no conversion)
+      fix: function (n) { return n.toLocaleString('en-SG', { minimumFractionDigits: dec, maximumFractionDigits: dec }); },
       fmtIn: function (v, c) {
         var dd = 2; try { dd = new Intl.NumberFormat('en', { style: 'currency', currency: c }).resolvedOptions().maximumFractionDigits; } catch (e) {}
         return v.toLocaleString('en-SG', { minimumFractionDigits: dd, maximumFractionDigits: dd });
@@ -3820,6 +3823,34 @@ function startApp(DATA) {
     return mine ? '<span class="y">You ' + M.m(mine.owes) + '</span>' : '<span class="y no">Not you</span>';
   }
   function involves(x, name) { return sameName(x.paid_by, name) || !!splitOf(x, name); }
+  // "Only mine" (JY 7 Dec 2026): the expenses with a part for you, i.e. the rows marked "You ..." rather than "Not you".
+  // Paying for someone else's thing doesn't make it yours; a settlement counts when you paid it or it was paid to you.
+  function isMine(x, name) {
+    if (!x.split) return sameName(x.paid_by, name);
+    if (isSettle(x)) return sameName(x.paid_by, name) || !!splitOf(x, name);
+    var p = splitOf(x, name); return !!(p && (p.owes > 0 || p.share > 0));
+  }
+  // each person's part of one expense in the shown currency, rounded so the parts add up to the expense
+  // (the sheet rounds each part on its own, so 10.37 split two ways showed 5.19 + 5.19 = 10.38). Only when
+  // the gap is rounding (a cent or so per person); parts typed into the sheet are shown as they are.
+  function splitParts(x, sp, M) {
+    var f = Math.pow(10, M.dec), raw = sp.map(function (p) { return (p.owes || 0) * M.k; });
+    var given = raw.reduce(function (a, v) { return a + v; }, 0), whole = (x.sgd || 0) * M.k;
+    var parts = raw.map(function (v) { return Math.round(v * f) / f; });
+    var tot = sp.reduce(function (a, p) { return a + p.share; }, 0);
+    if (!whole || !tot || Math.abs(given - whole) > sp.length * M.k / 100 + 1e-9) return parts;
+    var target = Math.round(whole * f), exact = sp.map(function (p) { return whole * f * p.share / tot; });
+    var fl = exact.map(Math.floor), left = target - fl.reduce(function (a, v) { return a + v; }, 0);
+    // the leftover cents go to the biggest remainders; on a tie, to the people who owe the payer first
+    // (so what they owe matches the sheet's own rounding), then in sheet order
+    var order = sp.map(function (p, j) { return j; }).sort(function (a, b) {
+      var d = (exact[b] - fl[b]) - (exact[a] - fl[a]);
+      if (Math.abs(d) > 1e-9) return d;
+      return (sameName(sp[a].name, x.paid_by) ? 1 : 0) - (sameName(sp[b].name, x.paid_by) ? 1 : 0) || a - b;
+    });
+    for (var q = 0; q < left && q < order.length; q++) fl[order[q]] += 1;
+    return fl.map(function (v) { return v / f; });
+  }
   function txSheet(i) {
     var E = DATA.expenses || {}, x = (E.recent || [])[i];
     if (!x) return;
@@ -3831,17 +3862,28 @@ function startApp(DATA) {
     if (isSettle(x) && sp && sp.length) {
       h += '<p style="margin:0">' + esc(x.paid_by) + ' paid ' + esc(sp.map(function (p) { return p.name; }).join(', ')) + ' back. It counts towards balances, not towards trip spend.</p>';
     } else if (sp && sp.length) {
-      var tot = sp.reduce(function (a, p) { return a + p.share; }, 0), owed = sp.reduce(function (a, p) { return a + p.owes; }, 0);
+      var tot = sp.reduce(function (a, p) { return a + p.share; }, 0), parts = splitParts(x, sp, M), owed = parts.reduce(function (a, v) { return a + v; }, 0);
       var even = sp.every(function (p) { return p.share === sp[0].share; });
       h += '<div class="ex-head"><b>How it was split</b><span class="hint">' + (sp.length === 1 ? 'One person' : sp.length + ' ways, ' + (even ? 'equal shares' : 'by shares')) + '</span></div>' +
-        '<div class="sp-t" id="tx-split"><span class="h">Who</span><span class="h">Share</span><span class="h">Owes (' + esc(M.cur) + ')</span>' + sp.map(function (p) {
+        '<div class="sp-t" id="tx-split"><span class="h">Who</span><span class="h">Share</span><span class="h">Owes (' + esc(M.cur) + ')</span>' + sp.map(function (p, j) {
           var me = meOk() && sameName(p.name, state.me), cls = me ? ' class="me"' : '';
-          return '<span' + cls + '>' + esc(p.name) + (me ? ' (you)' : '') + (sameName(p.name, x.paid_by) ? ' · paid' : '') + '</span><span' + cls + '>' + p.share.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span' + cls + '>' + M.m(p.owes) + '</span>';
-        }).join('') + '<span class="tot">Total</span><span class="tot">' + tot.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span class="tot">' + M.m(owed) + '</span></div>';
+          return '<span' + cls + '>' + esc(p.name) + (me ? ' (you)' : '') + (sameName(p.name, x.paid_by) ? ' · paid' : '') + '</span><span' + cls + '>' + p.share.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span' + cls + '>' + M.fix(parts[j]) + '</span>';
+        }).join('') + '<span class="tot">Total</span><span class="tot">' + tot.toLocaleString('en-SG', { maximumFractionDigits: 2 }) + '</span><span class="tot">' + M.fix(owed) + '</span></div>';
       var out = travellers().filter(function (n) { return !sp.some(function (p) { return sameName(p.name, n); }); });
       if (out.length) h += '<p class="hint">Not in this one: ' + esc(out.join(', ')) + '</p>';
-      var payerIn = sp.some(function (p) { return sameName(p.name, x.paid_by); });
-      h += '<p class="hint">' + (payerIn ? esc(x.paid_by) + '\'s own part is what they spent on themselves. Everyone else owes ' + esc(x.paid_by) + ' their part.' : 'Everyone listed owes ' + esc(x.paid_by) + ' their part.') + '</p>';
+      // who owes whom for this one expense, in words (JY 7 Dec 2026: replaces a general note on how splits work)
+      var owers = [];
+      sp.forEach(function (p, j) { if (!sameName(p.name, x.paid_by) && parts[j] > 0) owers.push({ name: p.name, v: parts[j] }); });
+      var meN = meOk() ? state.me : '', iPaid = meN && sameName(x.paid_by, meN);
+      function who(n) { return meN && sameName(n, meN) ? 'You' : esc(n); }
+      var payer = iPaid ? 'you' : esc(x.paid_by || 'the payer'), sum = '';
+      if (!owers.length) sum = (iPaid ? 'You' : esc(x.paid_by)) + ' paid for this alone, so nobody owes anything for it.';
+      else if (owers.length === 1) sum = '<b>' + who(owers[0].name) + ' owe' + (who(owers[0].name) === 'You' ? '' : 's') + ' ' + payer + ' ' + M.fix(owers[0].v) + ' ' + esc(M.cur) + '</b> for this.';
+      else {
+        var mineO = owers.filter(function (o) { return meN && sameName(o.name, meN); })[0];
+        sum = (mineO ? '<b>You owe ' + payer + ' ' + M.fix(mineO.v) + ' ' + esc(M.cur) + '</b> for this. ' : '') + 'Together, ' + owers.length + ' people owe ' + payer + ' ' + M.fix(owers.reduce(function (a, o) { return a + o.v; }, 0)) + ' ' + esc(M.cur) + '.';
+      }
+      h += '<p style="margin:0">' + sum + ' It is already counted in Balances.</p>';
     } else {
       h += '<p class="hint">The split for this expense can\'t be shown. It is in the expense sheet.</p>';
     }
@@ -3945,15 +3987,17 @@ function startApp(DATA) {
     }).join('') : '<div class="empty-duck">' + DUCKS('one', 22) + '<p class="hint">Nothing logged yet. Smooth paddling so far.</p></div>') + '</div></section>';
 
     // Expenses list: newest first, 5 rows, then "Show all"
-    // each row opens its split (tx index into E.recent); "Only mine" keeps the rows this phone's name is in
+    // each row opens its split (tx index into E.recent); "Only mine" keeps the rows with a part for this phone's name (isMine)
     var tx = (E.recent || []).map(function (x, i) { return { x: x, i: i }; });
     if (tx.length) {
-      var canMine = meOk() && hasSplits(), mine = canMine && state.txMine;
-      if (mine) tx = tx.filter(function (r) { return involves(r.x, state.me); });
+      var allN = tx.length, canMine = meOk() && hasSplits(), mine = canMine && state.txMine;
+      // when every expense has a part for you, the filter would change nothing, so it isn't offered
+      if (canMine && tx.every(function (r) { return isMine(r.x, state.me); })) canMine = mine = false;
+      if (mine) tx = tx.filter(function (r) { return isMine(r.x, state.me); });
       var shown = state.txAll ? tx : tx.slice(0, 5), fmtIn = M.fmtIn;
       h += '<section class="section" id="tx-list"><div class="ex-head"><h3>Expenses</h3>' + (canMine ?
         '<div class="seg sm" role="group" aria-label="Which expenses"><button type="button" data-tx-mine="0" aria-pressed="' + !mine + '">All</button><button type="button" data-tx-mine="1" aria-pressed="' + mine + '">Only mine</button></div>' : '') + '</div>' +
-        '<p class="hint">Tap an expense to see how it was split.</p><div class="list">' + shown.map(function (r) {
+        '<p class="hint">' + (mine ? 'Showing the ' + tx.length + ' of ' + allN + ' expenses with a part for you. ' : '') + 'Tap an expense to see how it was split.</p><div class="list">' + shown.map(function (r) {
         var x = r.x, c = String(x.currency || base).toUpperCase(), same = c === cur;
         var amt = same ? fmtIn(x.amount, c) : m(x.sgd || (c === base ? x.amount : 0));
         var sub = [String(x.date || '').replace(/\s\d{4}$/, ''), x.category, x.paid_by ? 'paid by ' + x.paid_by : ''].filter(Boolean).join(' · ');
