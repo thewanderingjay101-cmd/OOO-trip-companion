@@ -348,11 +348,32 @@ function setBookingSettings(key, cred, who, keep, newAddress) {
 
 /**
  * Daily time-driven trigger (JY adds it once in each Apps Script project: Triggers > Add Trigger > cleanBookings >
- * Time-driven > Day timer). A week before a trip's files are due to go, emails its organiser; on the day, moves them
- * to Drive's bin (recoverable for 30 days) and marks the rows Removed. Returns {warned, removed}.
+ * Time-driven > Day timer). Three daily clean-ups, each kept apart so one failing doesn't stop the others:
+ * booking files (below), photos and files sent to the inbox (cleanUploads_) and old sign-ins (pruneSessions_).
+ * Returns {warned, removed, uploadsWarned, uploadsRemoved, sessions}.
  */
 function cleanBookings() {
-  var out = { warned: 0, removed: 0 }, today = new Date();
+  var out = { warned: 0, removed: 0, uploadsWarned: 0, uploadsRemoved: 0, sessions: 0 };
+  try { cleanBookingFiles_(out); } catch (err) { console.error('cleanBookings: ' + err.message); }
+  try { cleanUploads_(out); } catch (err) { console.error('cleanUploads: ' + err.message); }
+  try { out.sessions = pruneSessions_(); } catch (err) { console.error('pruneSessions: ' + err.message); }
+  return out;
+}
+
+/** The trip's organisers' emails (the Trips sheet's Organiser email if it has none in the Members sheet). */
+function organiserEmails_(trip) {
+  var to = tripRows_(trip.key).filter(function (m) { return m.Role === 'Organiser' && String(m.Status) !== 'Removed'; })
+    .map(function (m) { return normEmail_(m.Email); }).filter(function (e, i, all) { return e && all.indexOf(e) === i; });
+  if (!to.length && trip.organiser) to = [trip.organiser];
+  return to;
+}
+
+/**
+ * Booking files: a week before a trip's files are due to go, emails its organiser; on the day, moves them
+ * to Drive's bin (recoverable for 30 days) and marks the rows Removed.
+ */
+function cleanBookingFiles_(out) {
+  var today = new Date();
   var rows = membersRows_('Bookings').filter(function (b) { return String(b.Status) === 'Saved'; });
   if (!rows.length) return out;
   var byTrip = {};
@@ -376,8 +397,7 @@ function cleanBookings() {
     }
     var warned = bookingSetting_(trip, 'Bookings warned');
     if (left <= 7 && !(warned && String(warned.Value) === goesIso)) {
-      var to = tripRows_(key).filter(function (m) { return m.Role === 'Organiser' && String(m.Status) !== 'Removed'; }).map(function (m) { return normEmail_(m.Email); }).filter(Boolean);
-      if (!to.length && trip.organiser) to = [trip.organiser];
+      var to = organiserEmails_(trip);
       var sent = false;
       to.forEach(function (addr) {
         try {
@@ -391,6 +411,66 @@ function cleanBookings() {
       });
       if (sent) { setBookingSetting_(trip, 'Bookings warned', goesIso); out.warned++; }
     }
+  });
+  return out;
+}
+
+/** The trip's "Inbox uploads" folder if it has one (never makes it). */
+function findUploadFolder_(trip) {
+  var beside = trip.doc || trip.sheet;
+  if (!beside) return null;
+  var parents = DriveApp.getFileById(beside).getParents();
+  if (!parents.hasNext()) return null;
+  var found = parents.next().getFoldersByName(UPLOAD_FOLDER);
+  return found.hasNext() ? found.next() : null;
+}
+
+/**
+ * Photos and files sent to the trip inbox (code review part 3, 7 Dec 2026): kept as long as the trip's booking
+ * files ("Keep files after the trip": 30, 90 or 365 days, 90 if never set). Nothing goes without a warning: the
+ * organiser is emailed first, and the files go on the date that email gave, at least 7 days later (so trips that
+ * are already past their date get a week too). Files move to Drive's bin, recoverable for 30 days. The inbox
+ * keeps its rows; only the file links stop working. Trip settings rows: "Uploads warned" (the date given) and
+ * "Uploads removed".
+ */
+function cleanUploads_(out) {
+  var now = new Date(), todayIso = Utilities.formatDate(now, 'UTC', 'yyyy-MM-dd');
+  getTrips_(true).forEach(function (trip) {
+    try {
+      if (!trip.end || !(trip.doc || trip.sheet)) return;
+      var keep = bookingPrefs_(trip).keep;
+      var goes = new Date(trip.end + 'T12:00:00Z'); goes.setUTCDate(goes.getUTCDate() + keep);
+      if (!(goes.getTime() - now.getTime() <= 7 * 864e5)) return;  // not within a week of its date yet
+      var goesIso = Utilities.formatDate(goes, 'UTC', 'yyyy-MM-dd');
+      var w = bookingSetting_(trip, 'Uploads warned'), warned = w ? String(w.Value) : '';
+      var folder = findUploadFolder_(trip);
+      if (!folder) return;
+      var files = [], it = folder.getFiles();
+      while (it.hasNext()) { var f = it.next(); if (!f.isTrashed()) files.push(f); }
+      if (!files.length) return;
+      if (warned && warned >= goesIso) {
+        if (warned > todayIso) return;  // warned; the date given hasn't come yet
+        files.forEach(function (f) { try { f.setTrashed(true); } catch (err) { console.error('cleanUploads: ' + err.message); } });
+        setBookingSetting_(trip, 'Uploads removed', todayIso);
+        out.uploadsRemoved += files.length;
+        return;
+      }
+      // not warned for this date yet: tell the organiser, and give them at least a week
+      var due = new Date(Math.max(goes.getTime(), now.getTime() + 7 * 864e5));
+      var dueIso = Utilities.formatDate(due, 'UTC', 'yyyy-MM-dd'), dueText = Utilities.formatDate(due, 'UTC', 'd MMM yyyy');
+      var sent = false;
+      organiserEmails_(trip).forEach(function (addr) {
+        try {
+          sendEmail_({ to: addr, kind: 'uploads-removal', trip: trip.key, subject: trip.name + ': photos and files sent to the trip are removed on ' + dueText,
+            text: 'The ' + files.length + ' photo' + (files.length === 1 ? ' or file' : 's and files') + ' sent to ' + trip.name + "'s inbox (receipts, screenshots and the like) will be removed on " + dueText +
+              '. What the app read from them stays in the trip. To keep a copy, open the trip folder in Google Drive and save the "' + UPLOAD_FOLDER + '" folder before then. ' +
+              'To keep them longer, change "Keep files after the trip" in Manage people, or reply to ask us.',
+            button: { label: 'Open ' + trip.name, url: appUrl_() } });
+          sent = true;
+        } catch (err) { console.error('cleanUploads warning to ' + addr + ': ' + err.message); }
+      });
+      if (sent) { setBookingSetting_(trip, 'Uploads warned', dueIso); out.uploadsWarned++; }
+    } catch (err) { console.error('cleanUploads ' + trip.key + ': ' + err.message); }
   });
   return out;
 }

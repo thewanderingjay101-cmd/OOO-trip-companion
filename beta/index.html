@@ -2624,7 +2624,7 @@ function startApp(DATA) {
     if (!CAN_RUN || DATA.demo || !meOk()) return;
     callServer('setEntry', [window.__tripKey || META.key, window.__tripCred, state.me, field, value],
       function (json) { state.entry = JSON.parse(json); render(); },
-      function (err) { state.toast = (/viewonly/.test(String(err && err.message)) ? 'Viewers can\'t tick forms.' : "Couldn't save that. Try again.") + refT(err); render(); });
+      function (err) { var c = String(err && err.message); state.toast = /viewonly/.test(c) ? 'Viewers can\'t tick forms.' + refT(err) : /taken/.test(c) ? TAKEN_MSG : "Couldn't save that. Try again." + refT(err); render(); });
   }
   function entryClick(e) {
     var t = e.target.closest('[data-entry-fill]');
@@ -4414,12 +4414,15 @@ function startApp(DATA) {
     img.onerror = function () { URL.revokeObjectURL(url); asIs(); };
     img.src = url;
   }
+  // a signed-in member without a "Who are you?" name tried to write as another member's name (code review, 7 Dec 2026)
+  var TAKEN_MSG = 'That name belongs to someone else on the trip. Pick yours in Me.';
   function upErr(code) {
     if (/toobig/.test(code)) return 'That file is too big. Send something under 5 MB, or a screenshot of it.';
     if (/badfile/.test(code)) return 'Only photos and PDFs can be read.';
     if (/toomany/.test(code)) return 'That\'s 10 files today. Try again tomorrow, or type it in.';
     if (/readoff/.test(code)) return 'Photos aren\'t switched on for this trip yet. Type it in instead.';
     if (/viewonly/.test(code)) return 'View only people can\'t send requests.';
+    if (/taken/.test(code)) return TAKEN_MSG;
     if (/toolong/.test(code)) return TOOLONG;
     if (/busy/.test(code)) return 'Too many messages just now. Try again in a few minutes.';
     return 'Couldn\'t send that. Check your connection and try again.';
@@ -4732,7 +4735,7 @@ function startApp(DATA) {
     if (!meOk()) { goTab('me'); return; }
     callServer(fn, [window.__tripKey || META.key, window.__tripCred, id, state.me, choice],
       function (json) { state.votes = JSON.parse(json).votes || []; render(); },
-      function (err) { state.toast = /closed/.test(String(err && err.message || err)) ? 'That vote has closed.' : "Couldn't save your vote. Try again." + refT(err); votesLoading = false; loadVotes(); drawChat(); });
+      function (err) { var c = String(err && err.message || err); state.toast = /closed/.test(c) ? 'That vote has closed.' : /taken/.test(c) ? TAKEN_MSG : "Couldn't save your vote. Try again." + refT(err); votesLoading = false; loadVotes(); drawChat(); });
   }
   function renderGroup() {
     var h = votesSection() + overviewHtml(DATA.trip), names = travellers();

@@ -252,5 +252,14 @@ function writeAs_(from, vote) {
   // View only travellers can vote but not send requests or expenses; viewers (not travelling) can do neither
   if (ACCESS && ACCESS.kind === 'session' && (ACCESS.role === 'Viewer' || (ACCESS.role === 'View only' && !vote))) throw new Error('viewonly');
   if (ACCESS && ACCESS.kind === 'session' && ACCESS.name) return ACCESS.name;
+  // signed in but no "Who are you?" name yet: the page sends the name to write as, so it must not be a name another
+  // member of the trip already has, or they could vote, tick or send as that person (code review, JY 7 Dec 2026).
+  // Trip-PIN phones have no one to check against: the PIN is shared, and the name is the only "who" there is.
+  if (ACCESS && ACCESS.kind === 'session' && ACCESS.trip) {
+    var want = String(from == null ? '' : from).replace(/\s+/g, ' ').trim();
+    if (want && tripRows_(ACCESS.trip).some(function (m) {
+      return String(m.Status) !== 'Removed' && String(m.Name || '') === want && normEmail_(m.Email) !== ACCESS.email;
+    })) throw new Error('taken');
+  }
   return from;
 }

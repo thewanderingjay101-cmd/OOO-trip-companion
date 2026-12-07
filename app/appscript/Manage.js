@@ -211,11 +211,13 @@ function removePerson(key, cred, email) {
 function endAllSessions_(email) {
   email = normEmail_(email);
   var cache = CacheService.getScriptCache(), now = Date.now(), n = 0;
-  membersRows_('Sessions').forEach(function (r) {
-    if (normEmail_(r.Email) !== email || !(new Date(r.Expires).getTime() > now)) return;
-    membersUpdate_('Sessions', r._row, { 'Expires': new Date().toISOString() });
-    cache.put('sess-' + r['Token hash'], 'none', SESSION_CACHE_SECONDS);
-    n++;
+  withScriptLock_(function () {  // rows are written by number, so pruneSessions_ must not run in between
+    membersRows_('Sessions').forEach(function (r) {
+      if (normEmail_(r.Email) !== email || !(new Date(r.Expires).getTime() > now)) return;
+      membersUpdate_('Sessions', r._row, { 'Expires': new Date().toISOString() });
+      cache.put('sess-' + r['Token hash'], 'none', SESSION_CACHE_SECONDS);
+      n++;
+    });
   });
   return n;
 }

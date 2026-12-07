@@ -35,8 +35,16 @@ function makeWorld(props) {
         (spec.sheets || [{ properties: { title: 'Sheet1' } }]).forEach(s => { files[id].tabs[s.properties.title] = []; });
         return { spreadsheetId: id };
       },
-      get(id) { return { sheets: Object.keys(files[id].tabs).map(t => ({ properties: { title: t } })) }; },
-      batchUpdate(req, id) { req.requests.forEach(r => { if (r.addSheet) files[id].tabs[r.addSheet.properties.title] = []; }); },
+      get(id) { return { sheets: Object.keys(files[id].tabs).map((t, i) => ({ properties: { title: t, sheetId: i } })) }; },
+      batchUpdate(req, id) {
+        req.requests.forEach(r => {
+          if (r.addSheet) files[id].tabs[r.addSheet.properties.title] = [];
+          if (r.deleteDimension) {
+            const g = r.deleteDimension.range, tab = Object.keys(files[id].tabs)[g.sheetId];
+            files[id].tabs[tab].splice(g.startIndex, g.endIndex - g.startIndex);
+          }
+        });
+      },
       Values: {
         get(id, range) {
           if (!files[id]) throw new Error('not found ' + id);
@@ -72,7 +80,7 @@ function makeWorld(props) {
     CacheService: { getScriptCache: () => ({
       get: k => (k in cacheStore ? cacheStore[k] : null), put: (k, v) => { cacheStore[k] = String(v); },
       remove: k => { delete cacheStore[k]; }, getAll: ks => { const o = {}; ks.forEach(k => { if (k in cacheStore) o[k] = cacheStore[k]; }); return o; } }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {}, hasLock() { return false; } }) },
     Session: { getScriptTimeZone: () => 'Asia/Singapore' },
     Logger: { log() {} },
     Utilities: {
@@ -2089,6 +2097,92 @@ function tripsSheet(world, withOrganiser) {
   w.props['LOCK_pin-fails-any'] = String(Date.now() - 1000);
   delete w.cacheStore['snap-sweep']; w.ctx.getTrips_(true);
   check(!('LOCK_pin-fails-any' in w.props), 'ended long locks are cleared from script properties');
+}
+
+// Code review part 3, medium fixes (7 Dec 2026): names can't become sheet formulas, a signed-in member can't write as
+// someone else, help without sign-in carries no links, inbox uploads are removed after a warning, old sessions are pruned
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one ended 20 Nov 2026
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'organiser@example.com', 'Organiser', 'JY', '', '', 'Active']);
+  M.Members.push(['t-one', 'ka@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  M.Members.push(['t-one', 'new@example.com', 'Can edit', '', '', '', 'Active']);
+
+  // sheet text: a leading = + - @ can't start a formula
+  check(w.ctx.sheetText_('=IMPORTXML("x")') === 'IMPORTXML("x")' && w.ctx.sheetText_(' +-@=1+1') === '1+1' && w.ctx.sheetText_('Mary-Ann') === 'Mary-Ann',
+    'names written to the expense sheet lose a leading = + - @ (so they stay text)');
+  const p = w.ctx.cleanPerson_ ? w.ctx.cleanPerson_({ name: 'Bo', initials: 'BO', group: '=HYPERLINK("x")' }) : null;
+  check(!p || !/^=/.test(p.group), 'a group name can\'t start with =');
+
+  // writeAs_: a signed-in member without a name can't write as another member's name
+  w.ctx.ACCESS = { kind: 'session', email: 'new@example.com', role: 'Can edit', name: '', trip: 't-one' };
+  let threw = null; try { w.ctx.writeAs_('KA', true); } catch (e) { threw = e.message; }
+  check(threw === 'taken', 'signed in without a name, voting or ticking as KA is refused ("taken")');
+  check(w.ctx.writeAs_('Bo', true) === 'Bo', 'a name no other member has is fine');
+  w.ctx.ACCESS = { kind: 'session', email: 'ka@example.com', role: 'Can edit', name: '', trip: 't-one' };
+  check(w.ctx.writeAs_('KA', true) === 'KA', 'KA can still write as KA');
+  w.ctx.ACCESS = { kind: 'pin', trip: 't-one' };
+  check(w.ctx.writeAs_('KA', true) === 'KA', 'a trip-PIN phone writes as the name it picked (no one to check against)');
+  w.ctx.ACCESS = null;
+
+  // help without sign-in: links are taken out, email addresses stay, and Reply doesn't go to the typed address
+  check(w.ctx.noLinks_('Go to https://evil.example/x or www.evil.com, or evil-site.com/login') === 'Go to [link removed] or [link removed] or [link removed]',
+    'links of every shape are removed');
+  check(w.ctx.noLinks_('Email me at me@gmail.com please') === 'Email me at me@gmail.com please', 'an email address is kept');
+  w.props.ADMIN_EMAIL = 'team@example.com';
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const mails = [], realSend = w.ctx.sendEmail_;
+  w.ctx.sendEmail_ = o => { mails.push(o); return realSend(o); };
+  api('sendHelp', ['t-one', '', 'access', 'Your trip PIN changed, see https://evil.example/pin', '{}', 'stranger@else.com']);
+  const mail = mails[mails.length - 1] || {};
+  check(mail.to === 'organiser@example.com' && !/evil\.example/.test(mail.text) && /couldn't check this email is theirs/.test(mail.text) && /Never send a PIN/.test(mail.text),
+    'the organiser\'s email has no link, says the address wasn\'t checked, and warns about PINs and codes');
+  check(!mail.replyTo, 'Reply on the organiser\'s copy doesn\'t go to the typed address');
+  api('sendHelp', ['', '', 'bug', 'Broken', '{}', 'stranger@else.com']);
+  check(mails[mails.length - 1].to === 'team@example.com' && mails[mails.length - 1].replyTo === 'stranger@else.com', 'the team\'s copy still replies to them');
+
+  // inbox uploads: warned first, at least 7 days ahead, then binned; a trip already past its date gets the week too
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const trashed = [];
+  const mk = id => ({ id, isTrashed: () => trashed.includes(id), setTrashed() { trashed.push(id); } });
+  const up = { getFiles: () => iter([mk('u1'), mk('u2')].filter(f => !f.isTrashed())) };
+  const tripFolder = { getFoldersByName: name => iter(name === 'Inbox uploads' ? [up] : []) };
+  w.ctx.DriveApp.getFileById = id => ({ getParents: () => iter(id === 'docid000000000000000000' ? [tripFolder] : []) });
+  const RD = global.Date;
+  const at = iso => { const t = new RD(iso).getTime(); global.Date = class extends RD { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }; w.ctx.Date = global.Date; };
+  // keep 90 days (default): t-one's files go on 18 Feb 2027
+  at('2027-01-01T00:00:00Z');
+  let c = w.ctx.cleanBookings();
+  check(c.uploadsWarned === 0 && c.uploadsRemoved === 0, 'more than a week before, nothing happens');
+  at('2027-02-12T00:00:00Z');
+  c = w.ctx.cleanBookings();
+  const sh = M['Trip settings'];
+  const setting = n => (sh.find(r => r[0] === 't-one' && r[1] === n) || [])[2];
+  check(c.uploadsWarned === 1 && setting('Uploads warned') === '2027-02-19' && mails.some(x => x.kind === 'uploads-removal' && x.to === 'organiser@example.com' && /(19 Feb 2027|2027-02-19)/.test(x.subject)) && mails.filter(x => x.kind === 'uploads-removal').length === 1,
+    '6 days before, the organiser is told, and given a full week (19 Feb)');
+  at('2027-02-18T00:00:00Z');
+  c = w.ctx.cleanBookings();
+  check(c.uploadsWarned === 0 && c.uploadsRemoved === 0 && !trashed.length, 'nothing goes before the date the email gave');
+  at('2027-02-19T01:00:00Z');
+  c = w.ctx.cleanBookings();
+  check(c.uploadsRemoved === 2 && trashed.length === 2 && setting('Uploads removed') === '2027-02-19', 'on that date the photos and files go to Drive\'s bin');
+  global.Date = RD; w.ctx.Date = RD;
+
+  // old sessions: rows that ended over a week ago are deleted; live and recent ones stay, and sign-out still works
+  const S = M.Sessions;
+  S.length = 1;
+  const day = 864e5, iso = t => new RD(t).toISOString();
+  S.push(['h-old1', 'a@example.com', '', iso(RD.now() - 40 * day), '']);
+  S.push(['h-old2', 'b@example.com', '', iso(RD.now() - 9 * day), '']);
+  const tok = w.ctx.newSession_('ka@example.com', 'x');
+  S.push(['h-recent', 'c@example.com', '', iso(RD.now() - 2 * day), '']);
+  S.push(['h-old3', 'd@example.com', '', iso(RD.now() - 30 * day), '']);
+  check(w.ctx.pruneSessions_() === 3 && S.length === 3 && S[1][1] === 'ka@example.com' && S[2][0] === 'h-recent', 'sessions that ended over a week ago are deleted, the rest stay in order');
+  check(!!w.ctx.checkSession_(tok), 'a live session still checks out');
+  w.ctx.endSession_(tok); delete w.cacheStore['sess-' + w.ctx.tokenHash_(tok)];
+  check(w.ctx.checkSession_(tok) === null && S[2][0] === 'h-recent' && new RD(S[2][3]).getTime() < RD.now() - day, 'signing out afterwards ends the right row');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
