@@ -550,8 +550,8 @@ body.has-chat main { padding-bottom: calc(var(--tabbar-h) + var(--chat-h) + env(
 }
 .chat-hist[aria-current="page"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .chat-hist .badge {
-  position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
-  background: var(--persimmon); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+  position: absolute; top: 0; right: 0; width: 12px; height: 12px; border-radius: 6px; border: 2px solid var(--bg);
+  background: var(--persimmon);
 }
 .chat-box { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 4px 4px 4px 14px; }
 .chat-box textarea {
@@ -1677,7 +1677,7 @@ function startApp(DATA) {
   function renderSaved() {
     var L = savedLists(), f = state.svList === 'places' ? 'places' : 'food', list = L[f];
     var h = '<section class="dayhead"><h2>Saved for this trip</h2><div class="daymeta"><span class="meta">' + L.food.length + ' food</span><span class="meta">' +
-      L.places.length + (L.places.length === 1 ? ' place' : ' places') + '</span><button type="button" class="linkbtn" data-sv-back>Back to the days</button></div></section>';
+      L.places.length + (L.places.length === 1 ? ' place' : ' places') + '</span><button type="button" class="linkbtn" data-sv-back>' + (state.savedFrom === 'group' ? 'Back to Group' : state.savedFrom === 'bookings' ? 'Back to Bookings' : 'Back to the days') + '</button></div></section>';
     h += '<div class="seg" role="group" aria-label="Show">' + [['food', 'Saved Food Options'], ['places', 'Saved Places']].map(function (o) {
       return '<button type="button" data-svl="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + '</button>';
     }).join('') + '</div>';
@@ -1748,8 +1748,12 @@ function startApp(DATA) {
       function (err) { sheetClose(); state.toast = (/busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again.") + refT(err); render(); });
   }
   function savedClick(e) {
-    if (e.target.closest('#saved-btn')) { state.saved = !state.saved; render(); window.scrollTo(0, 0); return true; }
-    if (e.target.closest('[data-sv-back]')) { state.saved = false; render(); window.scrollTo(0, 0); return true; }
+    // the button shows on Group, Bookings and Plan (JY 7 Dec 2026); Saved opens under Plan, and closing it goes back to the tab it came from
+    if (e.target.closest('#saved-btn') && state.tab !== 'plan') { var from = state.tab; goTab('plan'); state.saved = true; state.savedFrom = from; render(); return true; }
+    if (e.target.closest('#saved-btn') || e.target.closest('[data-sv-back]')) {
+      if (state.saved && state.savedFrom) { goTab(state.savedFrom); return true; }
+      state.saved = !state.saved && !e.target.closest('[data-sv-back]'); render(); window.scrollTo(0, 0); return true;
+    }
     var l = e.target.closest('[data-svl]');
     if (l) { state.svList = l.getAttribute('data-svl'); render(); return true; }
     var o = e.target.closest('[data-swd]');
@@ -4067,13 +4071,15 @@ function startApp(DATA) {
   var DEMO_MSG = 'This is the demo trip, so nothing is sent. Sign in to your own trip to send requests.';
   // an unexpected server error carries a reference (JF-XXXXXX) that Get help sends along
   function refT(err) { return err && err.ref ? ' (Ref ' + err.ref + ')' : ''; }
+  // a question back to the sender that someone already replied to (a later row whose Re is this row): it waits on that reply, not on them
+  function answered(m) { return (state.inbox || []).some(function (x) { return x.re === m.row && x.row !== m.row; }); }
   // still open messages sent from this phone's name: the number on the clock button
   function openCount() {
     if (!state.inbox || !meOk()) return 0;
     // only what the person must act on (onboarding, JY 6 Dec 2026): a question back to them, or a read photo to check.
     // Waiting requests have the waiting bar; the clock stays the history and the way into the full list.
     return state.inbox.filter(function (m) {
-      if (m.from !== state.me || reqState(m)[1] !== 'ask') return false;
+      if (m.from !== state.me || reqState(m)[1] !== 'ask' || answered(m)) return false;
       var v = voteForRow(m.row); return !(v && v.status === 'Tie');
     }).length;
   }
@@ -4135,7 +4141,7 @@ function startApp(DATA) {
     else if (st[1] === 'wait') res = runningNow() ? 'Updating now.' : DATA.credits ? 'Waiting for Apply.' : 'Waiting for the organiser to apply it.';
     else if (st[1] === 'ask') res = m.reply || 'Your organiser has a question.';
     else if (st[1] === 'asking' && rowStatus(m) === 'drafting') res = m.reply || 'Writing the first draft of your plan. Usually 10 to 20 minutes.';
-    else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'Claude is on it. Usually 2 to 5 minutes.';
+    else if (st[1] === 'asking') res = isReading(m) && isReceipt(m) ? 'Reading the receipt. The expense shows here in 2 to 5 minutes. Nothing is logged until you check it.' : isReading(m) ? 'Reading it. What we found shows here in 2 to 5 minutes. Nothing changes until you send it.' : 'We\'re on it. Usually 2 to 5 minutes.';
     else if (isRead(m)) res = m.reply || 'Read.';
     else if (st[1] === 'no') res = m.reply || 'Not applied.';
     else if (st[1] === 'done') res = m.reply || (m.done ? 'Applied ' + m.done : 'Applied');
@@ -4201,7 +4207,7 @@ function startApp(DATA) {
     h += '<div class="seg' + (org ? ' seg4' : '') + '" role="group" aria-label="Show">' + segs.map(function (o) {
       return '<button type="button" data-req="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + ' · ' + o[2] + '</button>';
     }).join('') + '</div>';
-    if (f === 'everyone') h += '<p class="hint" style="margin:0 0 8px">Every request on the trip, newest first. Questions to Claude stay private to whoever asked.</p>';
+    if (f === 'everyone') h += '<p class="hint" style="margin:0 0 8px">Every request on the trip, newest first. Questions stay private to whoever asked.</p>';
     var nc = f === 'everyone' || f === 'done' ? 0 : state.inbox.filter(canCancel).length;
     if (nc > 1) h += '<div style="display:flex;justify-content:flex-end;margin:0 0 6px"><button type="button" class="linkbtn" data-req-cancel-all>Cancel all open (' + nc + ')</button></div>';
     h += '<section class="section">' + (list.length ? '<div>' + list.map(function (m) { return reqHtml(m, f === 'everyone' && m.from !== state.me); }).join('') + '</div>' :
@@ -4224,7 +4230,7 @@ function startApp(DATA) {
     if (!mine) return;
     pollAsks.tm = setTimeout(function () { if (document.visibilityState === 'visible') loadInbox(); else pollAsks(); }, 20000);
   }
-  // a draft that reads like a question gets "Ask Claude" switched on by itself; the chip turns it off or on
+  // a draft that reads like a question gets "Ask a question" switched on by itself (no Claude name on the page, JY 7 Dec 2026); the chip turns it off or on
   function looksAsk(t) {
     t = String(t || '').trim();
     return /\?\s*$/.test(t) || /^(what|when|where|which|who|whose|how|why|is|are|was|do|does|did|can|could|should|will|would|any)\b/i.test(t);
@@ -4250,9 +4256,9 @@ function startApp(DATA) {
       function (json) {
         var r = JSON.parse(json);
         state.sending = false; state.draft = ''; state.askClaude = null; state.inbox = r.inbox;
-        state.toast = 'Asking Claude. Your answer lands in My requests in 2 to 5 minutes.' +
+        state.toast = 'Asked. Your answer lands in My requests in 2 to 5 minutes.' +
           (r.charged ? ' 1 credit used.' : r.free !== null && r.free !== undefined ? ' ' + (r.free === 1 ? '1 free question' : r.free + ' free questions') + ' left today.' : '');
-        if (r.status === 'Failed') state.toast = 'Saved. Claude is busy, so it may take a little longer. No credit used.';
+        if (r.status === 'Failed') state.toast = 'Saved. It\'s busy just now, so it may take a little longer. No credit used.';
         if (r.charged) state.wallet = undefined;
         var ta = document.getElementById('chat-text'); if (ta) { ta.value = ''; ta.style.height = ''; }
         render(); pollAsks();
@@ -4544,7 +4550,8 @@ function startApp(DATA) {
     if (!show) return;
     var n = openCount(), hb = document.getElementById('chat-hist');
     hb.setAttribute('aria-current', state.tab === 'requests' ? 'page' : 'false');
-    document.getElementById('chat-badge').textContent = n ? String(n) : '';
+    // a dot, not a number (JY 7 Dec 2026): the waiting bar keeps the only count on screen
+    document.getElementById('chat-badge').textContent = '';
     document.getElementById('chat-badge').hidden = !n;
     hb.setAttribute('aria-label', 'My requests' + (n ? ', ' + n + ' need' + (n === 1 ? 's' : '') + ' you' : ''));
     var ta = document.getElementById('chat-text');
@@ -4572,7 +4579,7 @@ function startApp(DATA) {
     el.hidden = !show;
     if (!show) { el.innerHTML = ''; return; }
     var ac = askingClaude();
-    el.innerHTML = (DATA.ask && !state.ask ? '<button type="button" class="chip" data-ask-claude aria-pressed="' + ac + '">' + (ac ? '✓ ' : '') + 'Ask Claude</button>' : '') +
+    el.innerHTML = (DATA.ask && !state.ask ? '<button type="button" class="chip" data-ask-claude aria-pressed="' + ac + '">' + (ac ? '✓ ' : '') + 'Ask a question</button>' : '') +
       (ac ? '<span class="hint" style="margin:0">Answered just for you. The plan stays as it is.</span>' :
       '<button type="button" class="chip" data-ask aria-pressed="' + !!state.ask + '">' + (state.ask ? '✓ ' : '') + 'Ask the group first</button>' +
       (DATA.credits && !state.ask ? '<button type="button" class="chip" data-urgent aria-pressed="' + !!state.urgent + '">' + (state.urgent ? '✓ ' : '') + 'Urgent</button>' : '')) +
@@ -5171,6 +5178,7 @@ function startApp(DATA) {
     else if (dx > 0) tourGo(-1);
   }, { passive: true });
   var TABS = ['group', 'bookings', 'plan', 'expenses', 'me'];
+  var SAVED_TABS = ['group', 'bookings', 'plan'];  // where the Saved button shows at the top right
   function render() {
     if (draftWriting()) { renderWriting(); return; }
     if (draftHatch()) { renderHatch(); return; }
@@ -5189,9 +5197,9 @@ function startApp(DATA) {
       if (x === t || (t === 'requests' && x === state.from) || (t === 'manage' && x === 'group')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     renderDays();
-    var sb = document.getElementById('saved-btn'), onSaved = t === 'plan' && !!state.saved;
-    sb.hidden = t !== 'plan'; sb.setAttribute('aria-pressed', String(onSaved)); sb.classList.toggle('on', onSaved);
-    document.body.classList.toggle('has-saved', t === 'plan');
+    var sb = document.getElementById('saved-btn'), onSaved = t === 'plan' && !!state.saved, svTab = SAVED_TABS.indexOf(t) > -1;
+    sb.hidden = !svTab; sb.setAttribute('aria-pressed', String(onSaved)); sb.classList.toggle('on', onSaved);
+    document.body.classList.toggle('has-saved', svTab);
     if (onSaved) document.getElementById('days').hidden = true;
     var body = t === 'plan' ? (onSaved ? renderSaved() : renderPlan()) : t === 'group' ? renderGroup() : t === 'bookings' ? renderBookings() :
       t === 'me' ? renderMe() : t === 'requests' ? renderRequests() : t === 'manage' ? renderManage() : renderExpenses();
@@ -5227,7 +5235,7 @@ function startApp(DATA) {
     if (t === 'requests' && state.tab !== 'requests') state.from = state.tab;
     if (t !== 'requests') state.toast = '';
     if (t === 'manage') { state.people = null; state.mgMsg = ''; state.mgInviteMsg = ''; }
-    state.tab = t; state.saved = false; state.msOpen = false;
+    state.tab = t; state.saved = false; state.savedFrom = null; state.msOpen = false;
     try { history.replaceState(null, '', '#' + t); } catch (err) {}
     render(); window.scrollTo(0, 0);
   }
