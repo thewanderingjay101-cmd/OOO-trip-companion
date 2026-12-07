@@ -5126,7 +5126,7 @@ function startApp(DATA) {
     var i = state.tourSpot;
     if (!i) return;
     var ta = document.getElementById('chat-text'), day = tourDayName();
-    if (!ta.value) ta.placeholder = i === 1 ? 'Move ' + day + ' dinner to 7pm' : i === 2 ? 'Lunch 60, paid by me, split 4 ways' : i === 3 ? 'Dinner ' + day + ': seafood or night market?' : ta.placeholder;
+    if (!ta.value) ta.placeholder = i === 1 ? day + ' dinner at 7pm' : i === 2 ? 'Lunch 60, paid by me' : i === 3 ? 'Seafood or night market?' : ta.placeholder;
     if (i === 3) { var ca = document.getElementById('chat-ask'); ca.innerHTML = (DATA.ask || DATA.demo ? tourChip('Ask a question') : '') + tourChip('Ask the group first', true); ca.hidden = false; }
     if (i === 4) {
       var cw = document.getElementById('chat-wait');
