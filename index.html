@@ -2836,7 +2836,7 @@ function startApp(DATA) {
   /* "Learn the ropes" while the draft is written (onboarding, JY 6 Dec 2026, mockup row C): the same four lessons as the
      first-use tour, one at a time, with Next tip. Kept apart from the 30-second redraw by remembering which tip shows. */
   function dwTips() {
-    var cr = !!DATA.credits;
+    var cr = true; // one version for everyone (JY 7 Dec 2026)
     return [
       ['Monday dinner at 7pm', cr ? 'Waiting for Apply now.' : 'Sent.', 'Change the plan by typing it',
         'It waits as a request until it\'s applied, then the plan updates for everyone.' + (DATA.ask ? ' A question ticks Ask a question: only you get the answer.' : '')],
@@ -5124,7 +5124,8 @@ function startApp(DATA) {
   }
   function tourDraw() {
     tourUnspot();
-    var i = state.tourStep || 0, cr = !!DATA.credits, first = meOk() ? String(state.me).split(/\s+/)[0] : '';
+    // one version for everyone, with Apply now and its credit (JY 7 Dec 2026), whether or not the trip has credits on yet
+    var i = state.tourStep || 0, cr = true, first = meOk() ? String(state.me).split(/\s+/)[0] : '';
     var apply = cr ? 'someone taps <b>Apply now</b>' : 'your organiser applies it';
     var dots = '<div class="tour-dots" aria-hidden="true">' + [1, 2, 3, 4].map(function (k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('') + '</div>';
     // Back on every step after the welcome (JY, 6 Dec 2026), and a swipe right does the same (tourSwipe)
@@ -5140,10 +5141,8 @@ function startApp(DATA) {
         '', 'It waits as a request until ' + apply + ', then the plan updates for everyone.' +
           (ask ? ' A question ticks <b>Ask a question</b>: only you get the answer and the plan stays as it is.' : '') +
           ' If we need more from you, a red dot shows on the clock.'],
-      cr ? ['2 of 4 · Apply now', 'Anyone can tap Apply now',
-        '', 'Once something is waiting, Apply now shows on a bar above the message box. Tapping it opens this.'] :
-        ['2 of 4 · Updates', 'Your organiser applies the changes',
-        '', 'The plan then updates for everyone in 2 to 5 minutes.'],
+      ['2 of 4 · Apply now', 'Anyone can tap Apply now',
+        '', 'Once something is waiting, Apply now shows on a bar above the message box. It opens this. Each apply uses 1 credit and covers up to 15 changes.'],
       ['3 of 4 · Let the group decide', 'Can\'t agree? Let the group vote.',
         '', 'Tick <b>Ask the group first</b> before you send. Everyone votes here, and the winner goes into the plan.'],
       ['4 of 4 · Log what you paid', 'Paid for something? Log it here.',
@@ -5204,19 +5203,18 @@ function startApp(DATA) {
     var ta = document.getElementById('chat-text'), day = tourDayName();
     if (!ta.value) ta.placeholder = i === 1 ? day + ' dinner at 7pm' : i === 3 ? 'Seafood or night market?' : i === 4 ? 'Lunch 60, paid by me' : ta.placeholder;
     if (i === 1) document.getElementById('chat-badge').hidden = false;
-    if (i === 2 && DATA.credits) {
+    if (i === 2) {
       // what Apply now opens (JY 7 Dec 2026): a still copy of the Apply sheet with one sample change, under the card
       var me = meOk() ? state.me : 'You', bg = document.createElement('div');
       bg.className = 'sheet-in tour-bg'; bg.id = 'tour-bg'; bg.setAttribute('aria-hidden', 'true');
       bg.innerHTML = '<h3>Ready to update the plan</h3><p class="hint">This is waiting. Applying puts it into the plan and expenses for everyone, in about 2 to 5 minutes.</p>' +
         '<div class="ap-l"><div class="ap-r"><span class="ap-av">' + esc(initialsOf(me)) + '</span><span><b>' + esc(day) + ' dinner at 7pm</b><small>' + esc(me) + ' · just now</small></span></div></div>' +
         '<span class="btn duck tour-ring" style="justify-content:center;min-height:48px">Apply 1 change</span><p class="hint" style="text-align:center">Uses 1 credit</p>' +
-        '<div class="ap-when"><b>When should I apply?</b>Now, if it\'s for today or tomorrow. Otherwise let changes pile up: one apply covers up to 15 of them.</div>';
+        '<div class="ap-when"><b>When should I apply?</b>Now, if it\'s for today or tomorrow. Otherwise let changes pile up.</div>';
       document.body.appendChild(bg);
       document.body.setAttribute('data-tour-ring', 'none');
       document.getElementById('sheet').style.paddingBottom = (bg.offsetHeight + 16) + 'px';
     }
-    if (i === 2 && !DATA.credits) document.body.setAttribute('data-tour-ring', 'none');
     if (i === 3) {
       // the chips as drawAsk draws them once Ask the group first is ticked
       var ca = document.getElementById('chat-ask');
