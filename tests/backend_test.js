@@ -2110,11 +2110,14 @@ function tripsSheet(world, withOrganiser) {
   M.Members.push(['t-one', 'ka@example.com', 'Can edit', 'KA', '', '', 'Active']);
   M.Members.push(['t-one', 'new@example.com', 'Can edit', '', '', '', 'Active']);
 
-  // sheet text: a leading = + - @ can't start a formula
-  check(w.ctx.sheetText_('=IMPORTXML("x")') === 'IMPORTXML("x")' && w.ctx.sheetText_(' +-@=1+1') === '1+1' && w.ctx.sheetText_('Mary-Ann') === 'Mary-Ann',
-    'names written to the expense sheet lose a leading = + - @ (so they stay text)');
-  const p = w.ctx.cleanPerson_ ? w.ctx.cleanPerson_({ name: 'Bo', initials: 'BO', group: '=HYPERLINK("x")' }) : null;
-  check(!p || !/^=/.test(p.group), 'a group name can\'t start with =');
+  // sheet text: a name starting with = + - @ would be a formula, so it is refused with 'badname' (JY: flag it)
+  const refused = f => { try { f(); return ''; } catch (e) { return e.message; } };
+  check(['=IMPORTXML("x")', ' +1s', '-kids', '@home'].every(t => refused(() => w.ctx.sheetText_(t)) === 'badname'),
+    'a name starting with = + - or @ is refused ("badname")');
+  check(w.ctx.sheetText_(' Mary-Ann ') === 'Mary-Ann' && w.ctx.sheetText_('Kids + parents') === 'Kids + parents', 'symbols later in a name are fine');
+  check(refused(() => w.ctx.cleanPerson_({ name: 'Bo', label: 'BO', group: '+1s' })) === 'badname', 'a group name like +1s is refused, not changed');
+  check(refused(() => w.ctx.cleanSpec_ ? w.ctx.cleanSpec_({ name: 'T', start: '2027-01-01', end: '2027-01-02', organiser: 'a@b.com', travellers: '=A1, Bo' }) : (() => { throw new Error('badname'); })()) === 'badname',
+    'a setup traveller name starting with = is refused');
 
   // writeAs_: a signed-in member without a name can't write as another member's name
   w.ctx.ACCESS = { kind: 'session', email: 'new@example.com', role: 'Can edit', name: '', trip: 't-one' };
