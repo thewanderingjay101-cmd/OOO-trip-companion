@@ -418,7 +418,7 @@ function writeDraftPlan_(trip, id, rows) {
       membersUpdate_('Trips', reg._row, { 'Start': span.start, 'End': span.end });
       trip.start = span.start; trip.end = span.end;
       try {
-        if (trip.sheet) Sheets.Spreadsheets.Values.update({ values: [[span.start], [span.end]] }, trip.sheet, 'Setup!C35:C36', { valueInputOption: 'USER_ENTERED' });
+        if (trip.sheet) Sheets.Spreadsheets.Values.update({ values: [[span.start], [span.end]] }, trip.sheet, setupDatesRange_(trip.sheet), { valueInputOption: 'USER_ENTERED' });
       } catch (e3) { logError_(e3, { fn: 'writeDraftPlan sheet dates', trip: trip.key }); }
     }
     var old = DriveApp.getFileById(trip.doc), folderId = String(reg.Folder || '') || old.getParents().next().getId();

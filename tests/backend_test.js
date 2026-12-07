@@ -39,6 +39,19 @@ function makeWorld(props) {
       batchUpdate(req, id) {
         req.requests.forEach(r => {
           if (r.addSheet) files[id].tabs[r.addSheet.properties.title] = [];
+          // expense categories (Categories.js): a row inserted, a name written, a row copied down
+          if (r.insertDimension) {
+            const g = r.insertDimension.range, tab = Object.keys(files[id].tabs)[g.sheetId];
+            files[id].tabs[tab].splice(g.startIndex, 0, ...Array.from({ length: g.endIndex - g.startIndex }, () => []));
+          }
+          if (r.updateCells) {
+            const st = r.updateCells.start, tab = Object.keys(files[id].tabs)[st.sheetId], rows = files[id].tabs[tab];
+            r.updateCells.rows.forEach((row, i) => { rows[st.rowIndex + i] = rows[st.rowIndex + i] || []; row.values.forEach((v, j) => { rows[st.rowIndex + i][st.columnIndex + j] = v.userEnteredValue.stringValue; }); });
+          }
+          if (r.copyPaste) {
+            const src = r.copyPaste.source, dst = r.copyPaste.destination, tab = Object.keys(files[id].tabs)[src.sheetId], rows = files[id].tabs[tab];
+            rows[dst.startRowIndex] = (rows[src.startRowIndex] || []).map(v => typeof v === 'string' ? v.replace(/Setup!B(\d+)/g, (m, n) => 'Setup!B' + (Number(n) + 1)) : v);
+          }
           if (r.deleteDimension) {
             const g = r.deleteDimension.range, tab = Object.keys(files[id].tabs)[g.sheetId];
             files[id].tabs[tab].splice(g.startIndex, g.endIndex - g.startIndex);
@@ -513,6 +526,7 @@ function tripsSheet(world, withOrganiser) {
   check(html.indexOf('20 March 2027 Saturday') > -1 && html.indexOf('23 March 2027 Tuesday') > -1, 'day headings read "20 March 2027 Saturday"');
   const sv = w.ctx.setupSheetValues_(spec);
   check(sv[0].values[0].join() === 'JY,Everyone,1' && sv[0].values[3].join() === ',,' && sv[3].values[0][1] === 'JPY', 'sheet: travellers, shares and the local currency');
+  check(sv[4].range === 'Setup!C35:C36' && w.ctx.setupSheetValues_(spec, null, 'Setup!C37:C38')[4].range === 'Setup!C37:C38', 'sheet: trip dates go where the template has Trip start (C35:C36 unless its category list grew)');
   check((() => { try { w.ctx.createTrip_(spec); return false; } catch (e) { return e.message === 'notemplate'; } })(), 'setup refuses until TEMPLATE_SHEET is set');
   w.ctx.createTrip_ = s2 => ({ key: '27-03-tokyo' });
   w.props.TRIP_CREATORS = 'organiser@example.com';
@@ -2262,6 +2276,74 @@ function tripsSheet(world, withOrganiser) {
   const dir = path.join(__dirname, '..', 'app', 'appscript');
   const stray = fs.readdirSync(dir).filter(f => f.endsWith('.js') && f !== 'Members.js' && /LockService\./.test(fs.readFileSync(path.join(dir, f), 'utf8')));
   check(!stray.length, 'the script lock is only taken through scriptLock_ / tryScriptLock_ (' + (stray.join(', ') || 'none elsewhere') + ')');
+}
+
+// Expense categories (Categories.js, JY 7 Dec 2026): the organiser adds one; rows go in above Settlement payment
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);  // t-one has organiser@example.com and sheet sheetid00000000000000000
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  function signIn(email) {
+    api('requestCode', [email, 'x']);
+    const L = M['Email log'];
+    const code = /(\d{6}) is your Just Follow code/.exec(L[L.length - 1][8])[1];
+    return 's:' + JSON.parse(api('verifyCode', [email, code, 'x']).result).token;
+  }
+  const cats = ['Ferry', 'Accommodation', 'Car rental', 'Fuel, tolls and parking', 'Taxi and ride-hailing', 'Food and drink', 'Activities and tickets', 'Public transport', 'Shopping', 'Other'];
+  const setup = []; for (let i = 0; i < 22; i++) setup.push([]);
+  setup.push(['', 'Categories']); cats.forEach(c => setup.push(['', c])); setup.push(['', 'Settlement payment']);
+  setup.push(['', 'Trip start', '2026-11-11']); setup.push(['', 'Trip end', '2026-11-20']);
+  const summary = []; for (let i = 0; i < 27; i++) summary.push([]);
+  summary.push(['', 'By category']); summary.push(['', 'Category', 'Total spend']);
+  cats.forEach((c, i) => summary.push(['', c, '=Setup!B' + (24 + i)])); summary.push(['', 'Settlement payment', '=Setup!B34']);
+  const sid = 'sheetid00000000000000000';
+  w.files[sid] = { title: 'Trip One expenses', tabs: { Expenses: [], Summary: summary, Settlement: [], Setup: setup } };
+  w.parents[sid] = 'root';
+  const S = signIn('organiser@example.com'), E = signIn('ev@example.com');
+  check(w.ctx.setupDatesRange_(sid) === 'Setup!C35:C36', 'trip dates are found by their label (C35:C36 before any category is added)');
+  check(JSON.parse(api('getCategories', ['t-one', '1111']).result).categories.length === 10, 'anyone on the trip can read its categories');
+  check(api('addCategory', ['t-one', E, 'Snacks']).error === 'notorganiser', 'only the organiser can add a category');
+  check(api('addCategory', ['t-one', '1111', 'Snacks']).error === 'notorganiser', 'a PIN open cannot add a category');
+  check(api('addCategory', ['t-one', S, 'food AND drink']).error === 'takencategory', 'a name already on the list (any case) is refused');
+  check(api('addCategory', ['t-one', S, 'settlement payment']).error === 'takencategory', 'Settlement payment is never added again');
+  check(api('addCategory', ['t-one', S, '=HYPERLINK("x")']).error === 'badcategory' && api('addCategory', ['t-one', S, 'x']).error === 'badcategory', 'formulas and one-letter names are refused');
+  const r = api('addCategory', ['t-one', S, '  souvenirs   and gifts ']);
+  const out = r.ok && JSON.parse(r.result);
+  const T = w.files[sid].tabs;
+  check(out && out.added === 'Souvenirs and gifts' && out.categories.length === 11, 'the organiser adds a category (spaces tidied, first letter capitalised)');
+  check(T.Setup[33][1] === 'Souvenirs and gifts' && T.Setup[34][1] === 'Settlement payment' && T.Setup[32][1] === 'Other', 'Setup: the new name goes in just above Settlement payment');
+  check(T.Summary[39][2] === '=Setup!B34' && T.Summary[38][1] === 'Other', 'Summary: a copy of the row above points at the new category');
+  check(w.ctx.setupDatesRange_(sid) === 'Setup!C36:C37', 'the trip dates moved down a row and are still found');
+  check(T.Expenses.length === 0, 'no expense row is touched');
+  check(JSON.parse(api('getCategories', ['t-one', S]).result).categories.slice(-1)[0] === 'Souvenirs and gifts', 'the list reads back with the new category');
+  // add and sort (JY 7 Dec 2026): 1 credit, a "Category:" request in the inbox, and a run for that row only
+  check(w.ctx.isExpense_(w.ctx.categorySortText_('Spa')), 'a "Category:" request goes to the expense task');
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one');
+  const ib = w.ctx.inboxId_(trip, true);
+  w.files[ib].tabs.Inbox.push(['2026-11-22 10:00', 'KA', 'Lunch 3000 yen', 'Waiting', '', '', '']);
+  const bal = () => JSON.parse(api('getWallet', ['t-one', S]).result).balance;
+  const b0 = bal();
+  w.props.RUN_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ABC/fire'; w.props.RUN_FIRE_TOKEN = 'sk-ant-oat01-x';
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{}' }; } };
+  const r2 = api('addCategory', ['t-one', S, 'Spa', 'JY', true]);
+  const o2 = r2.ok && JSON.parse(r2.result), IB = w.files[ib].tabs.Inbox, last = IB[IB.length - 1];
+  check(o2 && o2.added === 'Spa' && o2.sort === 'Started' && bal() === b0 - 1 && fired.length === 1, 'add and sort charges 1 credit and starts a run');
+  check(last[2] === 'Category: move past expenses that fit into the new "Spa" category.' && last[1] === 'JY' && last[3] === 'Waiting', 'the sort request is in the inbox, from the organiser');
+  const RH = M.Runs[0], run = M.Runs[M.Runs.length - 1];
+  check(run[RH.indexOf('Rows')] === String(IB.length) && run[RH.indexOf('Email')] === 'organiser@example.com' && new RegExp('Waiting rows: ' + IB.length + '\\. ').test(fired[0]), 'the run is for the sort request only; other waiting rows keep waiting');
+  const r3 = api('addCategory', ['t-one', S, 'Laundry', 'JY', true]);
+  check(r3.ok && JSON.parse(r3.result).sort === 'waiting' && bal() === b0 - 1, 'with a run already going, the sort request waits and no credit is taken');
+  const n4 = IB.length;
+  const r4 = api('addCategory', ['t-one', S, 'Tips', 'JY', false]);
+  check(r4.ok && JSON.parse(r4.result).sort === '' && bal() === b0 - 1 && IB.length === n4, 'add only is free and adds no request');
+  M.Runs[M.Runs.length - 1][RH.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
+  M['Credit log'].push(['2026-01-01T00:00:00.000Z', 'organiser@example.com', -999, 'Run', 'X', 't-one', '', '', '', '']);
+  const before = T.Setup.length;
+  check(api('addCategory', ['t-one', S, 'Gym', 'JY', true]).error === 'nocredits' && T.Setup.length === before, 'without a credit, add and sort is refused before the sheet changes');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

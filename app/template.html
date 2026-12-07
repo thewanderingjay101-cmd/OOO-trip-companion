@@ -235,6 +235,10 @@ button.li:first-child { border-top: 0; }
 .li .y.no { font-weight: 500; color: var(--ink-3); }
 .ex-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .seg.sm button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.cat-gs { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
+.cat-gs > .hint { padding-top: 8px; }
+.cat-cs { display: flex; flex-wrap: wrap; gap: 6px; }
+.cat-c { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--chip); color: var(--on-chip); font-size: 13px; font-weight: 600; }
 .sp-amt { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .sp-amt b { font-family: var(--font-display); font-size: 24px; font-weight: 800; }
 .sp-t { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 14px; font-size: 14px; }
@@ -3475,7 +3479,7 @@ function startApp(DATA) {
     el.className = 'chat-wait' + (run ? ' run' : soon ? ' soon' : '');
     if (run) {
       el.removeAttribute('data-apply-open');
-      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Updating the plan</b><span>Usually 2 to 5 minutes. The plan refreshes by itself when it\'s done.</span></span>';
+      el.innerHTML = '<span class="cw-n" aria-hidden="true">🦆</span><span class="cw-t"><b>Applying changes</b><span>Usually 2 to 5 minutes. The trip refreshes by itself when it\'s done.</span></span>';
       return;
     }
     el.setAttribute('data-apply-open', '');
@@ -3487,7 +3491,7 @@ function startApp(DATA) {
   function applySheet() {
     var W = state.wallet, wait = waitingAll().filter(function (m) { return !m.sending; }), cap = (W && W.batch) || 15, n = wait.length;
     if (W === undefined) loadWallet();
-    if (runningNow()) { sheetOpen('<h3>Updating the plan</h3><p class="hint">Someone just tapped Apply now. It usually takes 2 to 5 minutes, and this bar goes away when it\'s done. The plan then refreshes by itself on this phone, and everyone else sees it when they next open or pull down.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
+    if (runningNow()) { sheetOpen('<h3>Applying changes</h3><p class="hint">Someone just tapped Apply now, or added a category. It usually takes 2 to 5 minutes, and this bar goes away when it\'s done. The plan and expenses then refresh by themselves on this phone, and everyone else sees it when they next open or pull down.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
     if (!n) { sheetOpen('<h3>All caught up</h3><p class="hint">Nothing is waiting. Type a change below and it waits here until someone taps Apply now.</p><button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button>'); return; }
     // the order the run takes them: urgent first, then the oldest
     var list = wait.filter(function (m) { return isUrgent(m.text); }).concat(wait.filter(function (m) { return !isUrgent(m.text); }));
@@ -3531,7 +3535,7 @@ function startApp(DATA) {
       runWatch.tm = setTimeout(function () { if (document.visibilityState === 'visible') loadInbox(); else runWatch(); }, 30000);
     } else if (runWatch.on) {
       runWatch.on = false;
-      if (typeof doRefresh === 'function') doRefresh('Plan updated');
+      if (typeof doRefresh === 'function') doRefresh('Changes applied');
     }
   }
   // the Waiting box on Messages: how many wait, and the same Apply sheet as the bar (credits only show on the sheet)
@@ -3541,7 +3545,7 @@ function startApp(DATA) {
     var n = wait.length;
     var h = '<section class="section nextup"><div class="nu-h"><b>Waiting · ' + n + ' of ' + cap + '</b></div>' +
       '<div class="nubar" aria-hidden="true"><i style="width:' + Math.min(100, Math.round(n / cap * 100)) + '%"></i></div>';
-    if (runningNow()) h += '<p class="hint">Updating now. Usually 2 to 5 minutes; the plan refreshes by itself when it\'s done.</p>';
+    if (runningNow()) h += '<p class="hint">Applying now. Usually 2 to 5 minutes; the trip refreshes by itself when it\'s done.</p>';
     else if (n) h += '<button type="button" class="btn duck" data-apply-open style="justify-content:center"' + (state.applying ? ' disabled' : '') + '>' + (state.applying ? 'Starting…' : 'Apply now') + '</button>' +
       '<p class="hint">Nothing changes until someone applies ' + (n === 1 ? 'it' : 'them') + '.' + (W && W.auto ? ' Auto-apply is on: they go in once ' + cap + ' are waiting.' : '') + '</p>';
     else h += '<p class="hint">All caught up. Nothing waiting.' + (W && W.auto ? ' Auto-apply is on.' : '') + '</p>';
@@ -4032,7 +4036,8 @@ function startApp(DATA) {
     var maxC = cats.reduce(function (a, c) { return Math.max(a, c.total); }, 0) || 1;
     h += '<section class="section"><h3>By category</h3><p class="hint">' + m(E.total_spend) + ' spent so far across ' + E.count + ' expense' + (E.count === 1 ? '' : 's') + '.</p><div>' + (cats.length ? cats.map(function (c) {
       return '<div class="cat"><span>' + esc(c.name) + '</span><span class="cv">' + m(c.total) + ' · ' + Math.round(c.share) + '%</span><span class="cb"><i style="width:' + (c.total / maxC * 100).toFixed(1) + '%"></i></span></div>';
-    }).join('') : '<div class="empty-duck">' + DUCKS('one', 22) + '<p class="hint">Nothing logged yet. Smooth paddling so far.</p></div>') + '</div></section>';
+    }).join('') : '<div class="empty-duck">' + DUCKS('one', 22) + '<p class="hint">Nothing logged yet. Smooth paddling so far.</p></div>') + '</div>' +
+      (canAddCategory() ? '<button type="button" class="linkbtn" data-cat-add style="align-self:flex-start">Add a category</button>' : '') + '</section>';
 
     // Expenses list: newest first, 5 rows, then "Show all"
     // each row opens its split (tx index into E.recent); "Only mine" keeps the rows with a part for this phone's name (isMine)
@@ -4177,6 +4182,55 @@ function startApp(DATA) {
       ((st[1] === 'done' || st[1] === 'no') && !isCancelled(m) && !others && m.from === state.me ? '<div class="mact">' + (m.flagged ? '<span class="hint" style="margin:0">Flagged. Thanks, we\'ll look at it.</span>' :
         '<button type="button" class="linkbtn" data-flag="' + m.row + '">Not right?</button>') + '</div>' : '') + '</div>';
   }
+  /* Custom categories (JY 7 Dec 2026): the organiser adds one to the trip's expense sheet (addCategory, Categories.js).
+     It goes into the sheet's Category list for everyone logging expenses; By category shows it once something is in it. */
+  function canAddCategory() { return isOrganiser() && CAN_RUN && !DATA.demo && !!DATA.expenses; }
+  // with credits on, adding also re-sorts past spend into the new category for 1 credit, like Apply now (JY 7 Dec 2026):
+  // the server adds a "Category:" request and runs it on its own. Credits off: the category only, re-tagged by hand.
+  function catSorts() { return !!DATA.credits; }
+  // the "Already on this trip" list (JY 7 Dec 2026): one row of chips in the sheet's own order, so it scans at a glance.
+  function catChipsHtml(names) {
+    return '<div class="cat-cs">' + names.map(function (n) { return '<span class="cat-c">' + esc(n) + '</span>'; }).join('') + '</div>';
+  }
+  function catNames() { return ((DATA.expenses && DATA.expenses.by_category) || []).map(function (c) { return c.name; }).filter(Boolean); }
+  var CAT_ERR = { badcategory: 'Use 2 to 30 letters or numbers, like "Souvenirs" or "Spa and massage".', takencategory: 'That one is already on the list.',
+    toomanycategories: 'This trip has as many categories as it can hold.', notorganiser: 'Only the trip\'s organiser can add categories.',
+    nolayout: 'This trip\'s expense sheet doesn\'t have the usual category list, so it can\'t be added from here.', nosheet: 'This trip has no expense sheet yet.' };
+  function catSheet(msg, val) {
+    var names = catNames();
+    sheetOpen('<form class="wal-f" id="cat-f"><h3>Add a category</h3><p class="hint">It goes into the trip\'s expense sheet for everyone' +
+      (catSorts() ? ', and we move past expenses that fit into it. That uses 1 credit, like Apply now.' : ', and expenses can be logged under it straight away.') + '</p>' +
+      '<input id="cat-name" type="text" maxlength="30" autocomplete="off" placeholder="For example: Souvenirs" value="' + esc(val || '') + '" style="width:100%;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">' +
+      (msg ? '<p class="hint" style="color:var(--persimmon);margin:0">' + esc(msg) + '</p>' : '') +
+      '<button type="submit" class="btn duck" style="justify-content:center;min-height:44px">' + (catSorts() ? 'Add and sort · 1 credit' : 'Add') + '</button>' +
+      (names.length ? '<div class="cat-gs"><p class="hint" style="margin:0">Already on this trip</p>' + catChipsHtml(names) + '</div>' : '') +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:flex-start">Cancel</button></form>');
+  }
+  document.addEventListener('submit', function (e) {
+    if (e.target.id !== 'cat-f') return;
+    e.preventDefault();
+    var val = ((document.getElementById('cat-name') || {}).value || '').trim();
+    if (!val) return;
+    var b = e.target.querySelector('[type=submit]'); if (b) { b.disabled = true; b.textContent = 'Adding…'; }
+    callServer('addCategory', [window.__tripKey || META.key, window.__tripCred, val, state.me, catSorts()],
+      function (json) {
+        var r = JSON.parse(json), E = DATA.expenses, add = 'Added "' + r.added + '". ';
+        if (E && !(E.by_category || []).some(function (c) { return c.name === r.added; })) (E.by_category = E.by_category || []).push({ name: r.added, total: 0, share: 0 });
+        sheetClose();
+        if (r.sort) { state.wallet = undefined; loadInbox(); }  // the sort request shows in My requests straight away
+        if (r.sort === 'Started') { state.runAt = Date.now(); state.toast = add + 'Moving past expenses that fit. Ready in 2 to 5 minutes.'; runWatch(); }
+        else if (r.sort === 'waiting') state.toast = add + 'An update is already running, so moving past expenses into it waits for the next Apply now.';
+        else if (r.sort === 'Failed') state.toast = add + 'Couldn\'t start moving past expenses, so no credit used. Apply now will pick it up.';
+        else if (r.sort === 'Queued') state.toast = add + '1 credit used. Beta: updates aren\'t hooked up yet.';
+        else state.toast = add + 'Expenses can go under it now.';
+        render();
+      },
+      function (err) {
+        var c = String(err && err.message || err);
+        if (/nocredits/.test(c)) { sheetClose(); render(); buySheet('Out of credits. Top up to add and sort a category.'); return; }
+        catSheet(CAT_ERR[c] || 'Couldn\'t add that. Try again.' + refT(err), val);
+      });
+  });
   function flagSheet(row) {
     var m = inboxRow(row);
     if (!m) return;
@@ -5391,6 +5445,7 @@ function startApp(DATA) {
     if (e.target.closest('[data-tx-all]')) { state.txAll = !state.txAll; render(); return; }
     var tm = e.target.closest('[data-tx-mine]');
     if (tm) { state.txMine = tm.getAttribute('data-tx-mine') === '1'; store(SK + 'txmine', state.txMine ? '1' : ''); render(); return; }
+    if (e.target.closest('[data-cat-add]')) { catSheet(); return; }
     var tf = e.target.closest('[data-tx-fix]');
     if (tf) { txFix(Number(tf.getAttribute('data-tx-fix'))); return; }
     var tr = e.target.closest('[data-tx]');
@@ -5447,7 +5502,7 @@ function startApp(DATA) {
     ptrT.textContent = d >= PULL ? 'Release to refresh' : 'Pull to refresh';
   }
   function ptrHide() { ptr.className = 'ptr done'; ptr.style.transform = ''; ptr.style.opacity = ''; }
-  // done: the word to show when it worked ("Plan updated" after a run finishes, runWatch)
+  // done: the word to show when it worked ("Changes applied" after a run finishes, runWatch)
   function doRefresh(done) {
     if (busy) return;
     done = typeof done === 'string' ? done : 'Updated';

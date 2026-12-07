@@ -305,6 +305,9 @@ var API_FNS = {
   setTripAccess: function (a) { return setTripAccess(a[0], a[1], a[2]); },
   getTripIcon: function (a) { return getTripIcon(a[0], a[1]); },
   setTripIcon: function (a) { return setTripIcon(a[0], a[1], a[2]); },
+  // expense categories (Categories.js): the organiser adds one of their own
+  getCategories: function (a) { return getCategories(a[0], a[1]); },
+  addCategory: function (a) { return addCategory(a[0], a[1], a[2], a[3], a[4]); },
   // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
   sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
   createTrip: function (a) { return createTrip(a[0], a[1], a[2]); },
@@ -343,7 +346,8 @@ var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'close
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['lockedlong', 'signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
   'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'badname', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
-  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff', 'badvalue'];  // credit abuse review, 26 Nov 2026
+  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff', 'badvalue',
+  'badcategory', 'takencategory', 'toomanycategories', 'nolayout', 'nosheet'];  // credit abuse review 26 Nov 2026; expense categories 7 Dec 2026
 
 function doPost(e) {
   var out, req = null;
