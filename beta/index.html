@@ -3923,6 +3923,17 @@ function startApp(DATA) {
     if (isSettle(x)) return sameName(x.paid_by, name) || !!splitOf(x, name);
     var p = splitOf(x, name); return !!(p && (p.owes > 0 || p.share > 0));
   }
+  // Only mine's total (JY 7 Dec 2026): the viewer's own part of every expense on the trip so far, whoever paid.
+  // Settlement payments aren't spending, so they are left out. Same rounded parts as each row shows.
+  function myTotal(tx) {
+    var M = expMoney(), sum = 0;
+    tx.forEach(function (r) {
+      var x = r.x, p = x.split && !isSettle(x) ? splitOf(x, state.me) : null;
+      if (!p) return;
+      sum += splitParts(x, x.split, M)[x.split.indexOf(p)];
+    });
+    return '<div class="sp-amt" id="tx-mine-total" style="align-items:center"><span>Your share so far</span><b style="white-space:nowrap">' + M.fix(sum) + ' ' + esc(M.cur) + '</b></div>';
+  }
   // each person's part of one expense in the shown currency, rounded so the parts add up to the expense
   // (the sheet rounds each part on its own, so 10.37 split two ways showed 5.19 + 5.19 = 10.38). Only when
   // the gap is rounding (a cent or so per person); parts typed into the sheet are shown as they are.
@@ -4077,6 +4088,7 @@ function startApp(DATA) {
       var shown = state.txAll ? tx : tx.slice(0, 5), fmtIn = M.fmtIn;
       h += '<section class="section" id="tx-list"><div class="ex-head"><h3>Expenses</h3>' + (canMine ?
         '<div class="seg sm" role="group" aria-label="Which expenses"><button type="button" data-tx-mine="0" aria-pressed="' + !mine + '">All</button><button type="button" data-tx-mine="1" aria-pressed="' + mine + '">Only mine</button></div>' : '') + '</div>' +
+        (mine ? myTotal(tx) : '') +
         '<p class="hint">' + (mine ? 'Showing the ' + tx.length + ' of ' + allN + ' expenses with a part for you. ' : '') + 'Tap an expense to see how it was split.</p><div class="list">' + shown.map(function (r) {
         var x = r.x, c = String(x.currency || base).toUpperCase(), same = c === cur;
         var amt = same ? fmtIn(x.amount, c) : m(x.sgd || (c === base ? x.amount : 0));
