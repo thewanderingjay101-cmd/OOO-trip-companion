@@ -1662,7 +1662,7 @@ function startApp(DATA) {
   function renderSaved() {
     var L = savedLists(), f = state.svList === 'places' ? 'places' : 'food', list = L[f];
     var h = '<section class="dayhead"><h2>Saved for this trip</h2><div class="daymeta"><span class="meta">' + L.food.length + ' food</span><span class="meta">' +
-      L.places.length + (L.places.length === 1 ? ' place' : ' places') + '</span><button type="button" class="linkbtn" data-sv-back>Back to the days</button></div></section>';
+      L.places.length + (L.places.length === 1 ? ' place' : ' places') + '</span><button type="button" class="linkbtn" data-sv-back>' + (state.savedFrom === 'group' ? 'Back to Group' : state.savedFrom === 'bookings' ? 'Back to Bookings' : 'Back to the days') + '</button></div></section>';
     h += '<div class="seg" role="group" aria-label="Show">' + [['food', 'Saved Food Options'], ['places', 'Saved Places']].map(function (o) {
       return '<button type="button" data-svl="' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + '</button>';
     }).join('') + '</div>';
@@ -1733,8 +1733,12 @@ function startApp(DATA) {
       function (err) { sheetClose(); state.toast = (/busy/.test(String(err && err.message || err)) ? 'Too many messages just now. Try again in a few minutes.' : "Couldn't send. Check your connection and try again.") + refT(err); render(); });
   }
   function savedClick(e) {
-    if (e.target.closest('#saved-btn')) { state.saved = !state.saved; render(); window.scrollTo(0, 0); return true; }
-    if (e.target.closest('[data-sv-back]')) { state.saved = false; render(); window.scrollTo(0, 0); return true; }
+    // the button shows on Group, Bookings and Plan (JY 7 Dec 2026); Saved opens under Plan, and closing it goes back to the tab it came from
+    if (e.target.closest('#saved-btn') && state.tab !== 'plan') { var from = state.tab; goTab('plan'); state.saved = true; state.savedFrom = from; render(); return true; }
+    if (e.target.closest('#saved-btn') || e.target.closest('[data-sv-back]')) {
+      if (state.saved && state.savedFrom) { goTab(state.savedFrom); return true; }
+      state.saved = !state.saved && !e.target.closest('[data-sv-back]'); render(); window.scrollTo(0, 0); return true;
+    }
     var l = e.target.closest('[data-svl]');
     if (l) { state.svList = l.getAttribute('data-svl'); render(); return true; }
     var o = e.target.closest('[data-swd]');
@@ -4052,13 +4056,15 @@ function startApp(DATA) {
   var DEMO_MSG = 'This is the demo trip, so nothing is sent. Sign in to your own trip to send requests.';
   // an unexpected server error carries a reference (JF-XXXXXX) that Get help sends along
   function refT(err) { return err && err.ref ? ' (Ref ' + err.ref + ')' : ''; }
+  // a question back to the sender that someone already replied to (a later row whose Re is this row): it waits on that reply, not on them
+  function answered(m) { return (state.inbox || []).some(function (x) { return x.re === m.row && x.row !== m.row; }); }
   // still open messages sent from this phone's name: the number on the clock button
   function openCount() {
     if (!state.inbox || !meOk()) return 0;
     // only what the person must act on (onboarding, JY 6 Dec 2026): a question back to them, or a read photo to check.
     // Waiting requests have the waiting bar; the clock stays the history and the way into the full list.
     return state.inbox.filter(function (m) {
-      if (m.from !== state.me || reqState(m)[1] !== 'ask') return false;
+      if (m.from !== state.me || reqState(m)[1] !== 'ask' || answered(m)) return false;
       var v = voteForRow(m.row); return !(v && v.status === 'Tie');
     }).length;
   }
@@ -5156,6 +5162,7 @@ function startApp(DATA) {
     else if (dx > 0) tourGo(-1);
   }, { passive: true });
   var TABS = ['group', 'bookings', 'plan', 'expenses', 'me'];
+  var SAVED_TABS = ['group', 'bookings', 'plan'];  // where the Saved button shows at the top right
   function render() {
     if (draftWriting()) { renderWriting(); return; }
     if (draftHatch()) { renderHatch(); return; }
@@ -5174,9 +5181,9 @@ function startApp(DATA) {
       if (x === t || (t === 'requests' && x === state.from) || (t === 'manage' && x === 'group')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     renderDays();
-    var sb = document.getElementById('saved-btn'), onSaved = t === 'plan' && !!state.saved;
-    sb.hidden = t !== 'plan'; sb.setAttribute('aria-pressed', String(onSaved)); sb.classList.toggle('on', onSaved);
-    document.body.classList.toggle('has-saved', t === 'plan');
+    var sb = document.getElementById('saved-btn'), onSaved = t === 'plan' && !!state.saved, svTab = SAVED_TABS.indexOf(t) > -1;
+    sb.hidden = !svTab; sb.setAttribute('aria-pressed', String(onSaved)); sb.classList.toggle('on', onSaved);
+    document.body.classList.toggle('has-saved', svTab);
     if (onSaved) document.getElementById('days').hidden = true;
     var body = t === 'plan' ? (onSaved ? renderSaved() : renderPlan()) : t === 'group' ? renderGroup() : t === 'bookings' ? renderBookings() :
       t === 'me' ? renderMe() : t === 'requests' ? renderRequests() : t === 'manage' ? renderManage() : renderExpenses();
@@ -5212,7 +5219,7 @@ function startApp(DATA) {
     if (t === 'requests' && state.tab !== 'requests') state.from = state.tab;
     if (t !== 'requests') state.toast = '';
     if (t === 'manage') { state.people = null; state.mgMsg = ''; state.mgInviteMsg = ''; }
-    state.tab = t; state.saved = false; state.msOpen = false;
+    state.tab = t; state.saved = false; state.savedFrom = null; state.msOpen = false;
     try { history.replaceState(null, '', '#' + t); } catch (err) {}
     render(); window.scrollTo(0, 0);
   }
