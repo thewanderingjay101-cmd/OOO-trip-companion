@@ -48,14 +48,17 @@ function bookingPrefs_(trip) {
   return { who: w && String(w.Value).toLowerCase() === 'sender' ? 'sender' : 'everyone', keep: BOOKING_KEEP.indexOf(keep) > -1 ? keep : 90 };
 }
 
-/** A new random address for the trip: name, dash, 4 letters (no 0/o, 1/l). Unique across trips. */
+/** A new random address for the trip: name, dash, 8 letters and digits (no 0/o, 1/l). Unique across trips. */
+var BOOKING_LOCAL_RANDOM = 8;
 function newBookingLocal_(trip, taken) {
   var base = String(trip.name || trip.key).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 16).replace(/-+$/, '') || 'trip';
+  // 8 random characters (about a trillion choices; 4 before 7 Dec 2026, about a million), from Utilities.getUuid rather
+  // than Math.random, so a trip's address can't be guessed. Addresses made before keep working until swapped in Manage.
   var abc = 'abcdefghijkmnpqrstuvwxyz23456789', local;
   do {
-    var s = '';
-    for (var i = 0; i < 4; i++) s += abc.charAt(Math.floor(Math.random() * abc.length));
+    var s = '', hex = Utilities.getUuid().replace(/-/g, '');
+    for (var i = 0; i < BOOKING_LOCAL_RANDOM; i++) s += abc.charAt(parseInt(hex.substr(i * 2, 2), 16) % abc.length);
     local = (isTest_() ? 'test-' : '') + base + '-' + s;
   } while (taken[local]);
   return local;

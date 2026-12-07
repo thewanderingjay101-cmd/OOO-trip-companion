@@ -1357,7 +1357,7 @@ function tripsSheet(world, withOrganiser) {
 
   // the address is made the first time someone opens Bookings
   let L = res(api('listBookings', ['t-one', K, []]));
-  check(/^test-trip-one-[a-z2-9]{4}@justfollow\.app$/.test(L.address) && L.files.length === 0 && !L.organiser, 'each trip gets a private address (test- on the test backend)');
+  check(/^test-trip-one-[a-km-np-z2-9]{8}@justfollow\.app$/.test(L.address) && L.files.length === 0 && !L.organiser, 'each trip gets a private address with 8 random characters (test- on the test backend)');
   check(res(api('listBookings', ['t-one', MW, []])).address === L.address, 'the address stays the same');
   check(api('listBookings', ['t-one', VW, []]).error === 'viewonly', 'viewers (not travelling) don\'t see bookings');
   const addr = L.address;
@@ -1969,6 +1969,28 @@ function tripsSheet(world, withOrganiser) {
   // after the cut-off, old keys never open a trip
   w.ctx.LEGACY_KEYS_UNTIL = '2000-01-01'; delete w.cacheStore['key-fails-t-one'];
   check(api('openTrip', ['t-one', 'k:' + old, {}, false]).error === 'wrong', 'after LEGACY_KEYS_UNTIL old keys no longer open the trip (the PIN does)');
+}
+
+// Code review part 2 (7 Dec 2026): warmUp only re-reads trips someone opened in the last day, at most WARM_MAX
+{
+  const w = makeWorld({});
+  const tid = tripsSheet(w, false);
+  const T = w.files[tid].tabs.Trips, today = w.ctx.isoDay_(new Date());
+  T.length = 1;
+  for (let i = 0; i < 20; i++) T.push(['w-' + i, 'W ' + i, today, w.ctx.addDays_(today, 3), 'docid000000000000000000', 'sheetid00000000000000000', String(5000 + i), '', '', '']);
+  T.push(['w-soon', 'Soon', w.ctx.addDays_(today, 10), w.ctx.addDays_(today, 12), 'docid000000000000000000', 'sheetid00000000000000000', '6001', '', '', '']);
+  T.push(['w-past', 'Past', '2026-01-01', '2026-01-05', 'docid000000000000000000', 'sheetid00000000000000000', '6002', '', '', '']);
+  const read = [];
+  w.ctx.getTripData_ = t => { read.push(t.key); return { plan: { days: [] }, meta: {}, expenses: { by_person: [] } }; };
+  w.ctx.warmUp();
+  check(read.length === 0, 'warmUp reads no trip nobody has opened');
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  check(api('openTrip', ['w-soon', '6001', {}, false]).ok && api('openTrip', ['w-past', '6002', {}, false]).ok && api('refreshTrip', ['w-3', '5003']).ok, 'opening and pulling to refresh work as before');
+  read.length = 0; w.ctx.warmUp();
+  check(read.join() === 'w-3,w-soon', 'warmUp re-reads only the trips opened in the last day that are on now or soon (on now first), never past ones: ' + read.join());
+  for (let i = 0; i < 20; i++) w.ctx.markOpened_({ key: 'w-' + i });
+  read.length = 0; w.ctx.warmUp();
+  check(read.length === w.ctx.WARM_MAX && !read.includes('w-soon'), 'at most WARM_MAX (' + w.ctx.WARM_MAX + ') trips a run, trips on now first');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

@@ -50,13 +50,18 @@ export default {
   }
 };
 
-// Rejects only when the receiving server recorded results and neither SPF nor DKIM passed. A missing header is let
-// through: the private address is what keeps other people's mail out.
+// Rejects when Cloudflare's own check (the first Authentication-Results header) shows neither SPF nor DKIM passing.
 export function authOk(headers) {
-  const found = ['authentication-results', 'arc-authentication-results', 'received-spf']
-    .map((h) => (headers[h] || []).join(' ').toLowerCase()).filter(Boolean).join(' ');
-  if (!found) return true;
-  return /\b(dkim|spf)=pass\b/.test(found) || /^\s*pass\b/.test((headers['received-spf'] || [''])[0].toLowerCase());
+  // Only Cloudflare's own result counts (code review, JY 7 Dec 2026). Email Routing prepends an Authentication-Results
+  // header from mx.cloudflare.net before the Worker runs, so it is the first one; any other Authentication-Results,
+  // ARC or Received-SPF header may have been written by the sender, so a forged "dkim=pass" no longer gets through.
+  const ar = (headers['authentication-results'] || []).map((h) => String(h).toLowerCase());
+  const cf = (h) => /^\s*mx\.cloudflare\.net\s*;/.test(h);
+  if (ar.length && cf(ar[0])) return /\b(dkim|spf)=pass\b/.test(ar[0]);
+  // a Cloudflare result anywhere but first was written by the sender: refuse
+  if (ar.some(cf)) return false;
+  // no Cloudflare result at all: Email Routing itself refuses mail that passes neither SPF nor DKIM (since July 2025)
+  return true;
 }
 
 // ---------- a small MIME reader: headers, multipart, base64 and quoted-printable, charsets ----------
