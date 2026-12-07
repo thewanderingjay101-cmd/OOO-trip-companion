@@ -14,6 +14,9 @@
  *                    so people only ever see hello@justfollow.app.
  *   EMAIL_DAILY_CAP  optional: emails allowed per day (default 100 for resend, 90 for mailapp). Past it, sendEmail_
  *                    throws 'mailcap' and the page says to try again tomorrow, so a loop can never burn the quota.
+ *                    The last EMAIL_CODE_RESERVE of them (at most a third of the cap) are kept for sign-in codes
+ *                    (code review, JY 7 Dec 2026): help requests, booking replies and invites stop before that, so
+ *                    a flood of them can never stop people signing in.
  * Left unset on the live backend, the provider is mailapp (today's behaviour).
  *
  * Every send (or refusal) is one row on the Members sheet's "Email log" tab with the day's running count, so the
@@ -21,6 +24,12 @@
  * is the only way to read a test code.
  */
 var EMAIL_LOG_TAB = 'Email log';
+var EMAIL_CODE_RESERVE = 30;  // the day's last emails, kept for sign-in codes (kind 'code'); at most a third of the cap
+
+/** How many emails a day this kind may use: the whole cap for sign-in codes, the cap less the reserve for the rest. */
+function emailLimit_(cap, kind) {
+  return kind === 'code' ? cap : cap - Math.min(EMAIL_CODE_RESERVE, Math.floor(cap / 3));
+}
 
 function emailConfig_() {
   var p = PropertiesService.getScriptProperties().getProperties();
@@ -81,8 +90,9 @@ function sendEmail_(msg) {
   var n;
   try {
     n = emailCount_(0);
-    if (n >= cfg.cap) {
-      emailLog_(Object.assign(base, { 'Status': 'Refused: daily cap ' + cfg.cap, 'Count today': n }));
+    var limit = emailLimit_(cfg.cap, String(msg.kind || ''));
+    if (n >= limit) {
+      emailLog_(Object.assign(base, { 'Status': 'Refused: ' + (limit < cfg.cap ? 'the rest of today is kept for sign-in codes (' + limit + ' of ' + cfg.cap + ')' : 'daily cap ' + cfg.cap), 'Count today': n }));
       throw new Error('mailcap');
     }
     n = emailCount_(1);

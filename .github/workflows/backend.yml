@@ -91,9 +91,12 @@ jobs:
           SHA: ${{ github.sha }}  # the PR's merge commit, which preview.yml names in its comment
         run: |
           for i in $(seq 1 60); do
-            body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.body | startswith("Preview of this PR:"))] | last | .body // ""')
+            # only the Preview workflow's own comment counts (posted as github-actions[bot]): the repo is public, so
+            # anyone can comment, and a look-alike comment must never send the test PINs and sign-in to another site
+            body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of this PR:")))] | last | .body // ""')
             if printf '%s' "$body" | grep -q "Updated for ${SHA:0:7}"; then
-              url=$(printf '%s' "$body" | grep -o 'https://[A-Za-z0-9.-]*workers\.dev/beta/' | head -1)
+              url=$(printf '%s' "$body" | grep -o "https://pr-${PR}-[A-Za-z0-9-]*\.[A-Za-z0-9-]*\.workers\.dev/beta/" | head -1)
+              if [ -z "$url" ]; then echo "The preview comment has no pr-${PR} link; Beta QA skipped." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
               echo "url=$url" >> "$GITHUB_OUTPUT"; echo "Preview: $url"; exit 0
             fi
             sleep 10
@@ -150,7 +153,7 @@ jobs:
             if [ -n "$URL" ]; then echo "Screenshots: ${SHOTS:-none} (zip, kept 14 days, needs a GitHub sign-in) · [Run log]($RUN)"; else echo "[Run log]($RUN)"; fi
           } > qa-comment.md
           cat qa-comment.md >> "$GITHUB_STEP_SUMMARY"
-          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.body | startswith("<!-- beta-qa -->"))] | last | .id // ""')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- beta-qa -->")))] | last | .id // ""')
           if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@qa-comment.md >/dev/null
           else gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@qa-comment.md >/dev/null; fi
       - name: Fail the check when Beta QA failed

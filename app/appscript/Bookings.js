@@ -23,6 +23,11 @@
  * Saving and showing use no Claude, so they are free. Putting a booking into the plan is the normal Apply now.
  */
 var BOOKING_DAILY_MAX = 30;      // emails a trip can receive a day
+// "Saved to <trip>" replies to whoever sent a booking (code review, JY 7 Dec 2026): anyone can email a booking address,
+// and every reply counts toward the app's daily email allowance, so they are capped: per sender address and for all
+// trips together. Past either, the booking is still saved, just without the reply.
+var BOOKING_REPLIES_PER_SENDER = 3;  // a day
+var BOOKING_REPLIES_PER_DAY = 20;    // a day, all trips together
 var BOOKING_FILES_MAX = 4;       // attachments kept from one email
 var BOOKING_TEXT_MAX = 20000;    // characters of email text kept (the PDF and the search text)
 var BOOKING_KEEP = [30, 90, 365];
@@ -197,6 +202,8 @@ function receiveBooking(secret, to, from, subject, text, files) {
 
   if (fromAddr) {
     try {
+      rateLimit_('booking-reply-' + emailHash_(canonEmail_(fromAddr)), BOOKING_REPLIES_PER_SENDER, 86400, 'toomany');
+      rateLimit_('booking-reply-all', BOOKING_REPLIES_PER_DAY, 86400, 'toomany');
       sendEmail_({ to: fromAddr, kind: 'booking-saved', trip: trip.key, subject: 'Saved to ' + trip.name + ': ' + subject.slice(0, 80),
         text: 'We saved "' + subject + '" to ' + trip.name + '.\n\nOpen the app and tap Apply now to add it to the plan. ' +
           (label === 'Booking email'

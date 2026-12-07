@@ -45,6 +45,6 @@ jobs:
           body="Preview of this PR: ${URL}/beta/ (test backend, test data). Updated for ${GITHUB_SHA:0:7}."
           echo "$body" >> "$GITHUB_STEP_SUMMARY"
           # edit this PR's own preview comment (found by its first words, not "the last comment", which may be Beta QA's)
-          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.body | startswith("Preview of this PR:"))] | last | .id // ""')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of this PR:")))] | last | .id // ""')
           if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null
           else gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" >/dev/null; fi

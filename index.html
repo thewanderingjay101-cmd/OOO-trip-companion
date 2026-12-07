@@ -5597,7 +5597,8 @@ function startApp(DATA) {
     if (!c.deviceKey && c.me && SESSION) { c.cred = 's:' + SESSION; return c; }
     return null;
   }
-  var MSG = { wrong: "That PIN didn't work. Check it and try again.", locked: 'Too many wrong tries. Take a 10-minute paddle, then try again.', setup: "This trip isn’t ready yet. Ask your organiser to finish setting it up.",
+  var MSG = { wrong: "That PIN didn't work. Check it and try again.", locked: 'Too many wrong tries. Take a 10-minute paddle, then try again.',
+    lockedlong: 'Typing a PIN is paused for a while after a lot of wrong tries. Ask your organiser for an email invite, or try again later.', setup: "This trip isn’t ready yet. Ask your organiser to finish setting it up.",
     signin: 'This trip now uses email sign-in. Sign in with the email your organiser invited.' };
   // The page's own link: trip keys (k / ks) and, when signed in, the session (st), so a Home Screen icon opens without asking
   function linkFor(d, key) {
@@ -5666,7 +5667,7 @@ function startApp(DATA) {
       function (err) {
         btn.disabled = false;
         var m = String(err && err.message || err);
-        var key = m.indexOf('needpin') > -1 ? 'needpin' : m.indexOf('locked') > -1 ? 'locked' : m.indexOf('setup') > -1 ? 'setup' : m.indexOf('wrong') > -1 ? 'wrong' : m === 'signin' ? 'signin' : null;
+        var key = m.indexOf('needpin') > -1 ? 'needpin' : m.indexOf('lockedlong') > -1 ? 'lockedlong' : m.indexOf('locked') > -1 ? 'locked' : m.indexOf('setup') > -1 ? 'setup' : m.indexOf('wrong') > -1 ? 'wrong' : m === 'signin' ? 'signin' : null;
         if (key === 'needpin') { msg.textContent = ''; firstScreen(); return; }
         // the demo isn't set up on this backend (or can't be read): say so on the sign-in screen, never ask for a PIN
         if (pin === 'demo') { showSplash(false); history.replaceState(null, '', location.pathname); firstScreen(); siMsg("The demo trip isn't available right now. Please try again later."); return; }
