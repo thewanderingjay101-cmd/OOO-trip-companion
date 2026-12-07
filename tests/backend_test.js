@@ -587,7 +587,7 @@ function tripsSheet(world, withOrganiser) {
   // gifts: only to someone on the trip, never more than you have; gifted credits keep their lapse date
   check(api('giftCredits', ['t-one', S, 'p:nobody00000', 2]).error === 'badgift', 'an unknown person id is refused');
   check(api('giftCredits', ['t-one', S, 'organiser@example.com', 2]).error === 'badgift', 'no gifts to yourself');
-  check(api('giftCredits', ['t-one', S, 'ev@example.com', 99]).error === 'nocredits', 'no gift bigger than the balance');
+  check(api('giftCredits', ['t-one', S, 'p:' + w.ctx.emailHash_('ev@example.com'), 99]).error === 'nocredits', 'no gift bigger than the balance');
   // a companion (JY, 27 Nov 2026): no welcome credits until they start a trip of their own, and nothing is written
   let ev0 = res(api('getWallet', ['t-one', E]));
   check(ev0.balance === 0 && ev0.welcomeLater === 3 && !M['Credit log'].some(x => x[1] === 'ev@example.com'), 'a companion gets no welcome credits yet (the page says 3 come with a trip of their own)');
@@ -636,12 +636,12 @@ function tripsSheet(world, withOrganiser) {
   // lapsed credits drop out of the balance and show as a Lapse line
   const st = w.ctx.creditState_('organiser@example.com', '2027-01-01');
   check(st.balance === 3 && st.lapsed.length === 1 && st.lapsed[0].n === 11, 'Trip Pass credits left after the lapse date are lapsed (spent first before that)');
-  // someone outside the trip: by email, they sign in to use them; capped at 10 a day per giver
-  wl = res(api('giftCredits', ['t-one', S, 'friend@example.com', 1]));
-  check(wl.gave && wl.gave.to === 'friend@example.com' && w.ctx.creditState_('friend@example.com', '2026-11-22').balance === 1, 'a gift can go to someone outside the trip by email');
-  check(/signin=friend%40example\.com/.test(M['Email log'][M['Email log'].length - 1][8]), 'their email has a sign-in link');
-  for (let i = 0; i < 9; i++) api('giftCredits', ['t-one', S, 'friend@example.com', 1]);
-  check(api('giftCredits', ['t-one', S, 'friend@example.com', 1]).error === 'toomany', 'the 11th gift outside the trip in a day is refused');
+  // only people on the trip (JY, 7 Dec 2026): no gifts by email, to outsiders or even to someone on the trip
+  const nGifts = M['Email log'].filter(x => x[2] === 'gift').length;
+  check(api('giftCredits', ['t-one', S, 'friend@example.com', 1]).error === 'badgift', 'no gift to someone outside the trip by email');
+  check(api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'badgift', 'no gift by email at all, even to someone on the trip');
+  check(api('giftCredits', ['t-one', S, 'p:' + w.ctx.emailHash_('friend@example.com'), 1]).error === 'badgift', 'a made-up id for an outsider is refused');
+  check(w.ctx.creditState_('friend@example.com', '2026-11-22').balance === 0 && M['Email log'].filter(x => x[2] === 'gift').length === nGifts, 'the outsider gets no credits and no email');
   // Choose… (26 Nov 2026): only the picked rows are applied, and the run is told to leave the rest
   w.files[ib].tabs.Inbox.push(['2026-11-22 11:00', 'KA', 'Urgent: Dinner moved to 8pm', 'Waiting', '', '', ''], ['2026-11-22 11:05', 'KA', 'Add a cafe', 'Waiting', '', '', '']);
   M.Runs[M.Runs.length - 1][rh.indexOf('Time')] = '2026-01-01T00:00:00.000Z';
@@ -904,7 +904,7 @@ function tripsSheet(world, withOrganiser) {
   let uw = res(api('getWallet', ['t-one', E]));
   check(uw.unlimited === true && uw.balance > 100000, 'an UNLIMITED_EMAILS person never runs out');
   // since 26 Nov 2026 (credit abuse review) the unlimited pool, welcome and Just Follow gifts can't be gifted on
-  check(uw.unlimited && uw.giftable === 0 && api('giftCredits', ['t-one', E, 'late@example.com', 1]).error === 'giftfree', 'unlimited and free credits can\'t be gifted ("giftfree")');
+  check(uw.unlimited && uw.giftable === 0 && api('giftCredits', ['t-one', E, 'p:' + w.ctx.emailHash_('organiser@example.com'), 1]).error === 'giftfree', 'unlimited and free credits can\'t be gifted ("giftfree")');
   delete w.props.UNLIMITED_EMAILS;
   check(!res(api('getWallet', ['t-one', E])).unlimited, 'off again once they are taken off the list');
 }
@@ -1170,18 +1170,18 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.creditState_('jotan@gmail.com', today).balance === 3 && w.ctx.creditState_('jo.tan+2@gmail.com', today).balance === 0 &&
     M['Credit log'].filter(x => x[1] === 'jo.tan+2@gmail.com').length === 1, 'a +tag or dotted Gmail address gets no second welcome (one 0 row, checked once)');
   const ew = res(api('getWallet', ['t-one', E]));
-  check(ew.balance === 3 && ew.giftable === 0 && api('giftCredits', ['t-one', E, 'friend@example.com', 1]).error === 'giftfree', 'welcome credits can be spent but not gifted ("giftfree")');
+  check(ew.balance === 3 && ew.giftable === 0 && api('giftCredits', ['t-one', E, 'p:' + w.ctx.emailHash_('organiser@example.com'), 1]).error === 'giftfree', 'welcome credits can be spent but not gifted ("giftfree")');
   // S's 3 welcome credits went on the runs above, so give them 2 free ones from Just Follow to hold back
   w.ctx.creditRow_({ email: 'organiser@example.com', change: 2, source: 'Gift', ref: 'FREE-2', lapses: '2028-01-01', note: 'From Just Follow', by: 'Just Follow' });
   const sw = res(api('getWallet', ['t-one', S]));
-  wl = res(api('giftCredits', ['t-one', S, 'ev@example.com', sw.giftable]));
-  check(wl.giftable === 0 && wl.balance === sw.balance - sw.giftable && api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'giftfree', 'bought credits can be gifted; the welcome ones stay');
+  wl = res(api('giftCredits', ['t-one', S, 'p:' + w.ctx.emailHash_('ev@example.com'), sw.giftable]));
+  check(wl.giftable === 0 && wl.balance === sw.balance - sw.giftable && api('giftCredits', ['t-one', S, 'p:' + w.ctx.emailHash_('ev@example.com'), 1]).error === 'giftfree', 'bought credits can be gifted; the welcome ones stay');
   // the one exception (JY, 26 Nov 2026): GIFT_ANY_EMAILS can gift any credits, the unlimited pool included
   w.props.ADMIN_EMAILS = 'organiser@example.com'; w.props.UNLIMITED_EMAILS = 'organiser@example.com';
-  check(api('giftCredits', ['t-one', S, 'ev@example.com', 1]).error === 'giftfree', 'being an admin isn\'t enough to gift free credits');
+  check(api('giftCredits', ['t-one', S, 'p:' + w.ctx.emailHash_('ev@example.com'), 1]).error === 'giftfree', 'being an admin isn\'t enough to gift free credits');
   w.props.GIFT_ANY_EMAILS = 'Organiser@Example.com';
   const aw = res(api('getWallet', ['t-one', S]));
-  wl = res(api('giftCredits', ['t-one', S, 'ev@example.com', 2]));
+  wl = res(api('giftCredits', ['t-one', S, 'p:' + w.ctx.emailHash_('ev@example.com'), 2]));
   check(aw.giftable === aw.balance && wl.gave && wl.gave.n === 2, 'a GIFT_ANY_EMAILS person can gift free and unlimited credits');
   delete w.props.ADMIN_EMAILS; delete w.props.UNLIMITED_EMAILS; delete w.props.GIFT_ANY_EMAILS;
   res(api('buyCredits', ['t-one', S, 'w10']));  // the gift above spent S's own credits first

@@ -3454,18 +3454,24 @@ function startApp(DATA) {
     if (String(v) !== el.value) el.value = v || '';
     return v;
   }
+  // only people on this trip who have joined by email sign-in can get a gift (JY, 7 Dec 2026: no "Other" email box,
+  // because we never email anyone who isn't on a trip)
   function giftSheet(msg) {
     var W = state.wallet || {}, n = Math.min(state.giftN === undefined ? 1 : state.giftN, giftCap());
     state.giftN = n;
-    var ppl = W.people || [], pick = state.giftPick || (ppl.length ? '' : 'other');
-    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who gets them? You can gift ' + credN(giftMax()) +
+    var ppl = W.people || [], pick = state.giftPick || (ppl.length === 1 ? ppl[0].id : '');
+    state.giftPick = pick;
+    if (!ppl.length) {
+      sheetOpen('<div class="wal-f"><h3>Gift credits</h3><p class="hint">Gifts go to people on this trip. No one else has joined with their email yet, so there\'s no one to gift to. Once they sign in, they\'ll show up here.</p>' +
+        '<button type="button" class="btn duck" data-sheet-close style="justify-content:center;min-height:44px">OK</button></div>');
+      return;
+    }
+    sheetOpen('<form class="wal-f" id="gift-f"><h3>Gift credits</h3><p class="hint">Who on this trip gets them? You can gift ' + credN(giftMax()) +
       (giftMax() < (W.balance || 0) ? ' (welcome and other free credits stay with you)' : '') + '.</p>' +
       (msg ? '<p class="hint" role="alert" style="color:var(--persimmon)">' + esc(msg) + '</p>' : '') +
       '<div class="gift-ppl" role="group" aria-label="Who gets them">' + ppl.map(function (p) {
         return '<button type="button" class="gp" data-gift-p="' + esc(p.id) + '" aria-pressed="' + (pick === p.id) + '"><span class="av">' + esc(p.initials) + '</span><span class="gn">' + esc(p.name) + '</span></button>';
-      }).join('') +
-      '<button type="button" class="gp" data-gift-p="other" aria-pressed="' + (pick === 'other') + '"><span class="av dash">+</span><span class="gn">Other</span></button></div>' +
-      (pick === 'other' ? '<label for="gift-e" class="sr">Their email</label><input id="gift-e" type="email" autocomplete="off" autocapitalize="off" placeholder="Their email" value="' + esc(state.giftTo || '') + '" required>' : '') +
+      }).join('') + '</div>' +
       '<div class="gift-amt"><label for="gift-n">How many?</label><input id="gift-n" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="3" value="' + (n || '') + '" aria-describedby="gift-cap"><span class="hint" id="gift-cap" style="margin:0">up to ' + giftCap() + '</span></div>' +
       '<div class="gift-pre" role="group" aria-label="Quick amounts">' + giftPresetHtml(n) + '</div>' +
       '<button type="submit" id="gift-go" class="btn duck" style="justify-content:center;min-height:44px"' + (state.walBusy || !n ? ' disabled' : '') + '>' + (state.walBusy ? 'Sending…' : n ? 'Gift ' + credN(n) : 'Gift credits') + '</button>' +
@@ -3477,9 +3483,9 @@ function startApp(DATA) {
     var m = String(err && err.message || err);
     if (/giftfree/.test(m)) return 'Free credits (welcome and gifts from Just Follow) can\'t be gifted. You can gift ' + credN(giftMax()) + '.';
     if (/nocredits/.test(m)) return 'You don\'t have enough credits for that.';
-    if (/badgift/.test(m)) return 'Can\'t gift to that one. Check the email.';
-    if (/toomany/.test(m)) return 'That\'s a lot of gifts today. Try again tomorrow.';
-    if (/paysim/.test(m)) return 'Buying credits isn\'t open yet.';
+    if (/badgift/.test(m)) return 'Can\'t gift to that one. Gifts only go to people on this trip.';
+    if (/toomany/.test(m)) return 'That\'s a lot for one day. Try again tomorrow.';
+        if (/paysim/.test(m)) return 'Buying credits isn\'t open yet.';
     if (/signin/.test(m)) return 'Sign in with your email to use credits.';
     return fallback + refT(err);
   }
@@ -3683,15 +3689,12 @@ function startApp(DATA) {
     if (e.target.closest('[data-apply-now]')) { sheetClose(); applyNow(); return true; }
     if (e.target.closest('[data-wal-all]')) { state.walletAll = !state.walletAll; render(); return true; }
     if (e.target.closest('[data-wal-buy]')) { buySheet(); return true; }
-    if (e.target.closest('[data-wal-gift]')) { state.giftTo = ''; state.giftPick = ''; state.giftN = 1; giftSheet(); return true; }
+    if (e.target.closest('[data-wal-gift]')) { state.giftPick = ''; state.giftN = 1; giftSheet(); return true; }
     if ((el = e.target.closest('[data-gift-p]'))) {
-      var ge0 = document.getElementById('gift-e'); if (ge0) state.giftTo = ge0.value;
       state.giftPick = el.getAttribute('data-gift-p'); giftSheet();
-      if (state.giftPick === 'other') { var ge1 = document.getElementById('gift-e'); if (ge1) ge1.focus(); }
       return true;
     }
     if ((el = e.target.closest('[data-gift-pre]'))) {
-      var ge = document.getElementById('gift-e'); if (ge) state.giftTo = ge.value;
       state.giftN = Math.min(giftCap(), Number(el.getAttribute('data-gift-pre')) || 1); giftSheet(); return true;
     }
     if ((el = e.target.closest('[data-wal-pack]'))) {
@@ -3713,12 +3716,10 @@ function startApp(DATA) {
   document.addEventListener('submit', function (e) {
     if (!e.target || e.target.id !== 'gift-f') return;
     e.preventDefault();
-    var ge = document.getElementById('gift-e'), gn = document.getElementById('gift-n'), n = gn ? giftReadN(gn) : (state.giftN || 1), to;
+    var gn = document.getElementById('gift-n'), n = gn ? giftReadN(gn) : (state.giftN || 1);
     state.giftN = n;
-    if (state.giftPick && state.giftPick !== 'other') to = 'p:' + state.giftPick;
-    else { to = ge ? (ge.value || '').trim() : ''; state.giftTo = to; }
-    if (!state.giftPick && !to) { giftSheet('Pick someone first.'); return; }
-    if (!to) { giftSheet('Type their email.'); return; }
+    if (!state.giftPick) { giftSheet('Pick someone first.'); return; }
+    var to = 'p:' + state.giftPick;
     if (!n) { giftSheet('Type how many credits to gift.'); return; }
     state.walBusy = true; giftSheet();
     callServer('giftCredits', [window.__tripKey || META.key, window.__tripCred, to, n],
