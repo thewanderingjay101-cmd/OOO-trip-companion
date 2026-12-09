@@ -280,6 +280,8 @@ button.bfly { width: 100%; background: none; border: 0; font: inherit; color: in
 .wxd .lo { opacity: .7; }
 .wxd .rn { font-size: 11px; font-weight: 600; color: var(--good); min-height: 14px; }
 .wxd.today .rn { color: inherit; }
+.wxd .at { font-size: 10px; font-weight: 600; max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.wxd.today .at { color: inherit; }
 .wxd.done { background: transparent; border: 1.5px solid var(--line); color: var(--ink-3); }
 .wx-pick { position: relative; display: inline-flex; align-items: center; gap: 4px; background: var(--chip); color: var(--on-chip); border-radius: 999px; padding: 0 10px 0 12px; min-height: 32px; font-size: 13px; font-weight: 600; }
 .wx-pick select { appearance: none; -webkit-appearance: none; field-sizing: content; background: none; border: 0; font: inherit; color: inherit; padding: 6px 0; margin: 0; cursor: pointer; }
@@ -1974,6 +1976,12 @@ function startApp(DATA) {
      looked up with Open-Meteo's place search and kept on the phone. Days within 16 days get the forecast;
      later days show the average of the same dates over the last 3 years. Kept on the phone for 3 hours. ---------- */
   var WX_STOP = /^(hotel|hotels|resort|resorts|inn|suites?|airport|the|and|park|oriental|by|spa|villas?|apartments?|hostel|ryokan|grand|plaza|international|residences?|boutique|house|lodge|kansai|stay|hub|city|central|centre|center|bay|beach|garden|gardens|tower|towers|new|old|club|collection|marriott|hilton|hyatt|novotel|ibis|sheraton|westin|intercontinental|holiday|express|mercure|pullman|sofitel|accor|apa|toyoko|dormy|airbnb|booking|com)$/i;
+  /* Hotel chains named after a town (JY 9 Dec 2026: "Hotel Nikko Kansai Airport" put Nikko, 400 km away, in the Kansai
+     trip's cities). Next to "Hotel" the word is the chain, not the place, so it is left out of the city lookup;
+     on its own ("Nikko Kanaya Hotel" in Nikko) it still counts. */
+  var WX_BRANDS = 'nikko|okura|monterey|granvia|hankyu|hanshin|keihan|keio|odakyu|tokyu|mitsui|sotetsu|nishitetsu|sunroute|gracery|vischio|metropolitan|niwa|hokke|richmond|otani|kintetsu|miyako';
+  var WX_BRAND_RE = new RegExp('\\b(hotels?)\\s+(?:' + WX_BRANDS + ')\\b|\\b(?:' + WX_BRANDS + ')\\s+(hotels?)\\b', 'gi');
+  function wxHotelName(name) { return String(name || '').replace(WX_BRAND_RE, function (m, a, b) { return a || b; }); }
   function wxEmoji(c) {
     return c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 57 ? '🌦️' : c <= 67 ? '🌧️' : c <= 77 ? '🌨️' : c <= 82 ? '🌦️' : c <= 86 ? '🌨️' : '⛈️';
   }
@@ -1990,7 +1998,7 @@ function startApp(DATA) {
     var hs = (DATA.trip.hotels || []).map(function (x, i, all) {
       var d0 = days.filter(function (d) { return d.label === x.date; })[0], nx = all[i + 1] && days.filter(function (d) { return d.label === all[i + 1].date; })[0];
       var a = d0 ? d0.date : '', b = nx ? nx.date : (days.length ? days[days.length - 1].date : a);
-      return { name: x.name, n: a && b ? dayDiff(a, b) : 0 };
+      return { name: wxHotelName(x.name), n: a && b ? dayDiff(a, b) : 0 };
     }).sort(function (p, q) { return q.n - p.n; });
     // hotel name parts ("Hotel TBC - Da Nang (My Khe Beach area)" gives "Da Nang"), then their words
     hs.forEach(function (x) { String(x.name || '').split(/\s+-\s+|[,()·|]/).forEach(function (w) { w = w.trim(); if (/^[A-ZÀ-ɏ]/.test(w) && /\s/.test(w)) add(w); }); });
@@ -2032,7 +2040,7 @@ function startApp(DATA) {
     if (!days.length) return out;
     (DATA.trip.hotels || []).forEach(function (x) {
       var d0 = days.filter(function (d) { return d.label === x.date; })[0];
-      if (d0 && !out.some(function (s) { return s.from === d0.date; })) out.push({ hotel: String(x.name || ''), from: d0.date });
+      if (d0 && !out.some(function (s) { return s.from === d0.date; })) out.push({ hotel: wxHotelName(x.name), from: d0.date });
     });
     out.sort(function (a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; });
     out.forEach(function (s, i) { s.to = out[i + 1] ? isoAdd(out[i + 1].from, -1) : days[days.length - 1].date; });
@@ -2063,12 +2071,78 @@ function startApp(DATA) {
     }
     return next(0);
   }
-  function wxStops(stays) {
+  /* Towns named in each day's plan (JY 9 Dec 2026): stop names, their lines and notes, and the place in their Maps links,
+     checked against a list of known towns (Start a trip's ST_CITIES, which lives in another script, plus a few more) so a
+     word in a shop's name can't become a city. Hotel chain names are taken out first ("Hotel Nikko"). Gives {date: town}, the town named most that day. */
+  var WX_TOWNS = [
+    'Tokyo', 'Osaka', 'Kyoto', 'Nara', 'Kobe', 'Sapporo', 'Fukuoka', 'Nagoya', 'Hiroshima', 'Seoul', 'Busan', 'Jeju',
+    'Taipei', 'Kaohsiung', 'Taichung', 'Shanghai', 'Beijing', 'Chengdu', 'Shenzhen', 'Guangzhou', 'Macau', 'Bangkok',
+    'Phuket', 'Chiang Mai', 'Krabi', 'Koh Samui', 'Pattaya', 'Da Nang', 'Danang', 'Hoi An', 'Hanoi', 'Ho Chi Minh',
+    'Saigon', 'Nha Trang', 'Phu Quoc', 'Ha Long', 'Kuala Lumpur', 'Penang', 'Langkawi', 'Malacca', 'Melaka', 'Ipoh',
+    'Kota Kinabalu', 'Bali', 'Ubud', 'Batam', 'Bintan', 'Jakarta', 'Manila', 'Cebu', 'Boracay', 'Palawan',
+    'Siem Reap', 'Phnom Penh', 'Sydney', 'Melbourne', 'Perth', 'Auckland', 'Queenstown', 'London', 'Edinburgh',
+    'Paris', 'Nice', 'Rome', 'Milan', 'Florence', 'Venice', 'Barcelona', 'Madrid', 'Munich', 'Berlin', 'Zurich',
+    'Lucerne', 'Interlaken', 'Istanbul', 'Cappadocia', 'Los Angeles', 'San Francisco', 'Seattle', 'New York',
+    'Boston', 'Orlando', 'Hakone', 'Kanazawa', 'Nikko', 'Takayama', 'Himeji', 'Kawaguchiko', 'Karuizawa', 'Hue',
+    'Sapa', 'Tainan', 'Hong Kong', 'Singapore'
+  ];
+  function wxDayTowns() {
+    var towns = WX_TOWNS;
+    var out = {};
+    days.forEach(function (d) {
+      var bits = [];
+      (d.items || []).forEach(function (it) {
+        bits.push(it.name || '', it.drive || '');
+        (it.info || []).forEach(function (x) { bits.push(x.value || ''); });
+        (it.details || []).concat(it.notes || []).forEach(function (x) { bits.push(segsText(x.segs)); });
+        if (it.maps) { try { bits.push(decodeURIComponent(String(it.maps).replace(/\+/g, ' '))); } catch (e) {} }
+      });
+      var text = wxHotelName(bits.join(' \n ')), best = '', n = 0;
+      towns.forEach(function (c) {
+        var m = text.match(new RegExp('\\b' + c.replace(/ /g, '\\s*') + '\\b', 'gi'));
+        if (m && m.length > n) { n = m.length; best = c; }
+      });
+      if (best) out[d.date] = best;
+    });
+    return out;
+  }
+  // the town named most often over from..to, or ''
+  function wxTownFor(towns, from, to) {
+    var count = {}, best = '';
+    Object.keys(towns).forEach(function (d) { if (d >= from && d <= to) count[towns[d]] = (count[towns[d]] || 0) + 1; });
+    Object.keys(count).forEach(function (t) { if (!best || count[t] > count[best]) best = t; });
+    return best;
+  }
+  /* Hotels first, the plan fills the gaps (JY 9 Dec 2026): a stay whose hotel names no town (not booked yet, "Hotel TBC",
+     an airport hotel) takes the town its days' plan names most; with no hotels at all, each day takes the town its plan
+     names, days in a row in the same town are one stop, and a day trip doesn't count as a stop. */
+  function wxStops(stays, towns) {
+    stays = stays.slice();
+    if (!stays.length && days.length) {
+      // a one-day town between two days in the same other town is a day trip from there (Kobe, Himeji, Kobe is Kobe)
+      var named = days.map(function (d) { return towns[d.date] || ''; });
+      named = named.map(function (t, i) {
+        var p = named.slice(0, i).filter(Boolean).pop(), n = named.slice(i + 1).filter(Boolean)[0];
+        return t && p && p === n && t !== p ? p : t;
+      });
+      days.forEach(function (d, i) {
+        var t = named[i], last = stays[stays.length - 1];
+        if (last && (!t || t === last.town)) { last.to = d.date; return; }
+        stays.push({ hotel: '', town: t, from: d.date, to: d.date });
+      });
+    }
     if (stays.length < 2) return Promise.resolve(null);
     var memo = {};
-    stays.forEach(function (s) { var k = s.hotel.toLowerCase(); if (!memo[k]) memo[k] = wxCity(wxNameCands(s.hotel)); });
-    return Promise.all(stays.map(function (s) { return memo[s.hotel.toLowerCase()]; })).then(function (ws) {
-      // a hotel whose city can't be told belongs to the city before it (or, at the start, the one after)
+    function look(key, cands) { if (!memo[key]) memo[key] = wxCity(cands); return memo[key]; }
+    return Promise.all(stays.map(function (s) {
+      var byHotel = s.hotel ? look('h:' + s.hotel.toLowerCase(), wxNameCands(s.hotel)) : Promise.resolve(null);
+      return byHotel.then(function (w) {
+        if (w) return w;
+        var t = s.town || wxTownFor(towns, s.from, s.to);
+        return t ? look('t:' + t.toLowerCase(), [t]) : null;
+      });
+    })).then(function (ws) {
+      // a stay whose city still can't be told belongs to the city before it (or, at the start, the one after)
       var i, prev = null;
       for (i = 0; i < ws.length; i++) { if (ws[i]) prev = ws[i]; else ws[i] = prev; }
       for (i = ws.length - 1; i >= 0; i--) { if (ws[i]) prev = ws[i]; else ws[i] = prev; }
@@ -2122,12 +2196,99 @@ function startApp(DATA) {
     return u.length > 3 ? u.slice(0, 2).join(', ') + ' + ' + (u.length - 2) + ' more' : andList(u);
   }
   function andList(a) { return a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  /* Day trips (JY 9 Dec 2026: "for day trips it is critical to have the weather of Biwako"). A day inside a stay (not its
+     check-in or check-out day) whose plan goes to a town 15 to 200 km from where the group sleeps gets that town's
+     weather on its tile, with the town's name on it. The town is the first one the day's stops name, in time order
+     ("Drive to Himeji", "LAGO Otsu"): each capitalised word is looked up like a hotel's city (a town or city with exactly
+     that name, in the trip's part of the world), and the distance from the base rules out a far-off namesake. */
+  var WX_DAY_STOP = /^(breakfast|lunch|dinner|supper|snack|brunch|coffee|drive|depart|departure|arrival|leave|collect|return|check|checkout|free|rest|explore|walk|stroll|visit|tour|private|museum|castle|temple|shrine|market|mall|aeon|outlets?|premium|cafe|café|valley|terrace|farm|tea|ropeway|kingdom|animal|onsen|district|square|bridge|memorial|art|kitchen|bakery|ramen|udon|sushi|beef|wagyu|teppanyaki|cantonese|lake|river|island|station|area|centre|shopping|prep|car|optional|backup|easy|need|toy|store|roasters?|cup|noodles?|nissin|anpanman|danjiri|hall|whirlpool|kaikyo)$/i;
+  function wxTripCands(d, avoid) {
+    var out = [], seen = {};
+    function add(w) {
+      w = String(w || '').trim(); var k = wxNorm(w);
+      if (k.length < 4 || seen[k] || avoid[k] || WX_STOP.test(w) || WX_DAY_STOP.test(w) || !/^[A-ZÀ-ɏ][a-zà-ɏ]/.test(w)) return;
+      seen[k] = 1; out.push(w);
+    }
+    (d.items || []).forEach(function (it) {
+      if (/^(hotel|flight)$/i.test(it.kind || '')) return;
+      var n = wxHotelName(String(it.name || '').replace(/^(drive|day trip|train|bus|head)\s+(back\s+)?to\s+/i, ''));
+      n.split(/[\s,&\/()+'’·|:-]+/).forEach(add);
+    });
+    return out.slice(0, 6);
+  }
+  function wxKm(a, b) {
+    var r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r;
+    return Math.sqrt(x * x + y * y) * 6371;
+  }
+  function wxNear(cands, base) {
+    var region = String(base.tz || TZ || '').split('/')[0];
+    function next(i) {
+      if (i >= cands.length) return Promise.resolve(null);
+      return getJSON('https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&format=json&name=' + encodeURIComponent(cands[i])).then(function (r) {
+        var want = wxNorm(cands[i]);
+        var hit = (r.results || []).filter(function (x) {
+          if (!/^PPL/.test(x.feature_code || '') || wxNorm(x.name) !== want) return false;
+          if (region && String(x.timezone || '').split('/')[0] !== region) return false;
+          var km = wxKm(base, { lat: x.latitude, lon: x.longitude });
+          return km >= 15 && km <= 200;
+        }).sort(function (a, b) { return (b.population || 0) - (a.population || 0); })[0];
+        return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : next(i + 1);
+      }, function () { return next(i + 1); });
+    }
+    return next(0);
+  }
+  // bases: [{ name, lat, lon, tz, from, to }], where the group sleeps. Resolves to {date: {name, lat, lon, tz}}.
+  function wxDayTrips(bases, sig) {
+    var kept = null; try { kept = JSON.parse(store(SK + 'wx-trips') || 'null'); } catch (e) {}
+    if (kept && kept.sig === sig && kept.trips) return Promise.resolve(kept.trips);
+    var avoid = {};
+    bases.forEach(function (b) { avoid[wxNorm(b.name)] = 1; });
+    var jobs = [];
+    days.forEach(function (d) {
+      // a stay's "to" is its last night, so that day counts too, unless it is the trip's last day (going home)
+      var b = bases.filter(function (x) { return x.from < d.date && d.date <= x.to && d.date < days[days.length - 1].date; })[0];
+      if (!b || b.lat == null) return;
+      var cands = wxTripCands(d, avoid);
+      if (cands.length) jobs.push(wxNear(cands, b).then(function (w) { return w && { d: d.date, name: w.name, lat: w.lat, lon: w.lon, tz: b.tz || TZ }; }, function () { return null; }));
+    });
+    return Promise.all(jobs).then(function (rs) {
+      var trips = {};
+      rs.forEach(function (x) { if (x) trips[x.d] = x; });
+      store(SK + 'wx-trips', JSON.stringify({ sig: sig, at: Date.now(), trips: trips }));
+      return trips;
+    });
+  }
+  // puts each day trip's own weather on its day's tile (the same object sits in W.days and its stop's days)
+  function wxWithTrips(W, bases, today, past, sig) {
+    if (!W) return W;
+    return wxDayTrips(bases, sig).then(function (trips) {
+      var ds = Object.keys(trips);
+      if (!ds.length) return W;
+      return Promise.all(ds.map(function (d) {
+        var t = trips[d], gone = past || d < today;
+        return (gone ? wxPast(t, d, d, today, t.tz) : wxTrip(t, d, d, today, t.tz)).then(function (r) {
+          var y = r && r.days && r.days.filter(function (x) { return x.d === d; })[0];
+          var x = W.days.filter(function (x) { return x.d === d; })[0];
+          if (!y || !x) return;
+          Object.keys(x).forEach(function (k) { delete x[k]; });
+          for (var k in y) x[k] = y[k];
+          x.at = t.name;
+          if (!past && d < today) x.done = 1;
+          if (gone && !r.fixed) {
+            W.fixed = 0;
+            (W.stops || []).forEach(function (s) { if (s.from <= d && d <= s.to) s.fixed = 0; });
+          }
+        }, function () {});
+      })).then(function () { return W; });
+    }, function () { return W; });
+  }
   var wxLoading = false;
   function loadWeather() {
     if (wxLoading || !days.length || !window.fetch) return;
     var first = days[0].date, last = days[days.length - 1].date, today = tokyoToday(), past = today > last;
-    var stays = wxStays();
-    var sig = 'v4|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',');
+    var stays = wxStays(), towns = wxDayTowns();
+    // the plan's towns are part of the signature, so naming a new town in the plan looks the cities up again
+    var sig = 'v7|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',') + '|' + Object.keys(towns).sort().map(function (d) { return d.slice(5) + towns[d]; }).join(',');
     var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
     if (c && (!c.days || c.sig !== sig || c.end !== last || c.start !== first || !!c.past !== past)) c = null;
     // after the trip the weather it actually had is kept for good once the archive has every day
@@ -2138,18 +2299,19 @@ function startApp(DATA) {
     // the trip's cities, kept on the phone; "one city" is checked again after a day in case the lookup was offline
     var ms = null; try { ms = JSON.parse(store(SK + 'wx-stops') || 'null'); } catch (e) {}
     var stopsP = ms && ms.sig === sig && (ms.stops || Date.now() - ms.at < 864e5) ? Promise.resolve(ms.stops) :
-      wxStops(stays).then(function (s) { store(SK + 'wx-stops', JSON.stringify({ sig: sig, at: Date.now(), stops: s })); return s; });
+      wxStops(stays, towns).then(function (s) { store(SK + 'wx-stops', JSON.stringify({ sig: sig, at: Date.now(), stops: s })); return s; });
     stopsP.then(function (stops) {
-      if (stops) return wxMulti(stops, first, last, today, past, sig);
+      if (stops) return wxMulti(stops, first, last, today, past, sig).then(function (W) { return wxWithTrips(W, stops, today, past, sig); });
       var where = null; try { where = JSON.parse(store(SK + 'wx-loc') || 'null'); } catch (e) {}
       return (where && where.sig === sig ? Promise.resolve(where) : wxFind(wxPlaces()).then(function (w) { if (w) { w.sig = sig; store(SK + 'wx-loc', JSON.stringify(w)); } return w; })).then(function (w) {
         if (!w) return null;
+        var base = [{ name: w.name, lat: w.lat, lon: w.lon, tz: TZ, from: first, to: last }];
         if (past) return wxPast(w, first, last, today, TZ).then(function (r) {
           return r && { at: Date.now(), sig: sig, start: first, end: last, past: 1, fixed: r.fixed || 0, loc: w.name, days: r.days };
-        });
+        }).then(function (W) { return wxWithTrips(W, base, today, past, sig); });
         return wxTrip(w, first, last, today, TZ).then(function (r) {
           return r && { at: Date.now(), day: today, sig: sig, start: first, end: last, loc: w.name, upd: r.upd, days: r.days };
-        });
+        }).then(function (W) { return wxWithTrips(W, base, today, past, sig); });
       });
     }).then(function (wx) {
       wxLoading = false;
@@ -2293,9 +2455,11 @@ function startApp(DATA) {
     return x[1] === y[1] && x[0] === y[0] ? x[2] + '–' + y[2] + ' ' + M[y[1] - 1] : x[2] + ' ' + M[x[1] - 1] + ' – ' + y[2] + ' ' + M[y[1] - 1];
   }
   function wxTile(x, W, today) {
-    var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today, done = !W.past && x.done;
+    var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today, done = !W.past && x.done, at = x.at || '';
     if ((W.past || done) && x.mm != null) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
     return '<div class="wxd' + (isT ? ' today' : '') + (done ? ' done' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
+      // a day trip's town; the other tiles keep an empty line so the strip stays level
+      (at ? '<span class="at" title="' + esc(at) + '">' + esc(at) + '</span>' : W.at ? '<span class="at" aria-hidden="true">&nbsp;</span>' : '') +
       '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
       '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
   }
@@ -2341,7 +2505,7 @@ function startApp(DATA) {
       OW = officialWx();
       right = '<span class="hint" style="margin:0">' + esc(W.loc) + '</span>';
     }
-    var V = { past: was }, ahead = ds.filter(function (x) { return !x.done; }), hasDone = !was && ahead.length < ds.length;
+    var V = { past: was, at: ds.some(function (x) { return x.at; }) }, ahead = ds.filter(function (x) { return !x.done; });
     return '<section class="section"><div class="sec-h"><h3>' + (was ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
       (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(cityDates(PK.s)) + '</p>' : '') +
       (!ds.length ? '<p class="wx-tip">No weather for ' + esc(PK.s.loc) + ' right now. Try again later.</p></section>' :
@@ -2349,7 +2513,6 @@ function startApp(DATA) {
       '<div class="wx" role="list">' + ds.map(function (x, i) { return (i && dayDiff(ds[i - 1].d, x.d) > 1 ? '<span class="wx-gap" aria-hidden="true"></span>' : '') + wxTile(x, V, today); }).join('') + '</div>' +
       '<p class="wx-tip">' + esc(was || !ahead.length ? wxPastTip(ds) : wxTip(ahead)) + '</p>' +
       '<p class="wx-src">' + (was ? 'The weather each day actually had.' : (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') +
-        (hasDone ? ' Days already done show the weather they actually had.' : '') +
         (OW ? ' Official forecast and warnings: <a href="' + esc(OW[2]) + '" target="_blank" rel="noopener">' + esc(OW[1]) + '</a>.' : '')) + '</p></section>');
   }
 
