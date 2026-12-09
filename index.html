@@ -1887,6 +1887,12 @@ function startApp(DATA) {
      looked up with Open-Meteo's place search and kept on the phone. Days within 16 days get the forecast;
      later days show the average of the same dates over the last 3 years. Kept on the phone for 3 hours. ---------- */
   var WX_STOP = /^(hotel|hotels|resort|resorts|inn|suites?|airport|the|and|park|oriental|by|spa|villas?|apartments?|hostel|ryokan|grand|plaza|international|residences?|boutique|house|lodge|kansai|stay|hub|city|central|centre|center|bay|beach|garden|gardens|tower|towers|new|old|club|collection|marriott|hilton|hyatt|novotel|ibis|sheraton|westin|intercontinental|holiday|express|mercure|pullman|sofitel|accor|apa|toyoko|dormy|airbnb|booking|com)$/i;
+  /* Hotel chains named after a town (JY 9 Dec 2026: "Hotel Nikko Kansai Airport" put Nikko, 400 km away, in the Kansai
+     trip's cities). Next to "Hotel" the word is the chain, not the place, so it is left out of the city lookup;
+     on its own ("Nikko Kanaya Hotel" in Nikko) it still counts. */
+  var WX_BRANDS = 'nikko|okura|monterey|granvia|hankyu|hanshin|keihan|keio|odakyu|tokyu|mitsui|sotetsu|nishitetsu|sunroute|gracery|vischio|metropolitan|niwa|hokke|richmond|otani|kintetsu|miyako';
+  var WX_BRAND_RE = new RegExp('\\b(hotels?)\\s+(?:' + WX_BRANDS + ')\\b|\\b(?:' + WX_BRANDS + ')\\s+(hotels?)\\b', 'gi');
+  function wxHotelName(name) { return String(name || '').replace(WX_BRAND_RE, function (m, a, b) { return a || b; }); }
   function wxEmoji(c) {
     return c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 57 ? '🌦️' : c <= 67 ? '🌧️' : c <= 77 ? '🌨️' : c <= 82 ? '🌦️' : c <= 86 ? '🌨️' : '⛈️';
   }
@@ -1903,7 +1909,7 @@ function startApp(DATA) {
     var hs = (DATA.trip.hotels || []).map(function (x, i, all) {
       var d0 = days.filter(function (d) { return d.label === x.date; })[0], nx = all[i + 1] && days.filter(function (d) { return d.label === all[i + 1].date; })[0];
       var a = d0 ? d0.date : '', b = nx ? nx.date : (days.length ? days[days.length - 1].date : a);
-      return { name: x.name, n: a && b ? dayDiff(a, b) : 0 };
+      return { name: wxHotelName(x.name), n: a && b ? dayDiff(a, b) : 0 };
     }).sort(function (p, q) { return q.n - p.n; });
     // hotel name parts ("Hotel TBC - Da Nang (My Khe Beach area)" gives "Da Nang"), then their words
     hs.forEach(function (x) { String(x.name || '').split(/\s+-\s+|[,()·|]/).forEach(function (w) { w = w.trim(); if (/^[A-ZÀ-ɏ]/.test(w) && /\s/.test(w)) add(w); }); });
@@ -1945,7 +1951,7 @@ function startApp(DATA) {
     if (!days.length) return out;
     (DATA.trip.hotels || []).forEach(function (x) {
       var d0 = days.filter(function (d) { return d.label === x.date; })[0];
-      if (d0 && !out.some(function (s) { return s.from === d0.date; })) out.push({ hotel: String(x.name || ''), from: d0.date });
+      if (d0 && !out.some(function (s) { return s.from === d0.date; })) out.push({ hotel: wxHotelName(x.name), from: d0.date });
     });
     out.sort(function (a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; });
     out.forEach(function (s, i) { s.to = out[i + 1] ? isoAdd(out[i + 1].from, -1) : days[days.length - 1].date; });
@@ -2040,7 +2046,7 @@ function startApp(DATA) {
     if (wxLoading || !days.length || !window.fetch) return;
     var first = days[0].date, last = days[days.length - 1].date, today = tokyoToday(), past = today > last;
     var stays = wxStays();
-    var sig = 'v4|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',');
+    var sig = 'v5|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',');
     var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
     if (c && (!c.days || c.sig !== sig || c.end !== last || c.start !== first || !!c.past !== past)) c = null;
     // after the trip the weather it actually had is kept for good once the archive has every day
