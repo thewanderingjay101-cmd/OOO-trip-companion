@@ -280,6 +280,8 @@ button.bfly { width: 100%; background: none; border: 0; font: inherit; color: in
 .wxd .lo { opacity: .7; }
 .wxd .rn { font-size: 11px; font-weight: 600; color: var(--good); min-height: 14px; }
 .wxd.today .rn { color: inherit; }
+.wxd .at { font-size: 10px; font-weight: 600; max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.wxd.today .at { color: inherit; }
 .wxd.done { background: transparent; border: 1.5px solid var(--line); color: var(--ink-3); }
 .wx-pick { position: relative; display: inline-flex; align-items: center; gap: 4px; background: var(--chip); color: var(--on-chip); border-radius: 999px; padding: 0 10px 0 12px; min-height: 32px; font-size: 13px; font-weight: 600; }
 .wx-pick select { appearance: none; -webkit-appearance: none; field-sizing: content; background: none; border: 0; font: inherit; color: inherit; padding: 6px 0; margin: 0; cursor: pointer; }
@@ -2038,13 +2040,99 @@ function startApp(DATA) {
     return u.length > 3 ? u.slice(0, 2).join(', ') + ' + ' + (u.length - 2) + ' more' : andList(u);
   }
   function andList(a) { return a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  /* Day trips (JY 9 Dec 2026: "for day trips it is critical to have the weather of Biwako"). A day inside a stay (not its
+     check-in or check-out day) whose plan goes to a town 15 to 200 km from where the group sleeps gets that town's
+     weather on its tile, with the town's name on it. The town is the first one the day's stops name, in time order
+     ("Drive to Himeji", "LAGO Otsu"): each capitalised word is looked up like a hotel's city (a town or city with exactly
+     that name, in the trip's part of the world), and the distance from the base rules out a far-off namesake. */
+  var WX_DAY_STOP = /^(breakfast|lunch|dinner|supper|snack|brunch|coffee|drive|depart|departure|arrival|leave|collect|return|check|checkout|free|rest|explore|walk|stroll|visit|tour|private|museum|castle|temple|shrine|market|mall|aeon|outlets?|premium|cafe|café|valley|terrace|farm|tea|ropeway|kingdom|animal|onsen|district|square|bridge|memorial|art|kitchen|bakery|ramen|udon|sushi|beef|wagyu|teppanyaki|cantonese|lake|river|island|station|area|centre|shopping|prep|car|optional|backup|easy|need|toy|store|roasters?|cup|noodles?|nissin|anpanman|danjiri|hall|whirlpool|kaikyo)$/i;
+  function wxTripCands(d, avoid) {
+    var out = [], seen = {};
+    function add(w) {
+      w = String(w || '').trim(); var k = wxNorm(w);
+      if (k.length < 4 || seen[k] || avoid[k] || WX_STOP.test(w) || WX_DAY_STOP.test(w) || !/^[A-ZÀ-ɏ][a-zà-ɏ]/.test(w)) return;
+      seen[k] = 1; out.push(w);
+    }
+    (d.items || []).forEach(function (it) {
+      if (/^(hotel|flight)$/i.test(it.kind || '')) return;
+      var n = wxHotelName(String(it.name || '').replace(/^(drive|day trip|train|bus|head)\s+(back\s+)?to\s+/i, ''));
+      n.split(/[\s,&\/()+'’·|:-]+/).forEach(add);
+    });
+    return out.slice(0, 6);
+  }
+  function wxKm(a, b) {
+    var r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r;
+    return Math.sqrt(x * x + y * y) * 6371;
+  }
+  function wxNear(cands, base) {
+    var region = String(base.tz || TZ || '').split('/')[0];
+    function next(i) {
+      if (i >= cands.length) return Promise.resolve(null);
+      return getJSON('https://geocoding-api.open-meteo.com/v1/search?count=10&language=en&format=json&name=' + encodeURIComponent(cands[i])).then(function (r) {
+        var want = wxNorm(cands[i]);
+        var hit = (r.results || []).filter(function (x) {
+          if (!/^PPL/.test(x.feature_code || '') || wxNorm(x.name) !== want) return false;
+          if (region && String(x.timezone || '').split('/')[0] !== region) return false;
+          var km = wxKm(base, { lat: x.latitude, lon: x.longitude });
+          return km >= 15 && km <= 200;
+        }).sort(function (a, b) { return (b.population || 0) - (a.population || 0); })[0];
+        return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : next(i + 1);
+      }, function () { return next(i + 1); });
+    }
+    return next(0);
+  }
+  // bases: [{ name, lat, lon, tz, from, to }], where the group sleeps. Resolves to {date: {name, lat, lon, tz}}.
+  function wxDayTrips(bases, sig) {
+    var kept = null; try { kept = JSON.parse(store(SK + 'wx-trips') || 'null'); } catch (e) {}
+    if (kept && kept.sig === sig && kept.trips) return Promise.resolve(kept.trips);
+    var avoid = {};
+    bases.forEach(function (b) { avoid[wxNorm(b.name)] = 1; });
+    var jobs = [];
+    days.forEach(function (d) {
+      // a stay's "to" is its last night, so that day counts too, unless it is the trip's last day (going home)
+      var b = bases.filter(function (x) { return x.from < d.date && d.date <= x.to && d.date < days[days.length - 1].date; })[0];
+      if (!b || b.lat == null) return;
+      var cands = wxTripCands(d, avoid);
+      if (cands.length) jobs.push(wxNear(cands, b).then(function (w) { return w && { d: d.date, name: w.name, lat: w.lat, lon: w.lon, tz: b.tz || TZ }; }, function () { return null; }));
+    });
+    return Promise.all(jobs).then(function (rs) {
+      var trips = {};
+      rs.forEach(function (x) { if (x) trips[x.d] = x; });
+      store(SK + 'wx-trips', JSON.stringify({ sig: sig, at: Date.now(), trips: trips }));
+      return trips;
+    });
+  }
+  // puts each day trip's own weather on its day's tile (the same object sits in W.days and its stop's days)
+  function wxWithTrips(W, bases, today, past, sig) {
+    if (!W) return W;
+    return wxDayTrips(bases, sig).then(function (trips) {
+      var ds = Object.keys(trips);
+      if (!ds.length) return W;
+      return Promise.all(ds.map(function (d) {
+        var t = trips[d], gone = past || d < today;
+        return (gone ? wxPast(t, d, d, today, t.tz) : wxTrip(t, d, d, today, t.tz)).then(function (r) {
+          var y = r && r.days && r.days.filter(function (x) { return x.d === d; })[0];
+          var x = W.days.filter(function (x) { return x.d === d; })[0];
+          if (!y || !x) return;
+          Object.keys(x).forEach(function (k) { delete x[k]; });
+          for (var k in y) x[k] = y[k];
+          x.at = t.name;
+          if (!past && d < today) x.done = 1;
+          if (gone && !r.fixed) {
+            W.fixed = 0;
+            (W.stops || []).forEach(function (s) { if (s.from <= d && d <= s.to) s.fixed = 0; });
+          }
+        }, function () {});
+      })).then(function () { return W; });
+    }, function () { return W; });
+  }
   var wxLoading = false;
   function loadWeather() {
     if (wxLoading || !days.length || !window.fetch) return;
     var first = days[0].date, last = days[days.length - 1].date, today = tokyoToday(), past = today > last;
     var stays = wxStays(), towns = wxDayTowns();
     // the plan's towns are part of the signature, so naming a new town in the plan looks the cities up again
-    var sig = 'v6|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',') + '|' + Object.keys(towns).sort().map(function (d) { return d.slice(5) + towns[d]; }).join(',');
+    var sig = 'v7|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',') + '|' + Object.keys(towns).sort().map(function (d) { return d.slice(5) + towns[d]; }).join(',');
     var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
     if (c && (!c.days || c.sig !== sig || c.end !== last || c.start !== first || !!c.past !== past)) c = null;
     // after the trip the weather it actually had is kept for good once the archive has every day
@@ -2057,16 +2145,17 @@ function startApp(DATA) {
     var stopsP = ms && ms.sig === sig && (ms.stops || Date.now() - ms.at < 864e5) ? Promise.resolve(ms.stops) :
       wxStops(stays, towns).then(function (s) { store(SK + 'wx-stops', JSON.stringify({ sig: sig, at: Date.now(), stops: s })); return s; });
     stopsP.then(function (stops) {
-      if (stops) return wxMulti(stops, first, last, today, past, sig);
+      if (stops) return wxMulti(stops, first, last, today, past, sig).then(function (W) { return wxWithTrips(W, stops, today, past, sig); });
       var where = null; try { where = JSON.parse(store(SK + 'wx-loc') || 'null'); } catch (e) {}
       return (where && where.sig === sig ? Promise.resolve(where) : wxFind(wxPlaces()).then(function (w) { if (w) { w.sig = sig; store(SK + 'wx-loc', JSON.stringify(w)); } return w; })).then(function (w) {
         if (!w) return null;
+        var base = [{ name: w.name, lat: w.lat, lon: w.lon, tz: TZ, from: first, to: last }];
         if (past) return wxPast(w, first, last, today, TZ).then(function (r) {
           return r && { at: Date.now(), sig: sig, start: first, end: last, past: 1, fixed: r.fixed || 0, loc: w.name, days: r.days };
-        });
+        }).then(function (W) { return wxWithTrips(W, base, today, past, sig); });
         return wxTrip(w, first, last, today, TZ).then(function (r) {
           return r && { at: Date.now(), day: today, sig: sig, start: first, end: last, loc: w.name, upd: r.upd, days: r.days };
-        });
+        }).then(function (W) { return wxWithTrips(W, base, today, past, sig); });
       });
     }).then(function (wx) {
       wxLoading = false;
@@ -2210,9 +2299,10 @@ function startApp(DATA) {
     return x[1] === y[1] && x[0] === y[0] ? x[2] + '–' + y[2] + ' ' + M[y[1] - 1] : x[2] + ' ' + M[x[1] - 1] + ' – ' + y[2] + ' ' + M[y[1] - 1];
   }
   function wxTile(x, W, today) {
-    var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today, done = !W.past && x.done;
+    var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today, done = !W.past && x.done, at = x.at || '';
     if ((W.past || done) && x.mm != null) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
     return '<div class="wxd' + (isT ? ' today' : '') + (done ? ' done' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
+      (at ? '<span class="at" title="' + esc(at) + '">' + esc(at) + '</span>' : '') +
       '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
       '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
   }
