@@ -145,6 +145,7 @@ Every write in the app shares one Apps Script script lock, and every Members she
 - **A forwarded booking saves its PDF and files to Drive outside the lock;** only finding the Bookings folder and writing the inbox and Bookings rows are under it.
 - **Not changed, worth a look before the March pilot if it slows:** a question to Claude still starts its task under the lock (the start, the credit charge and the Questions row must stay together), and reads still take whole tabs (`A1:Z`). If the Credit log, Sessions or Questions tabs grow into the thousands of rows, the next steps are moving old rows to an archive tab, or a per-person cache of the wallet.
 - If `appsscript.json` changed its `oauthScopes`, re-authorise right after the deploy: in that project's editor Run any function (e.g. `setupInboxes`) and allow the new access, or the web app fails for everyone until you do.
+- **Apps Script keeps at most 200 versions per project.** Every deploy makes one, so the test project (one per PR push) fills up first. When a deploy fails with "Cannot create more versions: Script has reached the limit of 200 versions" (first seen 9 Dec 2026, PR #104), open that project in the Apps Script editor, Project history, and delete old versions (keep the one the web app deployment uses), then re-run the failed job. The live project will hit the same limit later.
 
 ## Script properties (full list, checked against the code 25 Nov 2026)
 
