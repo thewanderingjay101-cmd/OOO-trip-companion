@@ -1927,11 +1927,22 @@ function startApp(DATA) {
     return next(0);
   }
   /* Towns named in each day's plan (JY 9 Dec 2026): stop names, their lines and notes, and the place in their Maps links,
-     checked against the towns Start a trip knows (ST_CITIES, plus a few more) so a word in a shop's name can't become a
-     city. Hotel chain names are taken out first ("Hotel Nikko"). Gives {date: town}, the town named most that day. */
-  var WX_MORE_TOWNS = ['Hakone', 'Kanazawa', 'Nikko', 'Takayama', 'Himeji', 'Kawaguchiko', 'Karuizawa', 'Hue', 'Sapa', 'Tainan', 'Hong Kong', 'Singapore'];
+     checked against a list of known towns (Start a trip's ST_CITIES, which lives in another script, plus a few more) so a
+     word in a shop's name can't become a city. Hotel chain names are taken out first ("Hotel Nikko"). Gives {date: town}, the town named most that day. */
+  var WX_TOWNS = [
+    'Tokyo', 'Osaka', 'Kyoto', 'Nara', 'Kobe', 'Sapporo', 'Fukuoka', 'Nagoya', 'Hiroshima', 'Seoul', 'Busan', 'Jeju',
+    'Taipei', 'Kaohsiung', 'Taichung', 'Shanghai', 'Beijing', 'Chengdu', 'Shenzhen', 'Guangzhou', 'Macau', 'Bangkok',
+    'Phuket', 'Chiang Mai', 'Krabi', 'Koh Samui', 'Pattaya', 'Da Nang', 'Danang', 'Hoi An', 'Hanoi', 'Ho Chi Minh',
+    'Saigon', 'Nha Trang', 'Phu Quoc', 'Ha Long', 'Kuala Lumpur', 'Penang', 'Langkawi', 'Malacca', 'Melaka', 'Ipoh',
+    'Kota Kinabalu', 'Bali', 'Ubud', 'Batam', 'Bintan', 'Jakarta', 'Manila', 'Cebu', 'Boracay', 'Palawan',
+    'Siem Reap', 'Phnom Penh', 'Sydney', 'Melbourne', 'Perth', 'Auckland', 'Queenstown', 'London', 'Edinburgh',
+    'Paris', 'Nice', 'Rome', 'Milan', 'Florence', 'Venice', 'Barcelona', 'Madrid', 'Munich', 'Berlin', 'Zurich',
+    'Lucerne', 'Interlaken', 'Istanbul', 'Cappadocia', 'Los Angeles', 'San Francisco', 'Seattle', 'New York',
+    'Boston', 'Orlando', 'Hakone', 'Kanazawa', 'Nikko', 'Takayama', 'Himeji', 'Kawaguchiko', 'Karuizawa', 'Hue',
+    'Sapa', 'Tainan', 'Hong Kong', 'Singapore'
+  ];
   function wxDayTowns() {
-    var towns = Object.keys(ST_CITIES).concat(WX_MORE_TOWNS).filter(function (c) { return !WX_STOP.test(c) && !/^(hokkaido|okinawa)$/i.test(c); });
+    var towns = WX_TOWNS;
     var out = {};
     days.forEach(function (d) {
       var bits = [];
@@ -2302,7 +2313,8 @@ function startApp(DATA) {
     var dt = new Date(x.d + 'T12:00:00Z'), isT = !W.past && x.d === today, done = !W.past && x.done, at = x.at || '';
     if ((W.past || done) && x.mm != null) x = { d: x.d, c: x.c, hi: x.hi, lo: x.lo, rain: 0, mmTxt: x.mm >= 1 ? '💧' + Math.round(x.mm) + 'mm' : '' };
     return '<div class="wxd' + (isT ? ' today' : '') + (done ? ' done' : '') + (x.typ ? ' typ' : '') + '" role="listitem"><span>' + (isT ? 'Today' : dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })) + '</span><span>' + dt.getUTCDate() + '</span>' +
-      (at ? '<span class="at" title="' + esc(at) + '">' + esc(at) + '</span>' : '') +
+      // a day trip's town; the other tiles keep an empty line so the strip stays level
+      (at ? '<span class="at" title="' + esc(at) + '">' + esc(at) + '</span>' : W.at ? '<span class="at" aria-hidden="true">&nbsp;</span>' : '') +
       '<span class="e" aria-hidden="true">' + wxEmoji(x.c) + '</span><b>' + Math.round(x.hi) + '°</b><span class="lo">' + Math.round(x.lo) + '°</span>' +
       '<span class="rn">' + (x.mmTxt != null ? x.mmTxt : x.rain >= 30 ? '💧' + x.rain + '%' : '') + '</span></div>';
   }
@@ -2348,7 +2360,7 @@ function startApp(DATA) {
       OW = officialWx();
       right = '<span class="hint" style="margin:0">' + esc(W.loc) + '</span>';
     }
-    var V = { past: was }, ahead = ds.filter(function (x) { return !x.done; }), hasDone = !was && ahead.length < ds.length;
+    var V = { past: was, at: ds.some(function (x) { return x.at; }) }, ahead = ds.filter(function (x) { return !x.done; }), hasDone = !was && ahead.length < ds.length;
     return '<section class="section"><div class="sec-h"><h3>' + (was ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
       (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(cityDates(PK.s)) + '</p>' : '') +
       (!ds.length ? '<p class="wx-tip">No weather for ' + esc(PK.s.loc) + ' right now. Try again later.</p></section>' :
