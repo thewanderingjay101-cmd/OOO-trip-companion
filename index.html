@@ -888,6 +888,7 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .yt-list + .newtrip.gate, .nocard + .newtrip.gate, .gate + .newtrip.gate { margin-top: 22px; }
 .st-hero { text-align: center; display: flex; flex-direction: column; gap: 12px; margin-top: 8vh; }
 .st-hero h2 { margin: 0; font-size: 26px; }
+.st-hero.fresh { margin-top: 18px; }
 .st-duck { font-size: 44px; line-height: 1; }
 .dw-duck { animation: dw-bob 1.6s ease-in-out infinite; }
 @keyframes dw-bob { 50% { transform: translateY(-6px); } }
@@ -953,6 +954,24 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .st-pinrow input[readonly] { background: var(--chip); }
 .st-pinrow input { width: 120px !important; font-size: 22px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
 .st-step { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); }
+/* PIN guests to organisers (JY 9 Dec 2026): the Me and trip-over cards, the step bar on Sign up, the choice when an email has no trips */
+.own-card { background: #1B2340; color: #FCFAF6; border: 0; }
+.own-card h3 { color: #FCFAF6; }
+.own-card .hint { color: #E6DFD4; }
+.own-card .hint.small { font-size: 12px; color: #CFC6B8; }
+.st-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 12px; font-weight: 600; }
+.st-bar li { padding: 4px 10px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
+.st-bar li.on { background: #1B2340; color: #F6B92B; }
+.st-bar li.done { background: var(--good-soft); color: var(--good); }
+#si-bar { margin-top: 14px; }
+.own-steps { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.own-steps li { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
+.own-steps li > span:first-child { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--duck); color: var(--on-duck); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.nt-pick { display: flex; flex-direction: column; gap: 10px; }
+.nt-pick a, .nt-pick button { display: block; text-align: left; text-decoration: none; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; font: inherit; cursor: pointer; width: 100%; }
+.nt-pick .first { border: 2px solid var(--ink); }
+.nt-pick b { display: block; font-size: 16px; margin-bottom: 2px; }
+.nt-pick span { font-size: 14px; color: var(--ink-2); }
 .newtrip h3 { margin: 0 0 2px; }
 .st-l { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .newtrip select { font: inherit; font-size: 16px; width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); }
@@ -3988,6 +4007,41 @@ function startApp(DATA) {
     return false;
   }
 
+  /* PIN guests to organisers (JY 9 Dec 2026). A trip PIN lets people use a trip without signing up. Starting a trip of
+     their own is where they sign up with an email, so it is signposted on Me and once the trip is over, and both open
+     the same short sheet before sign-up. Signing up never adds their email to the PIN trip: that stays the organiser's
+     call. A phone that is already signed in goes straight to Start a trip. */
+  function pinGuest() { var B = DATA.boot; return !!(B && B.url && B.pages && !DATA.demo && !ME()); }
+  function thisTrip() { var B = DATA.boot; return ((B && B.trips) || []).filter(function (t) { return t.key === META.key; })[0] || null; }
+  function ownTripCard(where) {
+    if (where === 'over') {
+      return '<section class="section"><h3>Hope ' + esc(META.name) + ' was good' + (meOk() ? ', ' + esc(state.me) : '') + '</h3>' +
+        '<p class="hint">Expenses stay here. When you\'re ready for the next trip, you can be the organiser this time.</p>' +
+        '<div class="actions"><button type="button" class="btn duck" data-own-trip style="justify-content:center;min-height:44px">Plan the next trip</button>' +
+        '<button type="button" class="linkbtn" data-own-hide>Hide this</button></div></section>';
+    }
+    return '<section class="section own-card"><h3>Planning a trip of your own?</h3>' +
+      '<p class="hint">Get a day-by-day plan like this one, shared expenses and one link for your group. Free to start.</p>' +
+      '<button type="button" class="btn duck" data-own-trip style="justify-content:center;min-height:44px">Start my own trip</button>' +
+      '<p class="hint small">You\'ll sign up with your email so the trip is yours. ' + esc(META.name) + ' stays on this phone as it is.</p></section>';
+  }
+  function ownTripSheet() {
+    var B = DATA.boot || {};
+    var go = B.st ? B.url + '?trips=1&new=1' + (window.__jfKeepSt ? '&st=' + B.st : '') : B.url + '?signin=&start=1';
+    sheetOpen('<h3>Start your own trip</h3><p class="hint">You\'ll be the organiser. Here\'s how it goes:</p>' +
+      '<ol class="own-steps"><li><span>1</span><span><b>Sign up with your email.</b> We send a 6-digit code. No password.</span></li>' +
+      '<li><span>2</span><span><b>Pick how to start.</b> We plan it for you, you upload the plan you already have, or you start blank.</span></li>' +
+      '<li><span>3</span><span><b>Invite your group.</b> By email, or give them a PIN like the one you used.</span></li></ol>' +
+      '<div class="okcard">Why an email? It keeps the trip yours: only you can manage people and the PIN, and you get free credits to start.</div>' +
+      '<a class="btn duck" href="' + esc(go) + '" target="_top" style="justify-content:center;min-height:44px">' + (B.st ? 'Start a trip' : 'Continue with email') + '</a>' +
+      '<button type="button" class="linkbtn" data-sheet-close style="align-self:center">Not now</button>');
+  }
+  function ownClick(e) {
+    if (e.target.closest('[data-own-trip]')) { ownTripSheet(); return true; }
+    if (e.target.closest('[data-own-hide]')) { store('jf-nexttrip-hide-' + META.key, '1'); render(); return true; }
+    return false;
+  }
+
   function renderMe() {
     if (state.msOpen && msToken()) return renderMySaves();
     var h = '', names = travellers();
@@ -4005,14 +4059,16 @@ function startApp(DATA) {
         renderPasskeys(B.st) +
         '<button type="button" class="btn out" data-signout style="align-self:flex-start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Sign out</button></section>';
     } else {
+      // PIN guests (JY 9 Dec 2026): a PIN is the no-sign-up way in. Starting a trip of their own is where they sign up.
+      if (B && B.url && B.pages && !DATA.demo) h += ownTripCard('me');
       // the name is picked once per phone and then locked (the trip PIN is shared, so it is the only "who" there is without email sign-in)
       h += '<section class="section"><h3>Who are you?</h3>' + (meOk() ?
         '<p class="hint">This phone is <b>' + esc(state.me) + '</b>. Requests and votes from it are sent under that name. It is set once per phone and can\'t be changed here.</p>' :
         '<p class="hint">Pick your name. It is set once on this phone and can\'t be changed afterwards.</p>' +
         '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') + '</section>';
       if (B && B.url && B.pages && !DATA.demo) {
-        h += '<section class="section"><h3>Sign in with your email</h3><p class="hint">Got an invite from your organiser? Sign in with that email to see all your trips on any phone.</p>' +
-          '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in</a></section>';
+        h += '<section class="section"><h3>Got an invite?</h3><p class="hint">If your organiser added your email to a trip, sign in with it to see your trips on any phone.</p>' +
+          '<a class="btn" href="' + esc(B.url + '?signin=') + '" target="_top" style="align-self:flex-start">Sign in with email</a></section>';
       }
     }
     // Your places (task 43 part 2): the person's own saves from every trip, signed in only
@@ -4039,6 +4095,8 @@ function startApp(DATA) {
         var when = on ? '<span class="ytwhen now">Happening now</span>' : done ? '' :
           '<span class="ytwhen">' + (until === 1 ? 'Tomorrow' : until < 60 ? 'In ' + until + ' days' : 'In ' + Math.round(until / 30) + ' months') + '</span>';
         var role = x.role === 'Organiser' ? '<span class="orgchip">Organiser</span>' : '';
+        // signed in: a trip this phone opens with its PIN, not through the account (it isn't in myTrips)
+        if (B.st && state.otherIcons && !state.otherIcons[t.key]) role += '<span class="ytwhen">Opened with PIN · this phone</span>';
         return '<a class="ytcard' + (done ? ' past' : '') + '" href="' + esc(B.url + '?trip=' + encodeURIComponent(t.key) + '&go=1' + ksq) + '" target="_top">' +
           window.TRIPICON({ key: t.key, name: t.name, place: t.place || x.place || '', icon: x.icon || '' }) +
           '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(rangeText(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
@@ -4973,6 +5031,9 @@ function startApp(DATA) {
   }
   function renderGroup() {
     var h = votesSection() + overviewHtml(DATA.trip), names = travellers();
+    // a PIN guest whose trip is on its last day or over: the next one could be theirs (JY 9 Dec 2026)
+    var tt = thisTrip();
+    if (pinGuest() && tt && tt.end && todayIso() >= tt.end && store('jf-nexttrip-hide-' + META.key) !== '1') h = ownTripCard('over') + h;
     if (names.length) {
       h += '<section class="section"><div class="sec-h"><h3>People</h3>' + (isOrganiser() ? '<span class="orgchip">You\'re the organiser</span>' : '<span class="hint" style="margin:0">' + names.length + (names.length === 1 ? ' traveller' : ' travellers') + '</span>') + '</div>' +
         '<div class="ppl">' + names.map(function (n) {
@@ -5647,7 +5708,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; state.tourOn = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (tourClick(e) || pkClick(e) || helpClick(e) || entryClick(e) || savedClick(e) || msClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
+    if (tourClick(e) || pkClick(e) || ownClick(e) || helpClick(e) || entryClick(e) || savedClick(e) || msClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
@@ -5802,6 +5863,7 @@ function startApp(DATA) {
     boot.trips = q.get('trips') === '1';
     boot.login = q.has('signin');
     boot.newTrip = q.get('new') === '1';  // Me > Other trips > Start a new trip
+    boot.start = q.get('start') === '1';  // Start my own trip from a PIN trip: sign up is step 1 of Start a trip (JY 9 Dec 2026)
   }
   // Email sign-in: the session token is kept on the device. A Home Screen icon on iPhone has storage of its own (and
   // may forget it when closed), so the token also goes in the link (st=) where a Home Screen icon needs it: inside the
@@ -5852,16 +5914,18 @@ function startApp(DATA) {
   view.innerHTML = '<div class="splash" id="splash" hidden>' + LOGO + '<h3>Just Follow</h3><p>Lining up the ducklings…</p>' + DUCKS('row', 40) + '</div>' +
     // sign in with an email code (task 7)
     '<div id="signin" hidden><div class="splash" style="padding-top:16px">' + LOGO + '<h3>Just Follow</h3><p>We plan. You just follow.</p></div>' +
+    '<ol class="st-bar gate" id="si-bar" hidden><li class="on">Sign up</li><li>How to start</li><li>Details</li><li>People</li></ol>' +
     '<form class="section gate" id="si-email" autocomplete="on">' +
-    '<h3>Sign in</h3>' +
+    '<h3 id="si-h">Sign in</h3>' +
     // passkeys (JY 9 Dec 2026): on top once this phone has used one, else under the email code
     '<div class="si-pkbox" id="si-pk-top" hidden><button type="button" class="btn duck si-pk">Sign in with a passkey</button><p class="hint si-pkmsg" role="status" aria-live="polite"></p><div class="or">or</div></div>' +
-    '<p class="hint">We\'ll email you a 6-digit code. No password needed.</p>' +
+    '<p class="hint" id="si-hint">We\'ll email you a 6-digit code. No password needed.</p>' +
     '<label for="si-em" class="fl">Email</label>' +
     '<input id="si-em" class="em" name="email" type="email" inputmode="email" autocomplete="email webauthn" autocapitalize="off" spellcheck="false" placeholder="you@example.com" required>' +
     '<button type="submit" class="btn duck" id="si-send">Email me a code</button>' +
     '<p class="hint" id="si-msg" role="status" aria-live="polite"></p>' +
     '<div class="si-pkbox" id="si-pk-bot" hidden><div class="or">or</div><button type="button" class="btn si-pk">Sign in with a passkey</button><p class="hint si-pkmsg" role="status" aria-live="polite"></p></div></form>' +
+    '<div class="section gate" id="si-pinnote" hidden></div>' +
     '<form class="section gate" id="si-code" autocomplete="off" hidden>' +
     '<h3>Check your email</h3><p class="hint" id="si-sent"></p>' +
     '<label for="si-c" class="sr">6-digit code</label>' +
@@ -5870,7 +5934,7 @@ function startApp(DATA) {
     '<p class="hint" id="si-cmsg" role="status" aria-live="polite"></p>' +
     '<p class="alt">No email? Check spam. <button type="button" class="linkbtn" id="si-again">Send a new code</button> · <button type="button" class="linkbtn" id="si-other">Use a different email</button></p></form>' +
     '<div class="gate" id="si-none" hidden></div>' +
-    '<p class="alt gate"><button type="button" class="linkbtn" id="to-pin">Have a trip PIN? Open with the PIN</button></p></div>' +
+    '<p class="alt gate" id="si-alt"><button type="button" class="linkbtn" id="to-pin">Have a trip PIN? Open with the PIN</button></p></div>' +
     // the trip PIN (still works for trips that haven't moved to sign-in)
     '<form class="section gate" id="gate" autocomplete="off" hidden>' +
     '<h3>Open your trip</h3><p class="hint">Enter the PIN your organiser shared. We’ll remember it after that, so you can just follow.</p>' +
@@ -5903,7 +5967,8 @@ function startApp(DATA) {
     if (which === 'signin' && typeof pkShow === 'function') pkShow();
     foot.hidden = which === 'splash';
     document.getElementById('gate-help').hidden = true;
-    document.getElementById('title').textContent = which === 'trips' ? 'Your trips' : which === 'pin' ? 'Open your trip' : 'Sign in';
+    document.getElementById('title').textContent = which === 'trips' ? 'Your trips' : which === 'pin' ? 'Open your trip' : boot.start ? 'Sign up' : 'Sign in';
+    document.getElementById('eyebrow').textContent = which === 'signin' && boot.start ? 'Start a trip' : 'Just Follow';
     sub.textContent = which === 'pin' ? (boot.add ? 'Enter the PIN of the trip you want to add.' : 'Enter the trip PIN to open the plan.') : '';
   }
   function showSplash(on) { screen(on ? 'splash' : 'pin'); }
@@ -6043,7 +6108,8 @@ function startApp(DATA) {
       var r = JSON.parse(json);
       if (!r.sent) {
         var nb = document.getElementById('si-none');
-        nb.innerHTML = '<div class="nocard"><b>No trips for this email yet</b>' + esc(email) + ' isn\'t on any trip. Ask your organiser to invite this address, or try the email your invite was sent to.</div>';
+        nb.innerHTML = boot.start ? '<div class="nocard"><b>Starting trips isn\'t open yet</b>New sign-ups are paused for now. You can still open the trip you have with its PIN.</div>' :
+          '<div class="nocard"><b>No trips for this email yet</b>' + esc(email) + ' isn\'t on any trip. Ask your organiser to invite this address, or try the email your invite was sent to.</div>';
         nb.hidden = false; return;
       }
       siEmail = email;
@@ -6071,6 +6137,8 @@ function startApp(DATA) {
   function signedIn(r) {
     SESSION = r.token; window.__jfSession = SESSION; store('jf-session', SESSION);
     var mine = r.trips || [];
+    // signed up to start a trip: straight on to Start a trip's first step, not Your trips (JY 9 Dec 2026)
+    if (boot.start && r.canCreate) { screen('trips'); newTrip(r, true); return; }
     var pick = want && mine.some(function (t) { return t.key === want; }) ? want : (mine.length === 1 ? mine[0].key : '');
     if (pick) { want = pick; screen('splash'); attempt('s:' + SESSION, true); }
     else showTrips(r, true);
@@ -6104,7 +6172,7 @@ function startApp(DATA) {
   }
   function pkShow() {
     var PK = window.JFPK;
-    if (!PK.ok) return;
+    if (!PK.ok || boot.start) return;  // signing up (Start my own trip): new accounts have no passkey yet; offered once their trip opens
     var has = PK.has();
     document.getElementById('si-pk-top').hidden = !has; document.getElementById('si-pk-bot').hidden = has;
     [].forEach.call(document.querySelectorAll('.si-pk'), function (b) { b.textContent = 'Sign in with ' + PK.name; });
@@ -6158,13 +6226,23 @@ function startApp(DATA) {
         '<div class="ytmain"><div class="tn">' + esc(t.name) + '</div><div class="td">' + esc(fmtRange(t.start, t.end)) + ' · ' + len + (len === 1 ? ' day' : ' days') + '</div>' +
         (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
     }
-    if (!mine.length && r.canCreate) { newTrip(r); return; }  // new accounts land on Start a trip (25a)
+    if (!mine.length && r.canCreate && boot.newTrip) { boot.newTrip = false; newTrip(r); return; }
     if (SESSION) setTimeout(function () { window.JFPK.pending(SESSION); }, 800);
     var h = justIn ? '<div class="okcard gate yt-ok" id="yt-ok">✓ You\'re in. This phone stays signed in, so next time the app just opens.</div>' : '';
     if (now.length) h += '<h4 class="gate yt-h">Coming up</h4><div class="gate yt-list">' + now.map(card).join('') + '</div>';
     if (past.length) h += '<h4 class="gate yt-h">Past trips</h4><div class="gate yt-list">' + past.map(card).join('') + '</div>';
-    if (!mine.length) h += '<div class="gate"><div class="nocard"><b>No trips yet</b>When your organiser invites ' + esc(r.email) + ', the trip shows up here.</div></div>';
-    if (r.canCreate) h += '<div class="gate" style="margin-top:22px"><button type="button" class="btn duck yt-new" id="yt-new">＋ Start a new trip</button></div>';
+    if (!mine.length) {
+      // No trips on this email (JY 9 Dec 2026): a clear choice instead of landing on Start a trip. Until then a PIN guest
+      // who signed in from Me was dropped into Start a trip and made a trip without meaning to.
+      var pt = pinTrips();
+      h += '<div class="gate" style="margin-top:12px"><div class="okcard" style="background:var(--surface-2);color:var(--ink)"><b style="display:block;font-size:16px">No trips on this email yet</b>Signed in as <b>' + esc(r.email) + '</b>. Nobody has invited this email to a trip, so nothing shows here.</div></div>' +
+        '<h4 class="gate yt-h">What would you like to do?</h4><div class="gate nt-pick">' +
+        pt.slice(0, 3).map(function (t, i) {
+          return '<a class="' + (i ? '' : 'first') + '" href="' + esc(tripLink(t.key)) + '"><b>Back to ' + esc(t.name || 'your trip') + '</b><span>Open it with its PIN, as before. It\'s on this phone.</span></a>';
+        }).join('') +
+        '<a href="' + esc(location.pathname + '?add=1') + '"' + (pt.length ? '' : ' class="first"') + '><b>Join a trip</b><span>Got a link or PIN from an organiser? Open it here.</span></a>' +
+        (r.canCreate ? '<button type="button" id="yt-new"><b>Start my own trip</b><span>Be the organiser. We plan it for you, you bring your own plan, or you start blank.</span></button>' : '') + '</div>';
+    } else if (r.canCreate) h += '<div class="gate" style="margin-top:22px"><button type="button" class="btn duck yt-new" id="yt-new">＋ Start a new trip</button></div>';
     h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
     yourtrips.innerHTML = h;
     screen('trips');
@@ -6197,8 +6275,8 @@ function startApp(DATA) {
   var st = null;
   // limits from the current expense template: 7 travellers and 3 groups (classic) or none (open, 25 Nov 2026); groups 0 = no limit
   function stLim() { var l = st && st.r && st.r.limits; return { max: l && l.max || 7, groups: l ? (l.groups || 0) : 3 }; }
-  function newTrip(r) {
-    st = { r: r, step: 0, door: 'blank', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' }, plan: '', file: null, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
+  function newTrip(r, fresh) {
+    st = { r: r, fresh: !!fresh, step: 0, door: 'blank', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' }, plan: '', file: null, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
       people: [{ name: '', label: '', email: r.email, g: -1, auto: true }] };
     stDraw();
   }
@@ -6360,7 +6438,13 @@ function startApp(DATA) {
     var back = st.step ? '<button type="button" class="linkbtn" data-st-back>‹ Back</button>' : (r.trips && r.trips.length ? '<button type="button" class="linkbtn" id="nt-back">‹ Your trips</button>' : '');
     h += back ? '<p class="gate yt-back">' + back + '</p>' : '';
     if (st.step === 0) {
-      h += '<section class="gate st-hero"><div class="st-duck" aria-hidden="true">🦆</div><h2>Where are we flying?</h2>' +
+      // just signed up from a PIN trip (JY 9 Dec 2026): say so, and that the PIN trip is still on the phone
+      if (st.fresh) {
+        var ptn = pinTrips().filter(function (t) { return t.name; });
+        h += '<div class="okcard gate"><b>✓ You\'re signed up as ' + esc(r.email) + '.</b> You\'ll be this trip\'s organiser.' + (ptn.length === 1 ? ' ' + esc(ptn[0].name) + ' is still on this phone.' : '') + '</div>' +
+          '<ol class="st-bar gate" style="margin-top:12px"><li class="done">✓ Sign up</li><li class="on">How to start</li><li>Details</li><li>People</li></ol>';
+      }
+      h += '<section class="gate st-hero' + (st.fresh ? ' fresh' : '') + '"><div class="st-duck" aria-hidden="true">🦆</div><h2>Where are we flying?</h2>' +
         '<p class="hint">Set up the trip, its plan and the shared expenses in about a minute. Then invite the flock.</p>' +
         (r.draft ? '<button type="button" class="btn duck" data-st-door="plan" style="justify-content:center;min-height:48px">Plan it for me</button>' +
           '<button type="button" class="btn" data-st-door="upload" style="justify-content:center;min-height:48px">I already have a plan</button>' +
@@ -6621,7 +6705,32 @@ function startApp(DATA) {
   function firstScreen() {
     if (boot.add) { screen('pin'); input.focus(); return; }
     if (boot.signin) document.getElementById('si-em').value = boot.signin;
+    if (boot.start) startMode();
     screen('signin');
+  }
+  // the trips this phone opens with a PIN, with their names when the last opened trip listed them
+  function pinTrips() {
+    var c = null, creds = savedCreds(), out = [];
+    try { c = JSON.parse(localStorage.getItem('ooo-last') || 'null'); } catch (e) {}
+    ((c && c.mine) || []).forEach(function (t) { if (creds[t.key]) out.push(t); });
+    if (!out.length) Object.keys(creds).forEach(function (k) { out.push({ key: k, name: '' }); });
+    return out;
+  }
+  // Sign up as step 1 of Start a trip, for a PIN guest who tapped Start my own trip
+  function startMode() {
+    var pt = pinTrips(), named = pt.filter(function (t) { return t.name; });
+    document.getElementById('si-bar').hidden = false;
+    document.getElementById('si-h').textContent = 'First, make it yours';
+    document.getElementById('si-hint').textContent = 'Your email is your organiser account. We\'ll email you a 6-digit code. No password needed.';
+    document.getElementById('si-go').textContent = 'Continue';
+    if (pt.length) {
+      var nm = named.length === 1 ? named[0].name : named.length ? 'Your PIN trips' : 'The trip you opened with a PIN';
+      var n = document.getElementById('si-pinnote');
+      n.innerHTML = '<p class="hint" style="margin:0"><b>' + esc(nm) + (named.length > 1 || !named.length ? ' stay' : ' stays') + ' as ' + (named.length > 1 ? 'they are' : 'it is') + '.</b> ' +
+        'You still open ' + (named.length > 1 ? 'them' : 'it') + ' with the PIN on this phone. Signing up doesn\'t add your email to ' + (named.length > 1 ? 'those trips' : 'that trip') + '.</p>';
+      n.hidden = false;
+    }
+    if (pt.length) document.getElementById('si-alt').innerHTML = '<a href="' + esc(location.pathname) + '">Not now, back to ' + esc(named.length === 1 ? named[0].name : 'my trip') + '</a>';
   }
   // A trip happening now opens first (JY, 5 Dec 2026). The page writes the trip it shows into its own link, so a
   // Home Screen icon or bookmark keeps naming that trip (Danang), and a Home Screen app may forget its storage when
@@ -6651,6 +6760,7 @@ function startApp(DATA) {
   if (boot.demo) { screen('splash'); attempt('demo', true); }
   else if (boot.add) firstScreen();
   else if (boot.trips && SESSION) loadTrips();
+  else if (boot.start && SESSION) { boot.newTrip = true; loadTrips(); }  // already signed in: Start a trip at once
   else if (boot.login && !SESSION) firstScreen();
   // the server already put the cached trip in the page (Home Screen link): show it now, refresh in the background
   else if (boot.pre && boot.pre.meta) { var pre = boot.pre; pre.stale = true; opened(pre, first, creds); }
