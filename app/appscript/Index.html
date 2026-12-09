@@ -748,6 +748,15 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .gate .alt .linkbtn, .gate .alt a, .alt.gate .linkbtn, .alt.gate a { font-size: 14px; }
 #gate-foot { text-align: center; }
 #gate-foot, #gate-foot .linkbtn, #gate-foot a { font-size: 14px; }
+/* passkeys (JY 9 Dec 2026): the "or" line on sign-in and the list in Me */
+.or { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 2px 0; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.si-pkbox { display: flex; flex-direction: column; gap: 10px; }
+.si-pkbox[hidden] { display: none; }
+.si-pkbox .hint:empty { display: none; }
+.si-pkbox .btn:not(.duck) { border: 1px solid var(--line); background: var(--surface); }
+.pk-row { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); }
+.pk-row b { display: block; font-size: 15px; } .pk-row span { font-size: 12px; color: var(--ink-3); } .pk-row .linkbtn { margin-left: auto; }
 .nocard { background: var(--persimmon-soft); color: var(--persimmon); border-radius: var(--r); padding: 12px 14px; font-size: 14px; }
 .nocard b { display: block; font-size: 16px; margin-bottom: 2px; }
 .okcard { background: var(--good-soft); color: var(--good); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
@@ -1115,6 +1124,123 @@ function callServer(fn, args, ok, fail, tries) {
     })
     .catch(function (err) { fail(err); });
 }
+/* ---------- Passkeys: sign in with Face ID or fingerprint (JY 9 Dec 2026, Passkeys.js on the backend) ----------
+   The email code stays for sign-up, phones with no passkey, and as the fallback. Used by the sign-in screen, the
+   "Skip the code next time?" offer and Me. Nothing about a face or finger leaves the phone: the phone keeps a private
+   key, the backend keeps the public key and checks each sign-in. */
+window.JFPK = (function () {
+  var ua = navigator.userAgent || '';
+  // not inside the Apps Script page (a Google frame on another address, where passkeys for justfollow.app can't work)
+  var ok = !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create && window.isSecureContext !== false &&
+    window.top === window && !/(^|\.)(googleusercontent|google)\.com$/.test(location.hostname));
+  var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), mac = !ios && /Macintosh/.test(ua);
+  var name = ios ? 'Face ID' : mac ? 'Touch ID' : /Android/.test(ua) ? 'fingerprint' : /Windows/.test(ua) ? 'Windows Hello' : 'a passkey';
+  var on = name === 'a passkey' ? 'passkey sign-in' : name, On = on.charAt(0).toUpperCase() + on.slice(1);  // "Turn on Face ID", "Passkey sign-in is on"
+  var SNOOZE_DAYS = 30;
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
+  function b64u(buf) { var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function bytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var bin = atob(s), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+  function call(fn, args) { return new Promise(function (res, rej) { callServer(fn, args, function (j) { res(JSON.parse(j)); }, rej); }); }
+  // what the phone said, as one of our short codes
+  function why(err) {
+    var n = err && err.name;
+    if (n === 'NotAllowedError' || n === 'AbortError') return 'pkcancel';
+    if (n === 'InvalidStateError') return 'pkhave';
+    return String(err && err.message || err || 'error');
+  }
+  function label() {
+    if (/iPhone/.test(ua)) return 'iPhone';
+    if (ios) return 'iPad';
+    var dev = mac ? 'Mac' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : 'computer';
+    var br = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+    return br && !/Android/.test(dev) ? br + ' on ' + dev : dev;
+  }
+  var api = { ok: ok, name: name, on: on, label: label,
+    has: function () { return store('jf-pk') === '1'; },
+    text: function (code) {
+      return ({ pkcancel: name.charAt(0).toUpperCase() + name.slice(1) + ' didn\'t finish. Try again, or get a code by email below.',
+        pkunknown: 'This phone\'s passkey isn\'t one we know (it may have been removed). Use an email code, then turn ' + on + ' on again in Me.',
+        pkexpired: 'That took too long. Try again.', pkcheck: name.charAt(0).toUpperCase() + name.slice(1) + ' sign-in isn\'t working right now. Use an email code.',
+        pkbad: 'That didn\'t work. Use an email code instead.', pkhave: 'This phone already has a passkey for you.', pkmany: 'You have 10 passkeys already. Remove one in Me first.',
+        pkold: 'This browser can\'t save a passkey. Try Safari or Chrome.', busy: 'Lots of people are signing in right now. Try again in a minute.',
+        toomany: 'Too many tries. Use an email code, or try again in an hour.', signin: 'Sign in again first.' })[code] || 'Something went wrong. Use an email code instead.';
+    },
+    // sign in; conditional: the quiet version that waits for the passkey to be picked from the email box's suggestions
+    signin: function (conditional, signal) {
+      return call('passkeyOptions', ['signin']).then(function (o) {
+        var opt = { publicKey: { challenge: bytes(o.challenge), rpId: location.hostname, userVerification: 'required', timeout: 120000 } };
+        if (conditional) opt.mediation = 'conditional';
+        if (signal) opt.signal = signal;
+        return navigator.credentials.get(opt);
+      }).then(function (c) {
+        if (!c) throw new Error('pkcancel');
+        var r = c.response;
+        return call('passkeySignIn', [JSON.stringify({ id: b64u(c.rawId), clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData),
+          signature: b64u(r.signature), userHandle: r.userHandle ? b64u(r.userHandle) : '' }), ua.slice(0, 80)]);
+      }).then(function (r) { if (r && r.token) store('jf-pk', '1'); return r; }, function (err) { throw new Error(why(err)); });
+    },
+    // turn it on for the signed-in person (token = the session). Resolves with their passkeys.
+    add: function (token) {
+      return call('passkeyOptions', ['add', token]).then(function (o) {
+        return navigator.credentials.create({ publicKey: { challenge: bytes(o.challenge), rp: { name: 'Just Follow', id: location.hostname },
+          user: { id: bytes(o.user.id), name: o.user.name, displayName: o.user.display },
+          pubKeyCredParams: o.algs.map(function (a) { return { type: 'public-key', alg: a }; }),
+          authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+          excludeCredentials: o.exclude.map(function (id) { return { type: 'public-key', id: bytes(id) }; }), attestation: 'none', timeout: 120000 } });
+      }).then(function (c) {
+        var r = c && c.response;
+        if (!r || !r.getPublicKey || !r.getAuthenticatorData || !r.getPublicKey()) throw new Error('pkold');
+        return call('passkeyAdd', [token, JSON.stringify({ id: b64u(c.rawId), clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.getAuthenticatorData()),
+          publicKey: b64u(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), label: label() })]);
+      }).then(function (r) { store('jf-pk', '1'); store('jf-pk-snooze', null); return r.list; }, function (err) {
+        var c = why(err); if (c === 'pkhave') store('jf-pk', '1'); throw new Error(c); });
+    },
+    list: function (token) { return call('passkeyList', [token]).then(function (r) { return r.list; }); },
+    remove: function (token, id) {
+      return call('passkeyRemove', [token, id]).then(function (r) {
+        // tell the phone too, where it can be told, so it stops offering the removed passkey
+        try { if (PublicKeyCredential.signalUnknownCredential) PublicKeyCredential.signalUnknownCredential({ rpId: location.hostname, credentialId: id }); } catch (e) {}
+        return r.list;
+      });
+    },
+    // after an email code: offer it once the app or Your trips is on screen (later, then pending)
+    later: function () { if (ok && !api.has()) store('jf-pk-offer', '1'); },
+    pending: function (token) {
+      if (store('jf-pk-offer') !== '1' || !token) return;
+      var snooze = Number(store('jf-pk-snooze')) || 0;
+      if (!ok || api.has() || snooze > Date.now() || !PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) { store('jf-pk-offer', null); return; }
+      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function (yes) {
+        var sh = document.getElementById('sheet');
+        if (!yes) { store('jf-pk-offer', null); return; }
+        if (!sh || !sh.hidden) return;  // never over another sheet (the guided tour): asked again on the next open
+        store('jf-pk-offer', null);
+        sh.innerHTML = '<div class="sheet-in" role="dialog" aria-modal="true"><h3>Skip the code next time?</h3>' +
+          '<p class="hint">Turn on ' + on + ' and you\'ll sign in on this phone with one tap. No email, no code.</p>' +
+          '<p class="hint small">Your face or fingerprint never leaves your phone. We only keep a key that proves it\'s you (a passkey).</p>' +
+          '<button type="button" class="btn duck pk-go" style="min-height:48px;justify-content:center">Turn on ' + on + '</button>' +
+          '<button type="button" class="btn pk-no" style="min-height:44px;justify-content:center">Not now</button>' +
+          '<p class="hint pk-msg" role="status" aria-live="polite"></p></div>';
+        sh.hidden = false;
+        function close() { sh.hidden = true; sh.innerHTML = ''; }
+        sh.querySelector('.pk-no').addEventListener('click', function () { store('jf-pk-snooze', String(Date.now() + SNOOZE_DAYS * 864e5)); close(); });
+        sh.querySelector('.pk-go').addEventListener('click', function () {
+          var b = this; b.disabled = true;
+          api.add(token).then(function () {
+            sh.querySelector('.sheet-in').innerHTML = '<div class="okcard"><b style="display:block">' + On + ' is on</b>Next time, tap Sign in with ' + name + '.</div>' +
+              '<button type="button" class="btn pk-ok" style="min-height:44px;justify-content:center">Done</button>';
+            sh.querySelector('.pk-ok').addEventListener('click', close);
+          }, function (err) {
+            b.disabled = false;
+            var c = String(err && err.message);
+            if (c === 'pkhave') { close(); return; }
+            sh.querySelector('.pk-msg').textContent = c === 'pkcancel' ? 'Not turned on. You can do it any time in Me.' : api.text(c);
+          });
+        });
+      });
+    }
+  };
+  return api;
+})();
 function startApp(DATA) {
   'use strict';
   if (window.__tripApp) { window.__tripApp.update(DATA); return; }
@@ -3783,6 +3909,46 @@ function startApp(DATA) {
     return false;
   }
 
+  // Me > You: sign in with Face ID (passkeys, JY 9 Dec 2026). The list comes from the backend once per page.
+  function renderPasskeys(tok) {
+    var PK = window.JFPK;
+    if (!PK || !PK.ok || !tok || DATA.demo) return '';
+    if (state.pk === undefined) {
+      state.pk = null;
+      PK.list(tok).then(function (l) { state.pk = l; if (state.tab === 'me') render(); }, function () { state.pk = []; });
+    }
+    var Name = PK.name.charAt(0).toUpperCase() + PK.name.slice(1), list = state.pk || [];
+    function when(t) { var d = String(t || '').slice(0, 10); return d ? d.slice(8, 10).replace(/^0/, '') + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1] + ' ' + d.slice(0, 4) : ''; }
+    return '<p class="hint">You stay signed in on this phone for 60 days' + (list.length ? ', then one tap with ' + esc(PK.name) + '.' : '.') + '</p>' +
+      (list.length ? '<p class="fl" style="font-size:13px;font-weight:600;color:var(--ink-2);margin:4px 0 -4px">' + esc(Name) + ' and passkeys</p>' +
+        list.map(function (k) {
+          return '<div class="pk-row"><div><b>' + esc(k.label) + '</b><span>Added ' + esc(when(k.added)) + (k.used ? ' · Last used ' + esc(when(k.used)) : '') + '</span></div>' +
+            '<button type="button" class="linkbtn" data-pk-rm="' + esc(k.id) + '">Remove</button></div>';
+        }).join('') +
+        '<p class="hint small">A passkey saved in iCloud Keychain or Google Password Manager also works on your other phones and computers.</p>' : '') +
+      (PK.has() && list.length ? '' : '<div class="section" style="box-shadow:none;background:var(--bg)"><h3 style="font-size:16px">Sign in with ' + esc(PK.name) + '</h3>' +
+        '<p class="hint">Skip the email code on this phone.</p><button type="button" class="btn duck" data-pk-add style="min-height:44px;justify-content:center">Turn on ' + esc(PK.on) + '</button></div>') +
+      (state.pkMsg ? '<p class="hint" role="status">' + esc(state.pkMsg) + '</p>' : '');
+  }
+  function pkClick(e) {
+    var B = DATA.boot, PK = window.JFPK;
+    if (!PK || !B || !B.st) return false;
+    var add = e.target.closest('[data-pk-add]'), rm = e.target.closest('[data-pk-rm]');
+    if (add) {
+      add.disabled = true; state.pkMsg = '';
+      PK.add(B.st).then(function (l) { state.pk = l; state.pkMsg = PK.on.charAt(0).toUpperCase() + PK.on.slice(1) + ' is on. Next time, tap Sign in with ' + PK.name + '.'; render(); },
+        function (err) { var c = String(err && err.message); state.pkMsg = c === 'pkcancel' ? '' : PK.text(c); if (c === 'pkhave') PK.list(B.st).then(function (l) { state.pk = l; render(); }); render(); });
+      return true;
+    }
+    if (rm) {
+      rm.disabled = true;
+      PK.remove(B.st, rm.getAttribute('data-pk-rm')).then(function (l) { state.pk = l; state.pkMsg = 'Removed. It no longer signs in.'; render(); },
+        function (err) { state.pkMsg = PK.text(String(err && err.message)); render(); });
+      return true;
+    }
+    return false;
+  }
+
   /* PIN guests to organisers (JY 9 Dec 2026). A trip PIN lets people use a trip without signing up. Starting a trip of
      their own is where they sign up with an email, so it is signposted on Me and once the trip is over, and both open
      the same short sheet before sign-up. Signing up never adds their email to the PIN trip: that stays the organiser's
@@ -3832,6 +3998,7 @@ function startApp(DATA) {
         '<p class="hint">' + (canSend() ? 'Your requests and votes go under ' + esc(myName) + ' on every phone you sign in on.' : 'You\'re on this trip as view only: you can see everything and vote under ' + esc(myName) + ', but not send requests or expenses.') + (isOrganiser() ? '' : ' Your organiser can change the name.') + '</p>' :
         '<p class="hint">Signed in as <b>' + esc(ME().email) + '</b>. We couldn\'t tell which traveller you are. Pick once and it sticks.</p>' +
         '<div class="who">' + names.map(function (n) { return '<button type="button" class="btn" data-me="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>') +
+        renderPasskeys(B.st) +
         '<button type="button" class="btn out" data-signout style="align-self:flex-start"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>Sign out</button></section>';
     } else {
       // PIN guests (JY 9 Dec 2026): a PIN is the no-sign-up way in. Starting a trip of their own is where they sign up.
@@ -5483,7 +5650,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-sheet-close]') || e.target.id === 'sheet') { state.upNext = false; state.tourOn = false; sheetClose(); return; }
     if (e.target.closest('[data-signout]')) { if (window.__jfSignOut) window.__jfSignOut(); return; }
-    if (tourClick(e) || ownClick(e) || helpClick(e) || entryClick(e) || savedClick(e) || msClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
+    if (tourClick(e) || pkClick(e) || ownClick(e) || helpClick(e) || entryClick(e) || savedClick(e) || msClick(e) || mgClick(e) || walletClick(e) || upClick(e) || bkClick(e) || findClick(e) || draftClick(e)) return;
     var fl = e.target.closest('[data-flag]');
     if (fl) { flagSheet(Number(fl.getAttribute('data-flag'))); return; }
     var rr = e.target.closest('[data-ibx-re]');
@@ -5541,6 +5708,8 @@ function startApp(DATA) {
   if (CAN_RUN && state.inbox === null) loadInbox();
   if (CAN_RUN && state.votes === null) loadVotes();
   if (CAN_RUN && state.entry === undefined) { state.entry = null; loadEntry(); }
+  // after an email code: "Skip the code next time?" (passkeys, JY 9 Dec 2026)
+  if (DATA.boot && DATA.boot.st && window.JFPK) setTimeout(function () { window.JFPK.pending(DATA.boot.st); }, 1500);
 
   /* ---------- pull down to refresh ---------- */
   window.__tripApp = {
@@ -5689,11 +5858,15 @@ function startApp(DATA) {
     '<div id="signin" hidden><div class="splash" style="padding-top:16px">' + LOGO + '<h3>Just Follow</h3><p>We plan. You just follow.</p></div>' +
     '<ol class="st-bar gate" id="si-bar" hidden><li class="on">Sign up</li><li>How to start</li><li>Details</li><li>People</li></ol>' +
     '<form class="section gate" id="si-email" autocomplete="on">' +
-    '<h3 id="si-h">Sign in</h3><p class="hint" id="si-hint">We\'ll email you a 6-digit code. No password needed.</p>' +
+    '<h3 id="si-h">Sign in</h3>' +
+    // passkeys (JY 9 Dec 2026): on top once this phone has used one, else under the email code
+    '<div class="si-pkbox" id="si-pk-top" hidden><button type="button" class="btn duck si-pk">Sign in with a passkey</button><p class="hint si-pkmsg" role="status" aria-live="polite"></p><div class="or">or</div></div>' +
+    '<p class="hint" id="si-hint">We\'ll email you a 6-digit code. No password needed.</p>' +
     '<label for="si-em" class="fl">Email</label>' +
-    '<input id="si-em" class="em" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" required>' +
+    '<input id="si-em" class="em" name="email" type="email" inputmode="email" autocomplete="email webauthn" autocapitalize="off" spellcheck="false" placeholder="you@example.com" required>' +
     '<button type="submit" class="btn duck" id="si-send">Email me a code</button>' +
-    '<p class="hint" id="si-msg" role="status" aria-live="polite"></p></form>' +
+    '<p class="hint" id="si-msg" role="status" aria-live="polite"></p>' +
+    '<div class="si-pkbox" id="si-pk-bot" hidden><div class="or">or</div><button type="button" class="btn si-pk">Sign in with a passkey</button><p class="hint si-pkmsg" role="status" aria-live="polite"></p></div></form>' +
     '<div class="section gate" id="si-pinnote" hidden></div>' +
     '<form class="section gate" id="si-code" autocomplete="off" hidden>' +
     '<h3>Check your email</h3><p class="hint" id="si-sent"></p>' +
@@ -5733,6 +5906,7 @@ function startApp(DATA) {
   // which screen shows: 'splash', 'signin', 'pin', 'trips'
   function screen(which) {
     splash.hidden = which !== 'splash'; signin.hidden = which !== 'signin'; form.hidden = which !== 'pin'; yourtrips.hidden = which !== 'trips';
+    if (which === 'signin' && typeof pkShow === 'function') pkShow();
     foot.hidden = which === 'splash';
     document.getElementById('gate-help').hidden = true;
     document.getElementById('title').textContent = which === 'trips' ? 'Your trips' : which === 'pin' ? 'Open your trip' : boot.start ? 'Sign up' : 'Sign in';
@@ -5897,15 +6071,70 @@ function startApp(DATA) {
     b.disabled = true; document.getElementById('si-cmsg').textContent = 'Checking…';
     callServer('verifyCode', [siEmail, code, navigator.userAgent.slice(0, 80)], function (json) {
       b.disabled = false;
-      var r = JSON.parse(json);
-      SESSION = r.token; window.__jfSession = SESSION; store('jf-session', SESSION);
-      var mine = r.trips || [];
-      // signed up to start a trip: straight on to Start a trip's first step, not Your trips (JY 9 Dec 2026)
-      if (boot.start && r.canCreate) { screen('trips'); newTrip(r, true); return; }
-      var pick = want && mine.some(function (t) { return t.key === want; }) ? want : (mine.length === 1 ? mine[0].key : '');
-      if (pick) { want = pick; screen('splash'); attempt('s:' + SESSION, true); }
-      else showTrips(r, true);
+      window.JFPK.later();  // "Skip the code next time?" once the trip or Your trips is on screen
+      signedIn(JSON.parse(json));
     }, function (err) { b.disabled = false; siError(err, 'code'); });
+  });
+  // after a right code or passkey
+  function signedIn(r) {
+    SESSION = r.token; window.__jfSession = SESSION; store('jf-session', SESSION);
+    var mine = r.trips || [];
+    // signed up to start a trip: straight on to Start a trip's first step, not Your trips (JY 9 Dec 2026)
+    if (boot.start && r.canCreate) { screen('trips'); newTrip(r, true); return; }
+    var pick = want && mine.some(function (t) { return t.key === want; }) ? want : (mine.length === 1 ? mine[0].key : '');
+    if (pick) { want = pick; screen('splash'); attempt('s:' + SESSION, true); }
+    else showTrips(r, true);
+  }
+  /* ---- passkeys: Sign in with Face ID (JY 9 Dec 2026) ---- */
+  var PK = window.JFPK, pkQuietOn = null;
+  function pkMsg(t) {
+    [].forEach.call(document.querySelectorAll('.si-pkmsg'), function (el) { el.textContent = el.closest('.si-pkbox').hidden ? '' : (t || ''); });
+  }
+  function pkDone(r) {
+    if (r && r.token) { signedIn(r); return; }
+    // the passkey is right but the email is on no trip any more: same as a code
+    var nb = document.getElementById('si-none');
+    nb.innerHTML = '<div class="nocard"><b>No trips for this email yet</b>' + esc((r && r.email) || 'This email') + ' isn\'t on any trip. Ask your organiser to invite this address.</div>';
+    nb.hidden = false;
+  }
+  // the quiet way: the passkey shows among the email box's suggestions, and picking it signs in
+  function pkQuiet() {
+    var PK = window.JFPK;
+    if (pkQuietOn || !PK.ok || !window.PublicKeyCredential.isConditionalMediationAvailable) return;
+    pkQuietOn = new AbortController();
+    var me = pkQuietOn;
+    PublicKeyCredential.isConditionalMediationAvailable().then(function (yes) {
+      if (!yes || me !== pkQuietOn) { if (me === pkQuietOn) pkQuietOn = null; return; }
+      PK.signin(true, me.signal).then(function (r) { pkQuietOn = null; pkDone(r); }, function (err) {
+        if (me === pkQuietOn) pkQuietOn = null;
+        var c = String(err && err.message);
+        if (c !== 'pkcancel') pkMsg(PK.text(c));
+      });
+    });
+  }
+  function pkShow() {
+    var PK = window.JFPK;
+    if (!PK.ok || boot.start) return;  // signing up (Start my own trip): new accounts have no passkey yet; offered once their trip opens
+    var has = PK.has();
+    document.getElementById('si-pk-top').hidden = !has; document.getElementById('si-pk-bot').hidden = has;
+    [].forEach.call(document.querySelectorAll('.si-pk'), function (b) { b.textContent = 'Sign in with ' + PK.name; });
+    var send = document.getElementById('si-send'); send.classList.toggle('duck', !has); send.classList.toggle('primary', has);
+    pkQuiet();
+  }
+  [].forEach.call(document.querySelectorAll('.si-pk'), function (b) {
+    b.addEventListener('click', function () {
+      if (pkQuietOn) { pkQuietOn.abort(); pkQuietOn = null; }
+      pkMsg(''); document.getElementById('si-none').hidden = true;
+      [].forEach.call(document.querySelectorAll('.si-pk'), function (x) { x.disabled = true; });
+      PK.signin(false).then(function (r) {
+        [].forEach.call(document.querySelectorAll('.si-pk'), function (x) { x.disabled = false; });
+        pkDone(r);
+      }, function (err) {
+        [].forEach.call(document.querySelectorAll('.si-pk'), function (x) { x.disabled = false; });
+        pkMsg(PK.text(String(err && err.message)));
+        pkQuiet();
+      });
+    });
   });
   document.getElementById('si-c').addEventListener('input', function (e) {
     if (e.target.value.replace(/\D/g, '').length === 6) document.getElementById('si-go').click();
@@ -5940,6 +6169,7 @@ function startApp(DATA) {
         (when || role ? '<div class="ytmeta">' + when + role + '</div>' : '') + '</div><span class="go" aria-hidden="true">›</span></a>';
     }
     if (!mine.length && r.canCreate && boot.newTrip) { boot.newTrip = false; newTrip(r); return; }
+    if (SESSION) setTimeout(function () { window.JFPK.pending(SESSION); }, 800);
     var h = justIn ? '<div class="okcard gate yt-ok" id="yt-ok">✓ You\'re in. This phone stays signed in, so next time the app just opens.</div>' : '';
     if (now.length) h += '<h4 class="gate yt-h">Coming up</h4><div class="gate yt-list">' + now.map(card).join('') + '</div>';
     if (past.length) h += '<h4 class="gate yt-h">Past trips</h4><div class="gate yt-list">' + past.map(card).join('') + '</div>';

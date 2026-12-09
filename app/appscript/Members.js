@@ -43,9 +43,11 @@ var MEMBERS_TABS = {
   // added 30 Nov 2026: other addresses a person forwards bookings from ("This was me" on a saved booking, Bookings.js)
   'Other emails': ['Email', 'Also', 'Added', 'Trip', 'Status'],
   // added 1 Dec 2026: each person's own saved places and food, kept across trips (Saves.js, task 43 part 2)
-  'Saves': ['Email', 'Trip', 'Trip name', 'Trip start', 'Kind', 'Name', 'City', 'Country', 'Area', 'Maps', 'From', 'Status', 'Marked', 'Added', 'Updated']
+  'Saves': ['Email', 'Trip', 'Trip name', 'Trip start', 'Kind', 'Name', 'City', 'Country', 'Area', 'Maps', 'From', 'Status', 'Marked', 'Added', 'Updated'],
+  // added 9 Dec 2026: sign in with Face ID or fingerprint (Passkeys.js). Only public keys: nothing about a face or finger
+  'Passkeys': ['Email', 'Credential', 'Public key', 'Alg', 'Count', 'User', 'Label', 'Added', 'Last used', 'Status', 'Removed']
 };
-var MEMBERS_TABS_VERSION = 'v8';  // bump when a tab is added above, so existing sheets get it on first use
+var MEMBERS_TABS_VERSION = 'v9';  // bump when a tab is added above, so existing sheets get it on first use
 var SESSION_DAYS = 60;            // how long a sign-in lasts (60 days, plan 22 Nov 2026)
 var SESSION_CACHE_SECONDS = 600;  // a checked session is trusted from the cache for 10 minutes
 

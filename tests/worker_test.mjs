@@ -1,6 +1,6 @@
 // Tests for the Email Worker (worker/index.mjs, task 41): reading a forwarded booking and posting it to the backend.
 // Run: node tests/worker_test.mjs
-import worker, { parseEmail, authOk, decodeWords } from '../worker/index.mjs';
+import worker, { parseEmail, authOk, decodeWords, checkPasskey, derToRaw } from '../worker/index.mjs';
 
 let fails = 0;
 function check(ok, what) { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; }
@@ -94,6 +94,34 @@ await worker.email(t.m, { LIVE_API: env.LIVE_API });
 check(/not switched on/.test(t.rejected), 'without BOOKING_SECRET nothing is posted');
 const page = await worker.fetch(new Request('https://justfollow.app/x'), { ASSETS: { fetch: async () => new Response('asset', { status: 404 }) } });
 check(page.status === 404 && (await page.text()) === 'asset', 'web requests are handed to the static files');
+
+// passkey signature check (JY 9 Dec 2026): real keys made here, signed the way a phone signs
+{
+  const { webcrypto, createSign, generateKeyPairSync, sign: edSign } = await import('node:crypto');
+  const b64u = (buf) => Buffer.from(buf).toString('base64url');
+  const authData = Buffer.alloc(37, 7), clientData = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: 'abc', origin: 'https://justfollow.app' }));
+  const signed = Buffer.concat([authData, webcrypto.subtle ? Buffer.from(await webcrypto.subtle.digest('SHA-256', clientData)) : Buffer.alloc(0)]);
+  const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const s = createSign('SHA256'); s.update(signed); const der = s.sign(ec.privateKey);  // DER, as phones send it
+  const body = { alg: -7, publicKey: b64u(ec.publicKey.export({ type: 'spki', format: 'der' })), authenticatorData: b64u(authData), clientDataJSON: b64u(clientData), signature: b64u(der) };
+  check(await checkPasskey(body) === true, 'passkey: a right ES256 signature passes');
+  check(await checkPasskey({ ...body, clientDataJSON: b64u(Buffer.from(clientData.toString().replace('abc', 'abd'))) }) === false, 'passkey: a changed challenge fails');
+  check(await checkPasskey({ ...body, authenticatorData: b64u(Buffer.alloc(37, 8)) }) === false, 'passkey: changed authenticator data fails');
+  const other = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  check(await checkPasskey({ ...body, publicKey: b64u(other.publicKey.export({ type: 'spki', format: 'der' })) }) === false, 'passkey: someone else\'s key fails');
+  check(await checkPasskey({ ...body, alg: -999 }) === false, 'passkey: an algorithm we never asked for fails');
+  check(await checkPasskey({ ...body, signature: 'not base64!' }) === false, 'passkey: rubbish fails without throwing');
+  check(derToRaw(der).length === 64, 'passkey: DER signatures become 64 raw bytes');
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rs = createSign('SHA256'); rs.update(signed);
+  check(await checkPasskey({ ...body, alg: -257, publicKey: b64u(rsa.publicKey.export({ type: 'spki', format: 'der' })), signature: b64u(rs.sign(rsa.privateKey)) }) === true, 'passkey: a right RS256 (Windows Hello) signature passes');
+  const ed = generateKeyPairSync('ed25519');
+  check(await checkPasskey({ ...body, alg: -8, publicKey: b64u(ed.publicKey.export({ type: 'spki', format: 'der' })), signature: b64u(edSign(null, signed, ed.privateKey)) }) === true, 'passkey: a right Ed25519 signature passes');
+  const res = await worker.fetch(new Request('https://justfollow.app/passkey/check', { method: 'POST', body: JSON.stringify(body) }), {});
+  check(res.status === 200 && (await res.json()).ok === true, 'passkey: POST /passkey/check answers ok');
+  const res2 = await worker.fetch(new Request('https://justfollow.app/passkey/check'), {});
+  check(res2.status === 405, 'passkey: only POST is answered');
+}
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);
