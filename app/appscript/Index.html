@@ -1924,12 +1924,67 @@ function startApp(DATA) {
     }
     return next(0);
   }
-  function wxStops(stays) {
+  /* Towns named in each day's plan (JY 9 Dec 2026): stop names, their lines and notes, and the place in their Maps links,
+     checked against the towns Start a trip knows (ST_CITIES, plus a few more) so a word in a shop's name can't become a
+     city. Hotel chain names are taken out first ("Hotel Nikko"). Gives {date: town}, the town named most that day. */
+  var WX_MORE_TOWNS = ['Hakone', 'Kanazawa', 'Nikko', 'Takayama', 'Himeji', 'Kawaguchiko', 'Karuizawa', 'Hue', 'Sapa', 'Tainan', 'Hong Kong', 'Singapore'];
+  function wxDayTowns() {
+    var towns = Object.keys(ST_CITIES).concat(WX_MORE_TOWNS).filter(function (c) { return !WX_STOP.test(c) && !/^(hokkaido|okinawa)$/i.test(c); });
+    var out = {};
+    days.forEach(function (d) {
+      var bits = [];
+      (d.items || []).forEach(function (it) {
+        bits.push(it.name || '', it.drive || '');
+        (it.info || []).forEach(function (x) { bits.push(x.value || ''); });
+        (it.details || []).concat(it.notes || []).forEach(function (x) { bits.push(segsText(x.segs)); });
+        if (it.maps) { try { bits.push(decodeURIComponent(String(it.maps).replace(/\+/g, ' '))); } catch (e) {} }
+      });
+      var text = wxHotelName(bits.join(' \n ')), best = '', n = 0;
+      towns.forEach(function (c) {
+        var m = text.match(new RegExp('\\b' + c.replace(/ /g, '\\s*') + '\\b', 'gi'));
+        if (m && m.length > n) { n = m.length; best = c; }
+      });
+      if (best) out[d.date] = best;
+    });
+    return out;
+  }
+  // the town named most often over from..to, or ''
+  function wxTownFor(towns, from, to) {
+    var count = {}, best = '';
+    Object.keys(towns).forEach(function (d) { if (d >= from && d <= to) count[towns[d]] = (count[towns[d]] || 0) + 1; });
+    Object.keys(count).forEach(function (t) { if (!best || count[t] > count[best]) best = t; });
+    return best;
+  }
+  /* Hotels first, the plan fills the gaps (JY 9 Dec 2026): a stay whose hotel names no town (not booked yet, "Hotel TBC",
+     an airport hotel) takes the town its days' plan names most; with no hotels at all, each day takes the town its plan
+     names, days in a row in the same town are one stop, and a day trip doesn't count as a stop. */
+  function wxStops(stays, towns) {
+    stays = stays.slice();
+    if (!stays.length && days.length) {
+      // a one-day town between two days in the same other town is a day trip from there (Kobe, Himeji, Kobe is Kobe)
+      var named = days.map(function (d) { return towns[d.date] || ''; });
+      named = named.map(function (t, i) {
+        var p = named.slice(0, i).filter(Boolean).pop(), n = named.slice(i + 1).filter(Boolean)[0];
+        return t && p && p === n && t !== p ? p : t;
+      });
+      days.forEach(function (d, i) {
+        var t = named[i], last = stays[stays.length - 1];
+        if (last && (!t || t === last.town)) { last.to = d.date; return; }
+        stays.push({ hotel: '', town: t, from: d.date, to: d.date });
+      });
+    }
     if (stays.length < 2) return Promise.resolve(null);
     var memo = {};
-    stays.forEach(function (s) { var k = s.hotel.toLowerCase(); if (!memo[k]) memo[k] = wxCity(wxNameCands(s.hotel)); });
-    return Promise.all(stays.map(function (s) { return memo[s.hotel.toLowerCase()]; })).then(function (ws) {
-      // a hotel whose city can't be told belongs to the city before it (or, at the start, the one after)
+    function look(key, cands) { if (!memo[key]) memo[key] = wxCity(cands); return memo[key]; }
+    return Promise.all(stays.map(function (s) {
+      var byHotel = s.hotel ? look('h:' + s.hotel.toLowerCase(), wxNameCands(s.hotel)) : Promise.resolve(null);
+      return byHotel.then(function (w) {
+        if (w) return w;
+        var t = s.town || wxTownFor(towns, s.from, s.to);
+        return t ? look('t:' + t.toLowerCase(), [t]) : null;
+      });
+    })).then(function (ws) {
+      // a stay whose city still can't be told belongs to the city before it (or, at the start, the one after)
       var i, prev = null;
       for (i = 0; i < ws.length; i++) { if (ws[i]) prev = ws[i]; else ws[i] = prev; }
       for (i = ws.length - 1; i >= 0; i--) { if (ws[i]) prev = ws[i]; else ws[i] = prev; }
@@ -1987,8 +2042,9 @@ function startApp(DATA) {
   function loadWeather() {
     if (wxLoading || !days.length || !window.fetch) return;
     var first = days[0].date, last = days[days.length - 1].date, today = tokyoToday(), past = today > last;
-    var stays = wxStays();
-    var sig = 'v5|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',');
+    var stays = wxStays(), towns = wxDayTowns();
+    // the plan's towns are part of the signature, so naming a new town in the plan looks the cities up again
+    var sig = 'v6|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',') + '|' + Object.keys(towns).sort().map(function (d) { return d.slice(5) + towns[d]; }).join(',');
     var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
     if (c && (!c.days || c.sig !== sig || c.end !== last || c.start !== first || !!c.past !== past)) c = null;
     // after the trip the weather it actually had is kept for good once the archive has every day
@@ -1999,7 +2055,7 @@ function startApp(DATA) {
     // the trip's cities, kept on the phone; "one city" is checked again after a day in case the lookup was offline
     var ms = null; try { ms = JSON.parse(store(SK + 'wx-stops') || 'null'); } catch (e) {}
     var stopsP = ms && ms.sig === sig && (ms.stops || Date.now() - ms.at < 864e5) ? Promise.resolve(ms.stops) :
-      wxStops(stays).then(function (s) { store(SK + 'wx-stops', JSON.stringify({ sig: sig, at: Date.now(), stops: s })); return s; });
+      wxStops(stays, towns).then(function (s) { store(SK + 'wx-stops', JSON.stringify({ sig: sig, at: Date.now(), stops: s })); return s; });
     stopsP.then(function (stops) {
       if (stops) return wxMulti(stops, first, last, today, past, sig);
       var where = null; try { where = JSON.parse(store(SK + 'wx-loc') || 'null'); } catch (e) {}
