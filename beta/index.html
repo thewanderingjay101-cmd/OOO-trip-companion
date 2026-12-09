@@ -2433,7 +2433,7 @@ function startApp(DATA) {
       OW = officialWx();
       right = '<span class="hint" style="margin:0">' + esc(W.loc) + '</span>';
     }
-    var V = { past: was, at: ds.some(function (x) { return x.at; }) }, ahead = ds.filter(function (x) { return !x.done; }), hasDone = !was && ahead.length < ds.length;
+    var V = { past: was, at: ds.some(function (x) { return x.at; }) }, ahead = ds.filter(function (x) { return !x.done; });
     return '<section class="section"><div class="sec-h"><h3>' + (was ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
       (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(cityDates(PK.s)) + '</p>' : '') +
       (!ds.length ? '<p class="wx-tip">No weather for ' + esc(PK.s.loc) + ' right now. Try again later.</p></section>' :
@@ -2441,7 +2441,6 @@ function startApp(DATA) {
       '<div class="wx" role="list">' + ds.map(function (x, i) { return (i && dayDiff(ds[i - 1].d, x.d) > 1 ? '<span class="wx-gap" aria-hidden="true"></span>' : '') + wxTile(x, V, today); }).join('') + '</div>' +
       '<p class="wx-tip">' + esc(was || !ahead.length ? wxPastTip(ds) : wxTip(ahead)) + '</p>' +
       '<p class="wx-src">' + (was ? 'The weather each day actually had.' : (W.upd ? 'Forecast, updated ' + esc(W.upd) + '.' : 'Typical weather for these dates.') +
-        (hasDone ? ' Days already done show the weather they actually had.' : '') +
         (OW ? ' Official forecast and warnings: <a href="' + esc(OW[2]) + '" target="_blank" rel="noopener">' + esc(OW[1]) + '</a>.' : '')) + '</p></section>');
   }
 
