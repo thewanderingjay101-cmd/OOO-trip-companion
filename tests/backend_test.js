@@ -2356,5 +2356,98 @@ function tripsSheet(world, withOrganiser) {
   check(api('addCategory', ['t-one', S, 'Gym', 'JY', true]).error === 'nocredits' && T.Setup.length === before, 'without a credit, add and sort is refused before the sheet changes');
 }
 
+// Passkeys: sign in with Face ID or fingerprint (Passkeys.js, JY 9 Dec 2026). Real keys, signed the way a phone signs.
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  function signIn(email) {
+    api('requestCode', [email, 'x']);
+    const L = M['Email log'];
+    const code = /(\d{6}) is your Just Follow code/.exec(L[L.length - 1][8])[1];
+    return JSON.parse(api('verifyCode', [email, code, 'x']).result).token;
+  }
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [{ name: 'KA' }] } });
+  const T = signIn('organiser@example.com');
+  check('Passkeys' in M, 'new tab: Passkeys');
+  // the Worker's check, done here with Node's crypto (it gets exactly what the Worker would)
+  const checks = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    const b = JSON.parse(o.payload); checks.push(url);
+    const signed = Buffer.concat([Buffer.from(b.authenticatorData, 'base64url'), crypto.createHash('sha256').update(Buffer.from(b.clientDataJSON, 'base64url')).digest()]);
+    const key = crypto.createPublicKey({ key: Buffer.from(b.publicKey, 'base64url'), format: 'der', type: 'spki' });
+    let ok = false; try { ok = crypto.verify('sha256', signed, key, Buffer.from(b.signature, 'base64url')); } catch (e) {}
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ ok }) };
+  } };
+  const kp = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const b64u = b => Buffer.from(b).toString('base64url');
+  const credId = b64u(crypto.randomBytes(20));
+  const authData = (host, flags, count) => { const c = Buffer.alloc(4); c.writeUInt32BE(count); return Buffer.concat([crypto.createHash('sha256').update(host).digest(), Buffer.from([flags]), c]); };
+  const cdj = (type, challenge, origin) => b64u(Buffer.from(JSON.stringify({ type, challenge, origin: origin || 'https://justfollow.app', crossOrigin: false })));
+  function assertion(challenge, o) {
+    o = o || {};
+    const ad = authData(o.host || 'justfollow.app', o.flags == null ? 5 : o.flags, o.count || 0), cd = cdj('webauthn.get', challenge, o.origin);
+    const signed = Buffer.concat([ad, crypto.createHash('sha256').update(Buffer.from(cd, 'base64url')).digest()]);
+    return { id: o.id || credId, clientDataJSON: cd, authenticatorData: b64u(ad), signature: b64u(crypto.sign('sha256', signed, (o.key || kp).privateKey)), userHandle: o.user };
+  }
+
+  // turning it on
+  check(api('passkeyOptions', ['add', 'nope']).error === 'signin', 'add: needs a sign-in');
+  let opt = res(api('passkeyOptions', ['add', T]));
+  check(opt.challenge && opt.user && opt.user.name === 'organiser@example.com' && / \(beta\)$/.test(opt.user.display) && opt.exclude.length === 0, 'add: challenge and account (labelled beta on test)');
+  const addCred = ch => ({ id: credId, clientDataJSON: cdj('webauthn.create', ch), authenticatorData: b64u(authData('justfollow.app', 5, 0)), alg: -7,
+    publicKey: b64u(kp.publicKey.export({ type: 'spki', format: 'der' })), label: 'iPhone' });
+  const dbg = api('passkeyAdd', [T, JSON.stringify(Object.assign(addCred(opt.challenge), { authenticatorData: b64u(authData('evil.example', 5, 0)) }))]);
+  check(dbg.error === 'pkbad', 'add: made for another website, refused');
+  check(api('passkeyAdd', [T, JSON.stringify(addCred(opt.challenge))]).error === 'pkexpired', 'add: a challenge works once, even after a refusal');
+  opt = res(api('passkeyOptions', ['add', T]));
+  check(api('passkeyAdd', [T, JSON.stringify(Object.assign(addCred(opt.challenge), { authenticatorData: b64u(authData('justfollow.app', 1, 0)) }))]).error === 'pkbad', 'add: the phone didn\'t check the person (no Face ID), refused');
+  opt = res(api('passkeyOptions', ['add', T]));
+  let r = res(api('passkeyAdd', [T, JSON.stringify(addCred(opt.challenge))]));
+  check(r.list && r.list.length === 1 && r.list[0].label === 'iPhone' && M.Passkeys.length === 2, 'add: saved, with only the public key');
+  check(!JSON.stringify(M.Passkeys).includes('PRIVATE'), 'no private key anywhere');
+  opt = res(api('passkeyOptions', ['add', T]));
+  check(opt.exclude.length === 1 && opt.exclude[0] === credId, 'add: the phone is told which passkeys it already has');
+
+  // signing in
+  let sc = res(api('passkeyOptions', ['signin']));
+  check(sc.challenge && !sc.user, 'sign in: a challenge, no account needed');
+  r = res(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge, { user: opt.user.id })), 'iPhone']));
+  check(r.token && r.token !== T && r.email === 'organiser@example.com' && r.trips.length === 1, 'sign in: a right passkey starts a session and lists Your trips');
+  check(checks[0] === 'https://justfollow.app/passkey/check', 'the signature is checked by the site\'s Worker');
+  check(JSON.parse(api('openTrip', ['', 's:' + r.token, {}, false]).result).me.role === 'Organiser', 'the passkey session opens the trip like a code session');
+  check(M.Passkeys[1][M.Passkeys[0].indexOf('Last used')] !== '', 'last used is noted');
+  check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge)), 'x']).error === 'pkexpired', 'sign in: a challenge works once (no replay)');
+  sc = res(api('passkeyOptions', ['signin']));
+  check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge, { key: crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }) })), 'x']).error === 'pkbad', 'sign in: signed by another key, refused');
+  sc = res(api('passkeyOptions', ['signin']));
+  check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge, { origin: 'https://evil.example', host: 'evil.example' })), 'x']).error === 'pkbad', 'sign in: from another website, refused');
+  sc = res(api('passkeyOptions', ['signin']));
+  check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge, { origin: 'https://pr-12-justfollow.jaywhyleeong.workers.dev', host: 'justfollow.app' })), 'x']).error === 'pkbad', 'sign in: website and passkey don\'t match, refused');
+  sc = res(api('passkeyOptions', ['signin']));
+  check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge, { id: b64u(crypto.randomBytes(20)) })), 'x']).error === 'pkunknown', 'sign in: a passkey we don\'t know says so (page offers the code)');
+  sc = res(api('passkeyOptions', ['signin']));
+  check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge, { user: 'someoneelse' })), 'x']).error === 'pkbad', 'sign in: the account on the phone must match');
+  sc = res(api('passkeyOptions', ['signin']));
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 500, getContentText: () => '' }; } };
+  check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge)), 'x']).error === 'pkcheck', 'the Worker down: says so, no sign-in');
+  // a PR preview works on the test backend only
+  delete w.props.APP_ENV;
+  check(!w.ctx.pkOriginOk_('https://pr-12-justfollow.jaywhyleeong.workers.dev') && w.ctx.pkOriginOk_('https://justfollow.app'), 'live takes only the real address, not PR previews');
+  w.props.APP_ENV = 'test';
+  check(w.ctx.pkOriginOk_('https://pr-12-justfollow.jaywhyleeong.workers.dev') && !w.ctx.pkOriginOk_('https://pr-12-justfollow.evil.workers.dev'), 'test takes PR previews of this Worker only');
+
+  // list and remove
+  check(res(api('passkeyList', [T])).list.length === 1, 'list: the signed-in person\'s passkeys');
+  r = res(api('passkeyRemove', [T, credId]));
+  check(r.list.length === 0 && M.Passkeys.length === 2 && M.Passkeys[1][M.Passkeys[0].indexOf('Status')] === 'Removed', 'remove: marked Removed, the row stays');
+  sc = res(api('passkeyOptions', ['signin']));
+  check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge)), 'x']).error === 'pkunknown', 'a removed passkey no longer signs in');
+  check(w.ctx.pkB64url_(w.ctx.pkBytes_('AQIDBAU')) === 'AQIDBAU' && w.ctx.pkBytes_('_-8').join() === [255, 239].join(), 'base64url round trip');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

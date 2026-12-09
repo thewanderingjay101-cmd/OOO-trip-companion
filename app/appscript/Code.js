@@ -287,6 +287,12 @@ var API_FNS = {
   verifyCode: function (a) { return verifyCode(a[0], a[1], a[2]); },
   myTrips: function (a) { return myTrips(a[0]); },
   signOut: function (a) { return signOut(a[0]); },
+  // sign in with Face ID or fingerprint (Passkeys.js, JY 9 Dec 2026)
+  passkeyOptions: function (a) { return passkeyOptions(a[0], a[1]); },
+  passkeyAdd: function (a) { return passkeyAdd(a[0], a[1]); },
+  passkeySignIn: function (a) { return passkeySignIn(a[0], a[1]); },
+  passkeyList: function (a) { return passkeyList(a[0]); },
+  passkeyRemove: function (a) { return passkeyRemove(a[0], a[1]); },
   setMyName: function (a) { return setMyName(a[0], a[1], a[2]); },
   // organiser Manage (Manage.js, task 8)
   getPeople: function (a) { return getPeople(a[0], a[1]); },
@@ -347,7 +353,8 @@ var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'close
 var API_CODES = ['lockedlong', 'signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
   'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'badname', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
   'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff', 'badvalue',
-  'badcategory', 'takencategory', 'toomanycategories', 'nolayout', 'nosheet'];  // credit abuse review 26 Nov 2026; expense categories 7 Dec 2026
+  'badcategory', 'takencategory', 'toomanycategories', 'nolayout', 'nosheet',
+  'pkbad', 'pkexpired', 'pkunknown', 'pkcheck', 'pkmany'];  // credit abuse review 26 Nov 2026; expense categories 7 Dec 2026; passkeys 9 Dec 2026
 
 function doPost(e) {
   var out, req = null;

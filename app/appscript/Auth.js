@@ -201,6 +201,11 @@ function verifyCode(email, code, device) {
     Utilities.sleep(500);
     throw new Error(c.tries >= CODE_TRIES ? 'toomany' : 'badcode');
   }
+  return signedIn_(email, device);
+}
+
+/** Starts the session after a right code or passkey (Passkeys.js). Returns {token, email, trips, canCreate}. */
+function signedIn_(email, device) {
   var token = newSession_(email, device);
   joinInvites_(email);
   try { touchPerson_(email); } catch (err) { console.error('touchPerson: ' + err.message); }
