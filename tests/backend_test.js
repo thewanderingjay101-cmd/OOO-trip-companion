@@ -787,6 +787,10 @@ function tripsSheet(world, withOrganiser) {
   check(M.Members.some(m => m[0] === '27-03-tokyo' && m[1] === 'organiser@example.com' && m[3] === 'JY') &&
     M.Members.some(m => m[0] === '27-03-tokyo' && m[1] === 'kat@example.com' && m[3] === 'KA' && m[6] === 'Invited'), 'members are tagged with their labels');
   check(JSON.stringify(w.ctx.tripPeople_('27-03-tokyo').map(p => p.label)) === '["JY","KA","MW"]', 'the people list is stored for the trip');
+  // the next Start a trip knows who you are (JY 10 Dec 2026)
+  const me = JSON.parse(w.ctx.myTrips(tok)).me;
+  check(me && me.name === 'Jay' && me.label === 'JY', 'myTrips gives your name and label from your latest trip (' + JSON.stringify(me) + ')');
+  check(w.ctx.myNameFor_('nobody@example.com') === null, 'someone on no trip has no name yet');
   const pp = res(api('getPeople', ['27-03-tokyo', S]));
   check(pp.travellers && pp.travellers.length === 3, 'Manage gets the people list');
   // add, rename, remove
@@ -1888,6 +1892,8 @@ function tripsSheet(world, withOrganiser) {
   check(m && m.level === 'city' && m.where === 'Kyoto' && m.n === 3 && m.been.join() === 'Fushimi Inari' && m.untried.length === 2 && m.trips.join() === 'Trip One', 'Welcome back to Kyoto: 3 saved, 1 been, 2 never got to');
   m = res(api('mySaves', [tok, JSON.stringify({ name: 'Osaka', place: 'Japan' })])).match;
   check(m === null, 'no saves in Osaka: the Kyoto ones are not offered (city only)');
+  m = res(api('mySaves', [tok, JSON.stringify({ name: 'Osaka and Kyoto', place: 'Japan' })])).match;
+  check(m && m.n === 3 && m.where === 'Kyoto', 'two cities named: saves in either are offered (' + (m && m.where) + ')');
   check(res(api('mySaves', [tok, JSON.stringify({ name: 'Paris', place: 'France' })])).match === null, 'nothing saved there: no offer');
   // marks: Been, Not tried, Removed; only on your own saves
   const wk = r.saves.find(x => x.name === 'Weekenders Coffee');

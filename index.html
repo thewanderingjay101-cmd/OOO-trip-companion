@@ -6452,7 +6452,8 @@ function startApp(DATA) {
   function stLim() { var l = st && st.r && st.r.limits; return { max: l && l.max || 7, groups: l ? (l.groups || 0) : 3 }; }
   function newTrip(r, fresh) {
     st = { r: r, fresh: !!fresh, step: 0, door: 'blank', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' }, plan: '', file: null, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
-      people: [{ name: '', label: '', email: r.email, g: -1, auto: true }] };
+      // you: your name and label from your latest trip (JY 10 Dec 2026), still editable; a first-timer types it once
+      people: [{ name: (r.me && r.me.name) || '', label: (r.me && r.me.label) || '', email: r.email, g: -1, auto: !(r.me && r.me.label) }] };
     stDraw();
   }
   function stRead() {
@@ -6502,16 +6503,33 @@ function startApp(DATA) {
   /* The first place named in some text: a known city with its country, else a country (JY 10 Dec 2026: typing Tokyo
      should fill in Japan). {name, country} or {} when nothing is known. */
   function stPlaceIn(text) {
-    var t = String(text || ''), best = -1, out = {};
+    var t = String(text || ''), hits = [], out = {};
     // where they're going, not where they leave from: "from Singapore" or "flying out of Osaka" doesn't count
-    function at(re) { var m; re.lastIndex = 0; while ((m = re.exec(t))) { if (!/\b(from|out of|leaving|via|transit(?: in| at)?)\s*$/i.test(t.slice(Math.max(0, m.index - 14), m.index))) return m.index; } return -1; }
+    function at(re) { var m; re.lastIndex = 0; while ((m = re.exec(t))) { if (!/\b(from|out of|leaving|via|transit(?: in| at)?)\s*$/i.test(t.slice(Math.max(0, m.index - 14), m.index))) return [m.index, m[0].length]; } return null; }
     Object.keys(ST_CITIES).forEach(function (c) {
-      var i = at(new RegExp('\\b' + c.replace(/ /g, '\\s*') + '\\b', 'gi'));
-      if (i > -1 && (best < 0 || i < best || (i === best && c.length > out.name.length))) { best = i; out = { name: c === 'Danang' ? 'Da Nang' : c === 'Dalat' ? 'Da Lat' : c, country: ST_CITIES[c] }; }
+      var h = at(new RegExp('\\b' + c.replace(/ /g, '\\s*') + '\\b', 'gi'));
+      if (h) hits.push({ i: h[0], n: h[1], name: c === 'Danang' ? 'Da Nang' : c === 'Dalat' ? 'Da Lat' : c, country: ST_CITIES[c] });
     });
-    if (!out.country) Object.keys(ST_COUNTRIES).forEach(function (k) {
-      var base = k.replace(/ \(.*\)$/, ''), i = at(new RegExp('\\b' + base + '\\b', 'gi'));
-      if (i > -1 && (best < 0 || i < best)) { best = i; out = { country: k }; }
+    // every place they named, in their order (JY 10 Dec 2026: "Da Nang and Hoi An" showing only Da Nang looked like a mistake)
+    hits.sort(function (a, b) { return a.i - b.i || b.n - a.n; });
+    var end = -1, names = [], countries = [];
+    hits.forEach(function (h) {
+      if (h.i < end) return;  // inside a longer match
+      end = h.i + h.n;
+      if (names.indexOf(h.name) < 0 && names.length < 4) names.push(h.name);
+      if (countries.indexOf(h.country) < 0) countries.push(h.country);
+    });
+    if (names.length) {
+      out.places = names;
+      out.name = names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+      out.country = countries[0];
+      if (countries.length > 1) out.countries = countries;
+      return out;
+    }
+    var best = -1;
+    Object.keys(ST_COUNTRIES).forEach(function (k) {
+      var h = at(new RegExp('\\b' + k.replace(/ \(.*\)$/, '') + '\\b', 'gi'));
+      if (h && (best < 0 || h[0] < best)) { best = h[0]; out = { country: k }; }
     });
     return out;
   }
@@ -6558,6 +6576,7 @@ function startApp(DATA) {
     var pl = stPlaceIn(t);
     if (pl.name) out.name = pl.name;
     if (pl.country) out.country = pl.country;
+    if (pl.countries) out.countries = pl.countries;
     return out;
   }
   function stGlean() {
@@ -6568,6 +6587,7 @@ function startApp(DATA) {
     // the phone's own date, not UTC (before 8am Singapore time, UTC is still yesterday; code review, 7 Dec 2026)
     var g = stGleanText(text, localDay()), got = [];
     ['name', 'country', 'start', 'end'].forEach(function (k) { if (g[k] && !st[k]) { st[k] = g[k]; got.push(k); } });
+    if (got.indexOf('country') > -1) st.countries = g.countries || null;
     if (got.indexOf('country') > -1) st.countryAuto = true;
     st.gleaned = got.length ? 'We filled in what you told us. Check it and change anything that\'s off.' :
       st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' :
@@ -6587,6 +6607,8 @@ function startApp(DATA) {
   }
   function stV() { return st && st.step ? stFlow()[st.step - 1] : ''; }
   function stLast() { return stFlow().length; }
+  // "Step 2 of 5": Welcome back comes and goes with the destination, so it isn't counted (it made 2 of 5 jump to 3 of 6)
+  function stNum() { var f = stFlow().filter(function (v) { return v !== 'saves'; }); return (f.indexOf(stV()) + 1) + ' of ' + f.length; }
   function stWeakPin(p) { return /^(\d)\1{3}$/.test(p) || '0123456789'.indexOf(p) >= 0 || '9876543210'.indexOf(p) >= 0; }
   function stNewPin() { var p; do { p = String(1000 + Math.floor(Math.random() * 9000)); } while (stWeakPin(p)); return p; }
   function stPeople() { return st.people.filter(function (p) { return p.name; }); }
@@ -6669,15 +6691,18 @@ function startApp(DATA) {
         '<p class="alt">Got a link or PIN from your organiser? <a href="' + esc(location.pathname + '?add=1') + '">Join a trip</a></p></section>';
       if (!(r.trips && r.trips.length)) h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
     } else {
-      h += '<form class="section gate newtrip' + (top ? ' st-tell' : '') + '" id="st" novalidate>' + (top ? '' : '<p class="st-step">Step ' + st.step + ' of ' + stLast() + '</p>');
+      h += '<form class="section gate newtrip' + (top ? ' st-tell' : '') + '" id="st" novalidate>' + (top || stV() === 'saves' ? '' : '<p class="st-step">Step ' + stNum() + '</p>');
       if (stV() === 'trip') {
         h += '<h3>The trip</h3>' + (st.gleaned ? '<p class="hint">' + esc(st.gleaned) + '</p>' : '') +
-          '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="40" autocomplete="off" value="' + esc(st.name) + '">' +
+          '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="60" autocomplete="off" value="' + esc(st.name) + '">' +
           '<label class="st-l" for="st-c">Country</label><select id="st-c" name="country"><option value="">Pick one</option>' +
           Object.keys(ST_COUNTRIES).concat(['Other']).map(function (k) { return '<option' + (k === st.country ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
           (st.country === 'Other' ? '<div class="row2"><input name="local" placeholder="Currency, e.g. JPY" maxlength="3" value="' + esc(st.local) + '" aria-label="Local currency">' +
             '<input name="tz" placeholder="Time zone, e.g. Asia/Tokyo" value="' + esc(st.tz) + '" aria-label="Time zone"></div>' :
             '<p class="hint" id="st-cur">' + (c ? stCurText(c) : '') + '</p>') +
+          // places in more than one country: money and times follow the first; they can switch it above
+          (st.countries && st.countries.length > 1 && st.countries[0] === st.country ? '<p class="hint">Also in ' + esc(st.countries.slice(1).map(function (k) { return k.replace(/ \(.*\)$/, ''); }).join(' and ')) +
+            '. Money and times follow ' + esc(st.country.replace(/ \(.*\)$/, '')) + '; pick another country above to switch.</p>' : '') +
           // the last day can't be before the first, and its picker opens on the first day's month (JY 10 Dec 2026)
           '<div class="row2"><label class="st-l">First day<input name="start" type="date" min="' + localDay() + '" value="' + esc(st.start) + '"></label>' +
           '<label class="st-l">Last day<input name="end" type="date" min="' + esc(st.start || localDay()) + '" value="' + esc(st.end) + '"></label></div>' +
@@ -6755,7 +6780,9 @@ function startApp(DATA) {
         (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' :
           stV() === 'saves' ? 'Use my saves' : st.busy ? (stV() === 'upload' ? 'Reading your plan…' : 'Checking your saves…') : 'Next') + '</button>' +
         (stV() === 'saves' ? '<button type="button" class="btn" data-st-fresh style="justify-content:center;min-height:48px">Start fresh</button>' : '') +
-        (top ? '<button type="button" class="linkbtn" data-st-door="blank" style="align-self:center">Just set up the trip, no plan</button>' : '') + '</form>' +
+        // the last step, drafts on (JY 10 Dec 2026): one flow for everyone, and here they choose a draft or none
+        (st.step === stLast() && st.door === 'upload' && !st.busy ? '<button type="button" class="btn" data-st-nodraft style="justify-content:center;min-height:48px">Set up without a draft</button>' +
+          '<p class="hint" style="text-align:center;margin:0">Without a draft you get an empty day-by-day plan to fill in yourself, plus the shared expenses.</p>' : '') + '</form>' +
         (top ? '<p class="alt gate">Got a link or PIN from your organiser? <a href="' + esc(location.pathname + '?add=1') + '">Join a trip</a></p>' +
           (!(r.trips && r.trips.length) ? '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>' : '') : '');
     }
@@ -6878,6 +6905,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-st-next]')) { stNext(); return; }
     if (e.target.closest('[data-st-fresh]')) { stRead(); st.saves = null; st.msg = ''; st.step++; stDraw(); window.scrollTo(0, 0); return; }
+    if (e.target.closest('[data-st-nodraft]')) { stRead(); var bad0 = stCheck(); if (bad0) { st.msg = bad0; stDraw(); return; } st.door = 'blank'; st.step = stLast(); stNext(); return; }
     if ((el = e.target.closest('[data-st-addq]'))) {
       // add a prompt line to the box and put the cursor after it
       var ta = document.getElementById('st-pl'), q = ST_PROMPTS[Number(el.getAttribute('data-st-addq'))];

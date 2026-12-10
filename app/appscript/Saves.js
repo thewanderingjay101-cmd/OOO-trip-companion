@@ -243,18 +243,27 @@ function savesFor_(email) {
  */
 function savesMatch_(saves, where) {
   var name = String(where && where.name || ''), country = String(where && where.place || '').replace(/\s*\(.*\)\s*$/, '').trim();
-  var city = svCityIn_(name, country) || svCityIn_(name) || name.trim();
-  var nc = svNorm_(city);
-  if (!nc) return null;
+  // every city in "Da Nang and Hoi An" counts (JY 10 Dec 2026), each matched on its own
+  var t = ' ' + svNorm_(name) + ' ', cities = [];
+  Object.keys(SAVE_CITIES).concat(Object.keys(SAVE_CITY_ALIASES)).forEach(function (c) {
+    var city = SAVE_CITY_ALIASES[c] || c;
+    if (t.indexOf(' ' + svNorm_(c) + ' ') > -1 && cities.indexOf(city) < 0) cities.push(city);
+  });
+  if (!cities.length && name.trim()) cities = [name.trim()];
+  var ncs = cities.map(svNorm_).filter(Boolean);
+  if (!ncs.length) return null;
   var hit = saves.filter(function (s) {
     var c = svNorm_(s.city);
-    return c && (c === nc || nc.indexOf(c) > -1 || c.indexOf(nc) > -1);
+    return c && ncs.some(function (nc) { return c === nc || nc.indexOf(c) > -1 || c.indexOf(nc) > -1; });
   });
+  var city = cities[0];
   if (!hit.length) return null;
   var trips = [];
   hit.forEach(function (s) { if (s.tripName && trips.indexOf(s.tripName) < 0) trips.push(s.tripName); });
   var been = hit.filter(function (s) { return s.status === 'Been'; });
-  return { level: 'city', where: hit[0].city || city, n: hit.length, trips: trips.slice(0, 3),
+  var inCities = [];
+  hit.forEach(function (s) { if (s.city && inCities.indexOf(s.city) < 0) inCities.push(s.city); });
+  return { level: 'city', where: inCities.length > 1 ? inCities.slice(0, -1).join(', ') + ' and ' + inCities[inCities.length - 1] : (inCities[0] || city), n: hit.length, trips: trips.slice(0, 3),
     untried: hit.filter(function (s) { return s.status !== 'Been'; }).map(function (s) { return s.name; }), been: been.map(function (s) { return s.name; }),
     likes: savesLikes_(hit), ids: hit.map(function (s) { return s.id; }) };
 }
