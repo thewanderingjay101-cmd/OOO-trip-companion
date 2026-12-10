@@ -13,6 +13,7 @@ name: Backend
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md']  # docs-only PRs skip CI to save Actions minutes (README "Actions minutes"); main runs everything
   push:
     branches: [main]
   workflow_dispatch:
@@ -27,7 +28,8 @@ permissions:
 
 concurrency:
   group: backend-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  # a newer push to a PR cancels its older run (Actions minutes, private repo on the free plan); never on main
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -120,8 +122,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           for i in $(seq 1 60); do
-            # only the Preview workflow's own comment counts (posted as github-actions[bot]): the repo is public, so
-            # anyone can comment, and a look-alike comment must never send the test PINs and sign-in to another site
+            # only the Preview workflow's own comment counts (posted as github-actions[bot]): anyone who can comment
+            # could post one, and a look-alike comment must never send the test PINs and sign-in to another site
             body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of this PR:")))] | last | .body // ""')
             if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)" != "$HEAD" ]; then echo "superseded=yes" >> "$GITHUB_OUTPUT"; echo "PR $PR has a newer commit; this run stops." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
             if printf '%s' "$body" | grep -q "Updated for ${SHA:0:7}"; then
