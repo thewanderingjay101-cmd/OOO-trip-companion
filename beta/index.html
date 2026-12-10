@@ -912,6 +912,13 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .st-tell .st-h2 { margin: 0; font-size: 26px; text-align: center; }
 .st-tell textarea { min-height: 140px; }
 .st-add .st-chip { min-height: 34px; padding: 4px 12px; font-size: 14px; font-weight: 600; }
+.st-sug { display: flex; flex-direction: column; gap: 8px; border: 1px dashed var(--line); border-radius: 14px; padding: 12px; margin: 4px 0 8px; background: var(--surface); }
+.st-sug > .btn { align-self: flex-start; }
+.st-sug .linkbtn { align-self: flex-start; }
+.st-sopt { border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--bg); display: flex; flex-direction: column; gap: 4px; }
+.st-sopt.on { border-color: var(--accent); }
+.st-sopt p { margin: 0; }
+.st-sopt .btn { align-self: flex-start; margin-top: 4px; }
 .st-when { display: flex; }
 .st-when button { flex: 1; }
 .st-days { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 12px; padding: 4px 6px; background: var(--bg); min-height: 44px; box-sizing: border-box; }
@@ -6725,6 +6732,61 @@ function startApp(DATA) {
     }
     return '';
   }
+  /* Help me choose (JY 10 Dec 2026): three places from a Claude task, like Ask (a few minutes). Only with words to go on. */
+  function stSugHtml() {
+    if (!st.r.suggest || st.door !== 'upload') return '';
+    var s = st.sug;
+    if (!s) return st.name ? '' : '<div class="st-sug"><b>Not sure where yet?</b><p class="hint">We\'ll suggest three places that fit what you told us. It takes a few minutes, and you can carry on meanwhile.</p>' +
+      '<button type="button" class="btn" data-st-sug>Help me choose</button></div>';
+    if (s.status === 'asking' || s.status === 'thinking') return '<div class="st-sug" role="status"><b>Finding three places for you…</b><p class="hint">This takes a few minutes. They\'ll show here when they\'re ready, so carry on with the dates.</p></div>';
+    if (s.status !== 'done') return '<div class="st-sug"><b>' + esc(s.msg || 'We couldn\'t find suggestions this time.') + '</b>' +
+      (s.retry === false ? '' : '<button type="button" class="btn" data-st-sug>Try again</button>') + '</div>';
+    return '<div class="st-sug" role="group" aria-label="Suggested places"><b>Three places that fit</b>' + s.options.map(function (o, i) {
+      return '<div class="st-sopt' + (st.name === o.place ? ' on' : '') + '"><div><b>' + esc(o.place) + '</b>' + (o.country ? ' · ' + esc(o.country) : '') + '</div>' +
+        (o.why ? '<p>' + esc(o.why) + '</p>' : '') + (o.when || o.days ? '<p class="hint">' + esc([o.when ? 'Best: ' + o.when : '', o.days ? 'about ' + o.days + ' days' : ''].filter(Boolean).join(' · ')) + '</p>' : '') +
+        '<button type="button" class="btn' + (st.name === o.place ? ' duck' : '') + '" data-st-pick="' + i + '">' + (st.name === o.place ? '✓ Planning ' : 'Plan ') + esc(o.place) + '</button></div>';
+    }).join('') + '<button type="button" class="linkbtn" data-st-share>Share these with the group</button></div>';
+  }
+  function stSugStart() {
+    stRead();
+    var ppl = (st.people || []).filter(function (p) { return p.name; }).length;
+    var when = st.when === 'rough' ? (st.rmonth ? stWhenText() : '') : (st.start && st.end ? fmtRange(st.start, st.end) : '');
+    st.sug = { status: 'asking', options: [] }; stDraw();
+    callServer('suggestPlaces', [SESSION, String(st.plan || '').slice(0, 1500), when, ppl], function (json) {
+      var r = JSON.parse(json);
+      st.sug = { id: r.id, status: r.status === 'failed' ? 'failed' : 'thinking', options: [], at: Date.now() };
+      if (st.sug.status === 'failed') st.sug.msg = 'Help me choose couldn\'t start just now.';
+      stRedrawTrip(); stSugPoll();
+    }, function (err) {
+      var code = String(err && err.message || err);
+      st.sug = { status: 'failed', retry: code !== 'toomany' && code !== 'suggestoff', msg: ({ toomany: 'You\'ve used Help me choose 3 times today. Try again tomorrow, or type a place.',
+        suggestoff: 'Help me choose isn\'t switched on yet. Type a place to carry on.', empty: 'Go back and tell us a little about the trip first.' })[code] || 'Help me choose couldn\'t start just now.' };
+      stRedrawTrip();
+    });
+  }
+  function stSugPoll() {
+    var s = st && st.sug;
+    if (!s || s.status !== 'thinking') return;
+    setTimeout(function () {
+      if (!st || st.sug !== s) return;
+      callServer('getSuggestions', [SESSION, s.id], function (json) {
+        var r = JSON.parse(json);
+        if (st.sug !== s) return;
+        if (r.status === 'thinking') { stSugPoll(); return; }
+        st.sug = r.status === 'done' ? { id: s.id, status: 'done', options: r.options || [] } :
+          { status: 'failed', msg: r.status === 'gone' ? 'Those suggestions have expired.' : 'We couldn\'t find suggestions this time.' };
+        stRedrawTrip();
+      }, function () { stSugPoll(); });
+    }, 15000);
+  }
+  // redraw only while the trip step is showing, keeping what was typed
+  function stRedrawTrip() { if (document.getElementById('st') && stV() === 'trip') { stRead(); stDraw(); } }
+  function stCountryFor(place, country) {
+    var c = stPlaceIn(place).country;
+    if (c) return c;
+    var k = String(country || '').toLowerCase();
+    return Object.keys(ST_COUNTRIES).filter(function (x) { return x.toLowerCase() === k || x.toLowerCase().indexOf(k + ' (') === 0; })[0] || '';
+  }
   function stDraw() {
     var r = st.r, h = '', c = stCountry();
     // drafts on: Start a trip opens on Tell us about your trip (step 0 is only the button for the blank door)
@@ -6747,7 +6809,7 @@ function startApp(DATA) {
     } else {
       h += '<form class="section gate newtrip' + (top ? ' st-tell' : '') + '" id="st" novalidate>' + (top || stV() === 'saves' ? '' : '<p class="st-step">Step ' + stNum() + '</p>');
       if (stV() === 'trip') {
-        h += '<h3>The trip</h3>' + (st.gleaned ? '<p class="hint">' + esc(st.gleaned) + '</p>' : '') +
+        h += '<h3>The trip</h3>' + (st.gleaned ? '<p class="hint">' + esc(st.gleaned) + '</p>' : '') + stSugHtml() +
           '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="60" autocomplete="off" value="' + esc(st.name) + '">' +
           '<label class="st-l" for="st-c">Country</label><select id="st-c" name="country"><option value="">Pick one</option>' +
           Object.keys(ST_COUNTRIES).concat(['Other']).map(function (k) { return '<option' + (k === st.country ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
@@ -6972,6 +7034,20 @@ function startApp(DATA) {
     if (e.target.closest('[data-st-next]')) { stNext(); return; }
     if (e.target.closest('[data-st-fresh]')) { stRead(); st.saves = null; st.msg = ''; st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if ((el = e.target.closest('[data-st-when]'))) { stRead(); st.when = el.getAttribute('data-st-when'); st.msg = ''; stDraw(); return; }
+    if (e.target.closest('[data-st-sug]')) { stSugStart(); return; }
+    if ((el = e.target.closest('[data-st-pick]'))) {
+      stRead(); var o = st.sug && st.sug.options[Number(el.getAttribute('data-st-pick'))];
+      if (!o) return;
+      st.name = o.place; st.country = stCountryFor(o.place, o.country); st.countryAuto = !!st.country; st.countries = null;
+      if (o.days && (st.when === 'rough' || !st.start)) { st.days = o.days; if (!st.start) st.when = 'rough'; }
+      st.msg = ''; stDraw(); return;
+    }
+    if (e.target.closest('[data-st-share]')) {
+      var txt = 'Trip ideas from Just Follow:\n' + (st.sug ? st.sug.options : []).map(function (o, i) { return (i + 1) + '. ' + o.place + (o.country ? ', ' + o.country : '') + (o.why ? ': ' + o.why : ''); }).join('\n');
+      if (navigator.share) navigator.share({ text: txt }).catch(function () { });
+      else if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { el = e.target.closest('[data-st-share]'); if (el) el.textContent = 'Copied. Paste it in your group chat.'; }, function () { });
+      return;
+    }
     if ((el = e.target.closest('[data-st-days]'))) { stRead(); st.days = Math.max(1, Math.min(31, st.days + Number(el.getAttribute('data-st-days')))); stDraw(); return; }
     if (e.target.closest('[data-st-nodraft]')) { stRead(); var bad0 = stCheck(); if (bad0) { st.msg = bad0; stDraw(); return; } st.door = 'blank'; st.step = stLast(); stNext(); return; }
     if ((el = e.target.closest('[data-st-addq]'))) {

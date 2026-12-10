@@ -2475,5 +2475,48 @@ function tripsSheet(world, withOrganiser) {
   check(w.ctx.pkB64url_(w.ctx.pkBytes_('AQIDBAU')) === 'AQIDBAU' && w.ctx.pkBytes_('_-8').join() === [255, 239].join(), 'base64url round trip');
 }
 
+// 33. Help me choose (Suggest.js, JY 10 Dec 2026): three places from a Claude task, posted back with a one-time pass
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  w.props.TEMPLATE_SHEET = 'tpl';
+  w.ctx.ScriptApp.getService = () => ({ getUrl: () => 'https://script.google.com/macros/s/x/exec' });
+  const tok = w.ctx.newSession_('organiser@example.com', 'x');
+  check(api('suggestPlaces', [tok, 'somewhere warm with good food', '', 2]).error === 'suggestoff', 'off until SUGGEST_FIRE_URL and SUGGEST_FIRE_TOKEN are set');
+  check(res(api('myTrips', [tok])).suggest === false, 'the page hides Help me choose while it is off');
+  w.props.SUGGEST_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01SUG/fire'; w.props.SUGGEST_FIRE_TOKEN = 'sk-ant-oat01-s';
+  check(res(api('myTrips', [tok])).suggest === true, 'and shows it once they are');
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_s"}' }; } };
+  check(api('suggestPlaces', [tok, '', '', 0]).error === 'empty', 'nothing to go on: refused');
+  const a = res(api('suggestPlaces', [tok, 'Somewhere warm, great food, not too far', 'March 2027, about 5 days', 2]));
+  check(a.id && a.status === 'thinking' && fired.length === 1, 'starts the task and answers at once with an id');
+  check(/Their words: """Somewhere warm, great food/.test(fired[0]) && /When: March 2027, about 5 days/.test(fired[0]) && /Travellers: 2/.test(fired[0]) && /exactly 3/.test(fired[0]), 'the task gets their words, when and how many');
+  const pass = /"args":\["([a-f0-9]+)"/.exec(fired[0])[1];
+  check(res(api('getSuggestions', [tok, a.id])).status === 'thinking', 'the page sees it thinking');
+  const other = w.ctx.newSession_('someone@example.com', 'x');
+  check(res(api('getSuggestions', [other, a.id])).status === 'gone', 'only the person who asked sees the answer');
+  check(api('suggestResult', ['ffff', '{}']).error === 'nothing', 'a wrong pass is refused');
+  const ans = { options: [
+    { place: 'Da Nang and Hoi An', country: 'Vietnam', why: 'Warm and dry in March, short flight, great food.', when: 'Feb to Apr', days: 5 },
+    { place: 'Penang <b>', country: 'Malaysia', why: 'Street food.', when: 'Dec to Mar', days: 40 },
+    { place: 'Chiang Mai', country: 'Thailand', why: 'Cooler, relaxed.', when: 'Nov to Feb', days: 5 },
+    { place: 'Extra', country: 'X', why: '', when: '', days: 3 } ] };
+  check(res(api('suggestResult', [pass, JSON.stringify(ans)])).options === 3, 'the task posts its answer: at most 3 kept');
+  check(api('suggestResult', [pass, JSON.stringify(ans)]).error === 'nothing', 'the pass works once');
+  const got = res(api('getSuggestions', [tok, a.id]));
+  check(got.status === 'done' && got.options.length === 3 && got.options[0].place === 'Da Nang and Hoi An' && got.options[1].place === 'Penang' && got.options[1].days === 0, 'the page gets the three, cleaned: ' + JSON.stringify(got.options[1]));
+  res(api('suggestPlaces', [tok, 'again', '', 0])); res(api('suggestPlaces', [tok, 'again', '', 0]));
+  check(api('suggestPlaces', [tok, 'again', '', 0]).error === 'toomany', '3 a day per person');
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 500, getContentText: () => 'no' }; } };
+  const tok2 = w.ctx.newSession_('organiser2@example.com', 'x');
+  w.ctx.canCreateTrips_ = () => true;
+  const b = res(api('suggestPlaces', [tok2, 'beach', '', 0]));
+  check(b.status === 'failed' && res(api('getSuggestions', [tok2, b.id])).status === 'failed', 'a task that can\'t start says so, and the page offers Try again');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

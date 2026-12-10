@@ -210,7 +210,7 @@ function signedIn_(email, device) {
   joinInvites_(email);
   try { touchPerson_(email); } catch (err) { console.error('touchPerson: ' + err.message); }
   var cc = canCreateTrips_(email);
-  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_(), me: cc ? myNameFor_(email) : null });
+  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_(), suggest: cc && suggestOn_(), me: cc ? myNameFor_(email) : null });
 }
 
 /**
@@ -240,7 +240,7 @@ function myTrips(token) {
   var s = checkSession_(token);
   if (!s) throw new Error('signin');
   var cc = canCreateTrips_(s.email);
-  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_(), me: cc ? myNameFor_(s.email) : null });
+  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_(), suggest: cc && suggestOn_(), me: cc ? myNameFor_(s.email) : null });
 }
 
 /** API: signs this phone out. */
