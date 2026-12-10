@@ -59,14 +59,23 @@ var SAVE_LIKES = [
 
 function svNorm_(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 
-/** The known city named in a piece of text ("Hoi An Old Town" -> "Hoi An"), or ''. */
-function svCityIn_(text) {
-  var t = ' ' + svNorm_(text) + ' ', best = '', at = -1;
+/**
+ * The known city named in a piece of text ("Hoi An Old Town" -> "Hoi An"), or ''. With country, a town in that country
+ * wins over one elsewhere: Batam has a Nagoya (Nagoya Hill), so "Nagoya Hill, Batam" on an Indonesia trip is Batam, not
+ * Nagoya, Japan (JY 10 Dec 2026). A town in another country only counts when the text names that country too.
+ */
+function svCityIn_(text, country) {
+  var t = ' ' + svNorm_(text) + ' ', found = [];
   Object.keys(SAVE_CITIES).concat(Object.keys(SAVE_CITY_ALIASES)).forEach(function (c) {
     var i = t.indexOf(' ' + svNorm_(c) + ' ');
-    if (i > -1 && (at < 0 || i < at || (i === at && c.length > best.length))) { at = i; best = SAVE_CITY_ALIASES[c] || c; }
+    if (i > -1) found.push({ at: i, city: SAVE_CITY_ALIASES[c] || c, len: c.length });
   });
-  return best;
+  if (country) {
+    var nc = svNorm_(country);
+    found = found.filter(function (f) { var fc = svNorm_(SAVE_CITIES[f.city]); return fc === nc || t.indexOf(' ' + fc + ' ') > -1; });
+  }
+  found.sort(function (a, b) { return a.at - b.at || b.len - a.len; });
+  return found.length ? found[0].city : '';
 }
 
 /** A trip's country: its Place ("Kansai, Japan" -> "Japan", "Indonesia (Bali)" -> "Indonesia"), else from its name. */
@@ -76,15 +85,19 @@ function svTripCountry_(trip) {
   return SAVE_CITIES[svCityIn_(trip.name) || svCityIn_(trip.place)] || p || '';
 }
 
-/** City and country of one save: "Area: Gion, Kyoto" names it, else a known town in the area, else the trip's own city. */
+/**
+ * City and country of one save: a known town in the area (in the trip's country first), else the last part of
+ * "Area: Gion, Kyoto", else the trip's own city. The country is the trip's, unless the area names a town and country
+ * elsewhere (JY 10 Dec 2026: Batam saves were filed under Japan).
+ */
 function svPlaceOf_(area, trip) {
-  var parts = String(area || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
-  var city = svCityIn_(area) || (parts.length > 1 ? parts[parts.length - 1] : '');
+  var tc = svTripCountry_(trip), parts = String(area || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+  var known = svCityIn_(area, tc), city = known || (parts.length > 1 ? parts[parts.length - 1] : '');
   if (city && /^\d|^[A-Z]{2,3}$/.test(city)) city = '';  // a postcode or a state code isn't a city
-  if (!city) city = svCityIn_(trip.name) || svCityIn_(trip.place) || String(trip.name || '').trim();
-  return { city: city.slice(0, 60), country: (SAVE_CITIES[city] || svTripCountry_(trip)).slice(0, 60) };
+  if (city && !known && SAVE_CITIES[city] && tc && svNorm_(SAVE_CITIES[city]) !== svNorm_(tc)) city = '';  // same rule for the last part
+  if (!city) city = svCityIn_(trip.name, tc) || svCityIn_(trip.place, tc) || String(trip.name || '').trim();
+  return { city: city.slice(0, 60), country: ((known && SAVE_CITIES[known]) || tc || SAVE_CITIES[city] || '').slice(0, 60) };
 }
-
 function svInfo_(s, label) {
   var x = (s.info || []).filter(function (i) { return String(i.label || '').toLowerCase() === label; })[0];
   return x ? String(x.value || '').trim() : '';
@@ -169,7 +182,10 @@ function syncSaves_(email) {
       }
       var upd = {};
       if (row.Status !== 'Not tried') upd.Status = 'Not tried';
-      if (e.area && row.Area !== e.area) { upd.Area = e.area; upd.City = pl.city; upd.Country = pl.country; }
+      if (e.area && row.Area !== e.area) upd.Area = e.area;
+      // where it is, worked out again: rows filed under the wrong city or country before 10 Dec 2026 put themselves right
+      if (String(row.City || '') !== pl.city) upd.City = pl.city;
+      if (String(row.Country || '') !== pl.country) upd.Country = pl.country;
       if (e.maps && row.Maps !== e.maps) upd.Maps = e.maps;
       if (Object.keys(upd).length && row._row) { upd.Updated = nowText_(); membersUpdate_('Saves', row._row, upd); changed++; }
     });
@@ -178,7 +194,11 @@ function syncSaves_(email) {
       var d = svStopDate_(stops, r.Name), st = r.Status;
       if (d) st = d < today ? 'Been' : 'Planned';
       else if (st === 'Planned' && over) st = 'Been';
-      if (st !== r.Status) { membersUpdate_('Saves', r._row, { 'Status': st, 'Updated': nowText_() }); changed++; }
+      var upd = {}, pl = svPlaceOf_(r.Area, trip);
+      if (st !== r.Status) upd.Status = st;
+      if (String(r.City || '') !== pl.city) upd.City = pl.city;
+      if (String(r.Country || '') !== pl.country) upd.Country = pl.country;
+      if (Object.keys(upd).length) { upd.Updated = nowText_(); membersUpdate_('Saves', r._row, upd); changed++; }
     });
     cache.put('svsync-' + t.key + '-' + eh, '1', over ? SAVES_SYNC_PAST_SECONDS : SAVES_SYNC_SECONDS);
   });
@@ -217,22 +237,35 @@ function savesFor_(email) {
 }
 
 /**
- * The saves that fit a new trip, for the Welcome back offer: the ones in its city, else in its country.
+ * The saves that fit a new trip, for the Welcome back offer: the ones in its city. City only (JY 10 Dec 2026): a trip
+ * to Tokyo shouldn't offer the Kyoto saves just because both are in Japan.
  * where: {name: "Kyoto", place: "Japan"} as typed on Start a trip. Returns null when nothing fits.
  */
 function savesMatch_(saves, where) {
-  var name = String(where && where.name || ''), city = svCityIn_(name) || name.trim();
-  var country = String(where && where.place || '').replace(/\s*\(.*\)\s*$/, '').trim() || SAVE_CITIES[city] || '';
-  if (!city && !country) return null;
-  var nc = svNorm_(city), hit = saves.filter(function (s) { var c = svNorm_(s.city); return nc && c && (c === nc || nc.indexOf(c) > -1 || c.indexOf(nc) > -1); }), level = 'city', label = city;
-  if (!hit.length && country) { hit = saves.filter(function (s) { return svNorm_(s.country) === svNorm_(country); }); level = 'country'; label = country; }
+  var name = String(where && where.name || ''), country = String(where && where.place || '').replace(/\s*\(.*\)\s*$/, '').trim();
+  // every city in "Da Nang and Hoi An" counts (JY 10 Dec 2026), each matched on its own
+  var t = ' ' + svNorm_(name) + ' ', cities = [];
+  Object.keys(SAVE_CITIES).concat(Object.keys(SAVE_CITY_ALIASES)).forEach(function (c) {
+    var city = SAVE_CITY_ALIASES[c] || c;
+    if (t.indexOf(' ' + svNorm_(c) + ' ') > -1 && cities.indexOf(city) < 0) cities.push(city);
+  });
+  if (!cities.length && name.trim()) cities = [name.trim()];
+  var ncs = cities.map(svNorm_).filter(Boolean);
+  if (!ncs.length) return null;
+  var hit = saves.filter(function (s) {
+    var c = svNorm_(s.city);
+    return c && ncs.some(function (nc) { return c === nc || nc.indexOf(c) > -1 || c.indexOf(nc) > -1; });
+  });
+  var city = cities[0];
   if (!hit.length) return null;
   var trips = [];
   hit.forEach(function (s) { if (s.tripName && trips.indexOf(s.tripName) < 0) trips.push(s.tripName); });
   var been = hit.filter(function (s) { return s.status === 'Been'; });
-  return { level: level, where: level === 'city' ? (hit[0].city || label) : label, n: hit.length, trips: trips.slice(0, 3),
+  var inCities = [];
+  hit.forEach(function (s) { if (s.city && inCities.indexOf(s.city) < 0) inCities.push(s.city); });
+  return { level: 'city', where: inCities.length > 1 ? inCities.slice(0, -1).join(', ') + ' and ' + inCities[inCities.length - 1] : (inCities[0] || city), n: hit.length, trips: trips.slice(0, 3),
     untried: hit.filter(function (s) { return s.status !== 'Been'; }).map(function (s) { return s.name; }), been: been.map(function (s) { return s.name; }),
-    likes: savesLikes_(hit) };
+    likes: savesLikes_(hit), ids: hit.map(function (s) { return s.id; }) };
 }
 
 function cleanWhere_(w) {
@@ -273,9 +306,9 @@ function savesForNewTrip_(email, spec, pick) {
   if (!pick || typeof pick !== 'object' || !(pick.untried || pick.been || pick.likes)) return null;
   var saves = savesFor_(email), m = savesMatch_(saves, { name: spec.name, place: spec.place });
   if (!m) return null;
-  var city = svNorm_(m.where), keep = saves.filter(function (s) {
-    var inPlace = m.level === 'city' ? (function (c) { return c && (c === city || city.indexOf(c) > -1 || c.indexOf(city) > -1); })(svNorm_(s.city)) : svNorm_(s.country) === city;
-    return inPlace && (s.status === 'Been' ? !!pick.been : !!pick.untried);
+  var ids = {}; m.ids.forEach(function (id) { ids[id] = 1; });
+  var keep = saves.filter(function (s) {
+    return ids[s.id] && (s.status === 'Been' ? !!pick.been : !!pick.untried);
   }).slice(0, SAVES_OFFER_MAX);
   var seen = {}, food = [], places = [];
   keep.forEach(function (s) {

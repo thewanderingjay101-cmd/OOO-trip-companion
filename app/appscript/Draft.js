@@ -3,9 +3,10 @@
  * plan, like Apply now (it can use the itinerary and food vetting skills, and has no 6-minute limit); it moves to the
  * API engine with task 34.
  *
- * Two doors on Start a trip, after the usual steps (the trip, who's coming, groups, how people open it):
- *   - Plan it for me: a short brief (pace, what they like, must-dos, food, notes).
- *   - I already have a plan: a file (PDF, Word, photo, text) or pasted text, saved in the new trip's folder.
+ * One way in on Start a trip since 10 Dec 2026 (JY): Tell us about your trip, their own words and/or a file (PDF, Word,
+ * photo, text), saved in the new trip's folder, mode 'upload'. A line gets a whole plan; a full plan is kept and filled in.
+ * Before that there were two doors: Plan it for me (a brief form, mode 'plan', still accepted from older pages) and
+ * I already have a plan (mode 'upload').
  * createTrip makes the trip as before, then startDraft_ marks it a private draft (Trip settings "Draft" = private),
  * holds the invites, adds a "Drafting" inbox row from the organiser (private to them, the plan file in column H),
  * logs a Runs row (DRAFT-…, 0 credits, so its cost shows on the spend page) and starts the draft task (DRAFT_FIRE_URL,
@@ -37,6 +38,30 @@ function setDraftSetting_(key, name, value, by) {
   else membersAppend_('Trip settings', Object.assign({ 'Trip': key, 'Setting': name }, vals));
 }
 
+/**
+ * Rough dates (JY 10 Dec 2026): the person knew the month and about how many days, not the dates. createTrip keeps
+ * spec.rough as the trip setting 'Draft dates' ("rough 2027-03 5"); the draft picks the best days in that month and
+ * the trip's dates then fit the plan exactly. Returns {month, days} or null.
+ */
+function cleanRough_(r) {
+  if (!r || typeof r !== 'object') return null;
+  var month = String(r.month || ''), days = Math.round(Number(r.days));
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !(days >= 1 && days <= SETUP_MAX_DAYS)) return null;
+  return { month: month, days: days };
+}
+function roughDates_(key) {
+  var row = draftSetting_(key, 'Draft dates'), m = row && /^rough (\d{4}-\d{2}) (\d{1,2})$/.exec(String(row.Value || ''));
+  return m ? { month: m[1], days: +m[2] } : null;
+}
+function roughText_(r) {
+  var d = new Date(r.month + '-15T12:00:00Z');
+  return 'Dates are rough: they said ' + MONTH_NAMES_[d.getUTCMonth()] + ' ' + d.getUTCFullYear() + ', about ' + r.days + (r.days === 1 ? ' day' : ' days') +
+    ', and the trip\'s dates above are only a placeholder. Pick the best ' + r.days + ' days in that month (not before today) for weather, festivals and events, ' +
+    'crowds and flight prices, plan those dates (Day as YYYY-MM-DD), and say which dates you picked and why in one "What we found" line; ' +
+    'the app moves the trip to the dates you plan. ';
+}
+var MONTH_NAMES_ = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 /** The brief or upload from the page, cleaned: {mode, brief: {...}, text} or null. Throws 'badtrip' on nonsense. */
 function cleanDraft_(d) {
   if (!d || typeof d !== 'object') return null;
@@ -64,6 +89,7 @@ function startDraft_(t, spec, draft, upload, email) {
   setDraftSetting_(t.key, 'Draft', 'private', email);
   CacheService.getScriptCache().remove('trips-list');
   if (t.invited && t.invited.length && spec.invite !== false) setDraftSetting_(t.key, 'Draft invite', '1', email);
+  if (spec.rough) setDraftSetting_(t.key, 'Draft dates', 'rough ' + spec.rough.month + ' ' + spec.rough.days, email);
   var folder = DriveApp.getFolderById(t.folder), link = '';
   if (draft.mode === 'upload') {
     if (upload && upload.data) {
@@ -92,14 +118,20 @@ function startDraft_(t, spec, draft, upload, email) {
 /** Starts the draft task for the trip's Drafting row and logs it on Runs. Never throws; returns the Runs status. */
 function fireDraft_(trip, id, row, draft, label, email, status) {
   try { ensureDraftTab_(id); } catch (e0) { logError_(e0, { fn: 'ensureDraftTab', trip: trip.key }); }
+  var rough = null;
+  try { rough = roughDates_(trip.key); } catch (e1) { /* plan the dates they typed */ }
   var ref = newRef_('DRAFT'), session = '', note = draft.mode === 'upload' ? 'First draft from an uploaded plan' : 'First draft from a brief';
   try {
     session = fireTask_('DRAFT_FIRE_URL', 'DRAFT_FIRE_TOKEN', 'First draft from the Just Follow app (' + ref + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
       'Trip: ' + trip.name + ' (key ' + trip.key + ', ' + trip.start + ' to ' + trip.end + ', time zone ' + trip.tz + (trip.place ? ', ' + trip.place : '') + '). ' +
       'Itinerary doc id: ' + trip.doc + '. Expense sheet id: ' + trip.sheet + '. Inbox spreadsheet id: ' + id + '. Drafting row: ' + row + '. ' +
       'Plan rows go in that spreadsheet\'s "' + DRAFT_TAB + '" tab (' + DRAFT_HEAD.join(' | ') + '); the app writes the doc. ' +
-      'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their plan is the file or files linked in column H of that row; keep what they planned and tag it [Yours], tag what you add [Added])'
-        : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + savesDraftText_(draft.saves) + placePassText_(trip) + 'Write the draft now, whatever the time.');
+      // Tell us about your trip (JY 10 Dec 2026) sends every new trip through this door: their own words and/or a file.
+      // The door keeps its old name so the current draft prompt still reads it; the brackets say how to treat a short one.
+      'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their trip in their own words, a full plan or just a line or two, is the file or files linked in column H of that row; ' +
+        'keep anything specific they planned, at their times, and tag it [Yours]; plan everything they left open, following any pace, likes, must-dos and food wishes they wrote, ' +
+        'and tag what you add [Added]. If they only described the trip, read the travel profile too and plan every day)'
+        : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + (rough ? roughText_(rough) : '') + savesDraftText_(draft.saves) + placePassText_(trip) + 'Write the draft now, whatever the time.');
     if (!session) throw new Error('DRAFT_FIRE_URL is not set');
   } catch (err) {
     status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
@@ -329,16 +361,17 @@ var DRAFT_NO_LINE = ['drive', 'car', 'check-out', 'checkout', 'other'];
 /**
  * The trip's dates widened to cover every dated (YYYY-MM-DD) row of the Draft plan, at most SETUP_MAX_DAYS days:
  * {start, end}. Their uploaded plan is the truth, so a plan that runs past the dates typed in moves the trip.
- * A plan longer than the limit keeps its first days.
+ * A plan longer than the limit keeps its first days. fit (rough dates): the dates become exactly the plan's days.
  */
-function draftSpan_(values, start, end) {
-  var lo = start, hi = end;
+function draftSpan_(values, start, end, fit) {
+  var lo = fit ? '' : start, hi = fit ? '' : end;
   (values || []).slice(1, DRAFT_MAX_ROWS + 1).forEach(function (r) {
     var d = String((r || [])[0] || '').trim(), n = String((r || [])[3] || '').trim();
     if (!n || !/^\d{4}-\d{2}-\d{2}$/.test(d) || isNaN(Date.parse(d + 'T12:00:00Z'))) return;
-    if (d < lo) lo = d;
-    if (d > hi) hi = d;
+    if (!lo || d < lo) lo = d;
+    if (!hi || d > hi) hi = d;
   });
+  if (!lo) { lo = start; hi = end; }
   var max = new Date(Date.parse(lo + 'T12:00:00Z') + (SETUP_MAX_DAYS - 1) * 864e5).toISOString().slice(0, 10);
   return { start: lo, end: hi > max ? max : hi };
 }
@@ -411,7 +444,9 @@ function writeDraftPlan_(trip, id, rows) {
     if (!reg) throw new Error('draft trip not on the Members Trips tab: ' + trip.key);
     var res = Sheets.Spreadsheets.Values.get(id, "'" + DRAFT_TAB + "'!A1:G" + (DRAFT_MAX_ROWS + 1), { valueRenderOption: 'FORMATTED_VALUE' });
     // their plan is the truth (JY 5 Dec 2026): when its days run outside the trip's dates, the trip moves to fit
-    var span = draftSpan_(res.values, trip.start, trip.end), moved = span.start !== trip.start || span.end !== trip.end;
+    var rough = null;
+    try { rough = roughDates_(trip.key); } catch (e0) { /* widen only */ }
+    var span = draftSpan_(res.values, trip.start, trip.end, !!rough), moved = span.start !== trip.start || span.end !== trip.end;
     var plan = draftPlanRows_(res.values, span.start, span.end);
     if (!plan.used) throw new Error('the Draft plan tab is empty');
     if (moved) {

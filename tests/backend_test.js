@@ -787,6 +787,10 @@ function tripsSheet(world, withOrganiser) {
   check(M.Members.some(m => m[0] === '27-03-tokyo' && m[1] === 'organiser@example.com' && m[3] === 'JY') &&
     M.Members.some(m => m[0] === '27-03-tokyo' && m[1] === 'kat@example.com' && m[3] === 'KA' && m[6] === 'Invited'), 'members are tagged with their labels');
   check(JSON.stringify(w.ctx.tripPeople_('27-03-tokyo').map(p => p.label)) === '["JY","KA","MW"]', 'the people list is stored for the trip');
+  // the next Start a trip knows who you are (JY 10 Dec 2026)
+  const me = JSON.parse(w.ctx.myTrips(tok)).me;
+  check(me && me.name === 'Jay' && me.label === 'JY', 'myTrips gives your name and label from your latest trip (' + JSON.stringify(me) + ')');
+  check(w.ctx.myNameFor_('nobody@example.com') === null, 'someone on no trip has no name yet');
   const pp = res(api('getPeople', ['27-03-tokyo', S]));
   check(pp.travellers && pp.travellers.length === 3, 'Manage gets the people list');
   // add, rename, remove
@@ -1644,6 +1648,19 @@ function tripsSheet(world, withOrganiser) {
   check(sheetWrites.length === 1 && sheetWrites[0][0] === 'Setup!C35:C36' && sheetWrites[0][1][1][0] === '2027-03-05', 'the expense sheet\'s dates move too');
   check(/The trip now runs 1 Mar 2027 to 5 Mar 2027, to fit your plan\./.test(r[4]) && /1 planned item was outside/.test(r[4]), 'the reply says the dates moved (a row it can\'t place is still left out)');
   check(w.ctx.draftSpan_([[], ['2027-01-01', '', '', 'x'], ['2027-03-01', '', '', 'y']], '2027-01-01', '2027-01-02').end === '2027-01-31', 'never more than 31 days');
+  // rough dates (JY 10 Dec 2026): the trip fits the plan's days exactly, in and out
+  const fit = w.ctx.draftSpan_([[], ['2027-03-12', '', '', 'x'], ['2027-03-15', '', '', 'y']], '2027-03-01', '2027-03-05', true);
+  check(fit.start === '2027-03-12' && fit.end === '2027-03-15', 'rough dates: the trip moves to exactly the planned days: ' + fit.start + ' to ' + fit.end);
+  const none = w.ctx.draftSpan_([[]], '2027-03-01', '2027-03-05', true);
+  check(none.start === '2027-03-01' && none.end === '2027-03-05', 'rough dates with no dated rows keep the placeholder dates');
+  check(!w.ctx.cleanRough_({ month: '2027-13', days: 5 }) && !w.ctx.cleanRough_({ month: '2027-03', days: 40 }) && w.ctx.cleanRough_({ month: '2027-03', days: '5' }).days === 5, 'rough dates are checked');
+  const rough = res(api('createTrip', [tok, JSON.stringify({ name: 'Kyoto', place: 'Japan', start: '2027-04-01', end: '2027-04-05', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }], rough: { month: '2027-04', days: 5 }, draft: { mode: 'plan', brief: { pace: 'relaxed' } } })]));
+  check(w.ctx.draftSetting_(rough.key, 'Draft dates').Value === 'rough 2027-04 5', 'rough dates are kept as a trip setting');
+  check(/Dates are rough: they said April 2027, about 5 days/.test(fired[fired.length - 1]) && /Pick the best 5 days/.test(fired[fired.length - 1]), 'the draft task is told to pick the dates');
+  const plain = res(api('createTrip', [tok, JSON.stringify({ name: 'Nara', place: 'Japan', start: '2027-04-01', end: '2027-04-05', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }], rough: { month: '2027-04', days: 5 } })]));
+  check(!w.ctx.draftSetting_(plain.key, 'Draft dates'), 'no draft: rough dates are dropped and the trip keeps the dates sent');
   // Try again empties the Draft plan tab of the earlier attempt
   r[3] = 'Plan ready';
   w.ctx.membersRows_('Runs').forEach(x => { M.Runs[x._row - 1][0] = '2020-01-01T00:00:00Z'; });
@@ -1883,11 +1900,13 @@ function tripsSheet(world, withOrganiser) {
   r = res(api('mySaves', [tok]));
   check(r.saves.find(x => x.name === 'Fushimi Inari').status === 'Been' && r.saves.find(x => x.name === 'Weekenders Coffee').status === 'Not tried', 'planned on a day that has passed is Been; dropped and never planned stays Not tried');
   check(M.Saves.length === n0, 'updates change cells, never add or remove rows');
-  // Welcome back: the city first, else the country
+  // Welcome back: the city only (JY 10 Dec 2026)
   let m = res(api('mySaves', [tok, JSON.stringify({ name: 'Kyoto', place: 'Japan' })])).match;
   check(m && m.level === 'city' && m.where === 'Kyoto' && m.n === 3 && m.been.join() === 'Fushimi Inari' && m.untried.length === 2 && m.trips.join() === 'Trip One', 'Welcome back to Kyoto: 3 saved, 1 been, 2 never got to');
   m = res(api('mySaves', [tok, JSON.stringify({ name: 'Osaka', place: 'Japan' })])).match;
-  check(m && m.level === 'country' && m.where === 'Japan', 'no saves in Osaka: the ones in Japan are offered');
+  check(m === null, 'no saves in Osaka: the Kyoto ones are not offered (city only)');
+  m = res(api('mySaves', [tok, JSON.stringify({ name: 'Osaka and Kyoto', place: 'Japan' })])).match;
+  check(m && m.n === 3 && m.where === 'Kyoto', 'two cities named: saves in either are offered (' + (m && m.where) + ')');
   check(res(api('mySaves', [tok, JSON.stringify({ name: 'Paris', place: 'France' })])).match === null, 'nothing saved there: no offer');
   // marks: Been, Not tried, Removed; only on your own saves
   const wk = r.saves.find(x => x.name === 'Weekenders Coffee');
@@ -1904,6 +1923,13 @@ function tripsSheet(world, withOrganiser) {
     { name: 'Kinkaku-ji', area: '', kind: 'Place' }, { name: 'Ramen Sen no Kaze', area: '', kind: 'Food' }]);
   check(likes[0] === 'A coffee stop every day' && likes.indexOf('Street food and markets') > -1 && likes.length <= 3, 'What your saves say: the most common first, 3 at most (' + likes.join('; ') + ')');
   check(w.ctx.svCityIn_('Hoi An Old Town') === 'Hoi An' && w.ctx.svCityIn_('near Danang beach') === 'Da Nang' && w.ctx.svPlaceOf_('Gion', { name: 'Kansai', place: 'Japan' }).city === 'Kansai', 'towns are found in the area text, else the trip\'s');
+  // Batam has a Nagoya (Nagoya Hill): on an Indonesia trip that is Batam, not Nagoya, Japan (JY 10 Dec 2026)
+  const bt = { name: 'Batam', place: 'Batam, Indonesia' };
+  check(w.ctx.svPlaceOf_('Nagoya Hill, Batam', bt).city === 'Batam' && w.ctx.svPlaceOf_('Nagoya Hill, Batam', bt).country === 'Indonesia', 'Nagoya Hill, Batam is in Batam, Indonesia');
+  check(w.ctx.svPlaceOf_('Nagoya Hill Mall', bt).city === 'Batam' && w.ctx.svPlaceOf_('Nagoya Hill Mall', bt).country === 'Indonesia', 'Nagoya Hill Mall on a Batam trip is Batam, not Japan');
+  check(w.ctx.svPlaceOf_('Nagoya', { name: 'Chubu', place: 'Japan' }).city === 'Nagoya', 'Nagoya on a Japan trip is still Nagoya');
+  check(w.ctx.svPlaceOf_('KLCC, Kuala Lumpur', bt).city === 'Batam' && w.ctx.svPlaceOf_('KLCC, Kuala Lumpur, Malaysia', bt).country === 'Malaysia' && w.ctx.svPlaceOf_('Orchard, Singapore', bt).country === 'Singapore',
+    'a town elsewhere counts only when the area names its country too');
   // Start a trip > Use my saves: the picks go into the new doc's Saved lists, and the draft task builds around them
   w.props.TEMPLATE_SHEET = 'tpl';
   w.files.sx = { title: 'x', tabs: { Setup: [], Expenses: [[]] } };
@@ -2447,6 +2473,49 @@ function tripsSheet(world, withOrganiser) {
   sc = res(api('passkeyOptions', ['signin']));
   check(api('passkeySignIn', [JSON.stringify(assertion(sc.challenge)), 'x']).error === 'pkunknown', 'a removed passkey no longer signs in');
   check(w.ctx.pkB64url_(w.ctx.pkBytes_('AQIDBAU')) === 'AQIDBAU' && w.ctx.pkBytes_('_-8').join() === [255, 239].join(), 'base64url round trip');
+}
+
+// 33. Help me choose (Suggest.js, JY 10 Dec 2026): three places from a Claude task, posted back with a one-time pass
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  w.props.TEMPLATE_SHEET = 'tpl';
+  w.ctx.ScriptApp.getService = () => ({ getUrl: () => 'https://script.google.com/macros/s/x/exec' });
+  const tok = w.ctx.newSession_('organiser@example.com', 'x');
+  check(api('suggestPlaces', [tok, 'somewhere warm with good food', '', 2]).error === 'suggestoff', 'off until SUGGEST_FIRE_URL and SUGGEST_FIRE_TOKEN are set');
+  check(res(api('myTrips', [tok])).suggest === false, 'the page hides Help me choose while it is off');
+  w.props.SUGGEST_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01SUG/fire'; w.props.SUGGEST_FIRE_TOKEN = 'sk-ant-oat01-s';
+  check(res(api('myTrips', [tok])).suggest === true, 'and shows it once they are');
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_s"}' }; } };
+  check(api('suggestPlaces', [tok, '', '', 0]).error === 'empty', 'nothing to go on: refused');
+  const a = res(api('suggestPlaces', [tok, 'Somewhere warm, great food, not too far', 'March 2027, about 5 days', 2]));
+  check(a.id && a.status === 'thinking' && fired.length === 1, 'starts the task and answers at once with an id');
+  check(/Their words: """Somewhere warm, great food/.test(fired[0]) && /When: March 2027, about 5 days/.test(fired[0]) && /Travellers: 2/.test(fired[0]) && /exactly 3/.test(fired[0]), 'the task gets their words, when and how many');
+  const pass = /"args":\["([a-f0-9]+)"/.exec(fired[0])[1];
+  check(res(api('getSuggestions', [tok, a.id])).status === 'thinking', 'the page sees it thinking');
+  const other = w.ctx.newSession_('someone@example.com', 'x');
+  check(res(api('getSuggestions', [other, a.id])).status === 'gone', 'only the person who asked sees the answer');
+  check(api('suggestResult', ['ffff', '{}']).error === 'nothing', 'a wrong pass is refused');
+  const ans = { options: [
+    { place: 'Da Nang and Hoi An', country: 'Vietnam', why: 'Warm and dry in March, short flight, great food.', when: 'Feb to Apr', days: 5 },
+    { place: 'Penang <b>', country: 'Malaysia', why: 'Street food.', when: 'Dec to Mar', days: 40 },
+    { place: 'Chiang Mai', country: 'Thailand', why: 'Cooler, relaxed.', when: 'Nov to Feb', days: 5 },
+    { place: 'Extra', country: 'X', why: '', when: '', days: 3 } ] };
+  check(res(api('suggestResult', [pass, JSON.stringify(ans)])).options === 3, 'the task posts its answer: at most 3 kept');
+  check(api('suggestResult', [pass, JSON.stringify(ans)]).error === 'nothing', 'the pass works once');
+  const got = res(api('getSuggestions', [tok, a.id]));
+  check(got.status === 'done' && got.options.length === 3 && got.options[0].place === 'Da Nang and Hoi An' && got.options[1].place === 'Penang' && got.options[1].days === 0, 'the page gets the three, cleaned: ' + JSON.stringify(got.options[1]));
+  res(api('suggestPlaces', [tok, 'again', '', 0])); res(api('suggestPlaces', [tok, 'again', '', 0]));
+  check(api('suggestPlaces', [tok, 'again', '', 0]).error === 'toomany', '3 a day per person');
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 500, getContentText: () => 'no' }; } };
+  const tok2 = w.ctx.newSession_('organiser2@example.com', 'x');
+  w.ctx.canCreateTrips_ = () => true;
+  const b = res(api('suggestPlaces', [tok2, 'beach', '', 0]));
+  check(b.status === 'failed' && res(api('getSuggestions', [tok2, b.id])).status === 'failed', 'a task that can\'t start says so, and the page offers Try again');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');

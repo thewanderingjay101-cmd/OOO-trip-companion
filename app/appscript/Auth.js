@@ -210,7 +210,29 @@ function signedIn_(email, device) {
   joinInvites_(email);
   try { touchPerson_(email); } catch (err) { console.error('touchPerson: ' + err.message); }
   var cc = canCreateTrips_(email);
-  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_() });
+  return JSON.stringify({ token: token, email: email, trips: myTripsFor_(email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_(), suggest: cc && suggestOn_(), me: cc ? myNameFor_(email) : null });
+}
+
+/**
+ * The person's own name and label from their latest trip (JY 10 Dec 2026: Start a trip asked a signed-in organiser for
+ * their name again). Their Members row on a trip holds their label (Name); the trip's people list has the full name for
+ * that label. {name, label} or null for someone on no trip yet. Never throws.
+ */
+function myNameFor_(email) {
+  try {
+    var rows = memberRowsFor_(email).filter(function (m) { return String(m.Name || '').trim() && String(m.Status || 'Active') !== 'Removed'; });
+    if (!rows.length) return null;
+    var starts = {};
+    getTrips_().forEach(function (t) { starts[t.key] = t.start || ''; });
+    rows.sort(function (a, b) { return (starts[b.Trip] || '') < (starts[a.Trip] || '') ? -1 : (starts[b.Trip] || '') > (starts[a.Trip] || '') ? 1 : 0; });
+    var label = String(rows[0].Name).trim().toUpperCase();
+    for (var i = 0; i < rows.length; i++) {
+      var l = String(rows[i].Name).trim().toUpperCase();
+      var p = (tripPeople_(rows[i].Trip) || []).filter(function (x) { return String(x.label || '').toUpperCase() === l && x.name; })[0];
+      if (p) return { name: String(p.name).slice(0, 30), label: l.slice(0, 12) };
+    }
+    return { name: '', label: label.slice(0, 12) };
+  } catch (err) { console.error('myNameFor: ' + err.message); return null; }
 }
 
 /** API: the signed-in person's trips. */
@@ -218,7 +240,7 @@ function myTrips(token) {
   var s = checkSession_(token);
   if (!s) throw new Error('signin');
   var cc = canCreateTrips_(s.email);
-  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_() });
+  return JSON.stringify({ email: s.email, trips: myTripsFor_(s.email), canCreate: cc, limits: cc ? setupLimits_() : null, draft: cc && draftOn_(), suggest: cc && suggestOn_(), me: cc ? myNameFor_(s.email) : null });
 }
 
 /** API: signs this phone out. */

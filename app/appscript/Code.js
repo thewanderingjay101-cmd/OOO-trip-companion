@@ -317,6 +317,10 @@ var API_FNS = {
   // Get help (Help.js, task 17) and trip setup (Setup.js, task 24)
   sendHelp: function (a) { return sendHelp(a[0], a[1], a[2], a[3], a[4], a[5]); },
   createTrip: function (a) { return createTrip(a[0], a[1], a[2]); },
+  // Help me choose (Suggest.js): three places from a Claude task; suggestResult is the task posting its answer
+  suggestPlaces: function (a) { return suggestPlaces(a[0], a[1], a[2], a[3]); },
+  getSuggestions: function (a) { return getSuggestions(a[0], a[1]); },
+  suggestResult: function (a) { return suggestResult(a[0], a[1]); },
   // credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
   getWallet: function (a) { return getWallet(a[0], a[1]); },
   buyCredits: function (a) { return buyCredits(a[0], a[1], a[2]); },
@@ -352,7 +356,7 @@ var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'close
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['lockedlong', 'signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
   'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'badname', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
-  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff', 'badvalue',
+  'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff', 'badvalue', 'suggestoff',
   'badcategory', 'takencategory', 'toomanycategories', 'nolayout', 'nosheet',
   'pkbad', 'pkexpired', 'pkunknown', 'pkcheck', 'pkmany'];  // credit abuse review 26 Nov 2026; expense categories 7 Dec 2026; passkeys 9 Dec 2026
 
@@ -389,6 +393,7 @@ function doPost(e) {
         return { name: String(f.name || '').slice(0, 200), mime: String(f.mime || '').slice(0, 100), data: String(f.data || '').slice(0, UPLOAD_DATA_MAX + 1) };
       }) : [];
       // Start a trip with a first draft: the spec (2nd arg) may carry a pasted plan, and the 3rd arg is the uploaded plan
+      if (req.fn === 'suggestResult' && i === 1) return String(v == null ? '' : v).slice(0, 6000);
       if (req.fn === 'createTrip' && i === 1) return String(v == null ? '' : v).slice(0, DRAFT_TEXT_MAX + 6000);
       if ((req.fn === 'createTrip' && i === 2) || (req.fn === 'readPlan' && i === 1)) return v && typeof v === 'object' && !Array.isArray(v) ?
         { name: String(v.name || '').slice(0, 200), mime: String(v.mime || '').slice(0, 120), data: String(v.data || '').slice(0, UPLOAD_DATA_MAX + 1) } : null;
