@@ -12,6 +12,7 @@ name: Backend
 
 on:
   pull_request:
+    paths-ignore: ['**.md']  # docs-only PRs skip CI to save Actions minutes (README "Actions minutes"); main runs everything
   push:
     branches: [main]
   workflow_dispatch:
@@ -26,7 +27,8 @@ permissions:
 
 concurrency:
   group: backend-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  # a newer push to a PR cancels its older run (Actions minutes, private repo on the free plan); never on main
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -92,8 +94,8 @@ jobs:
           SHA: ${{ github.sha }}  # the PR's merge commit, which preview.yml names in its comment
         run: |
           for i in $(seq 1 60); do
-            # only the Preview workflow's own comment counts (posted as github-actions[bot]): the repo is public, so
-            # anyone can comment, and a look-alike comment must never send the test PINs and sign-in to another site
+            # only the Preview workflow's own comment counts (posted as github-actions[bot]): anyone who can comment
+            # could post one, and a look-alike comment must never send the test PINs and sign-in to another site
             body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of this PR:")))] | last | .body // ""')
             if printf '%s' "$body" | grep -q "Updated for ${SHA:0:7}"; then
               url=$(printf '%s' "$body" | grep -o "https://pr-${PR}-[A-Za-z0-9-]*\.[A-Za-z0-9-]*\.workers\.dev/beta/" | head -1)
