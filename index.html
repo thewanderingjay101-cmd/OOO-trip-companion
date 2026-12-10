@@ -6475,6 +6475,7 @@ function startApp(DATA) {
   // limits from the current expense template: 7 travellers and 3 groups (classic) or none (open, 25 Nov 2026); groups 0 = no limit
   function stLim() { var l = st && st.r && st.r.limits; return { max: l && l.max || 7, groups: l ? (l.groups || 0) : 3 }; }
   function newTrip(r, fresh) {
+    stPlacesLoad();  // the city list, ready by the time they press Next
     st = { r: r, fresh: !!fresh, step: 0, door: 'blank', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' }, plan: '', file: null, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [], when: 'exact', rmonth: '', days: 5,
       // you: your name and label from your latest trip (JY 10 Dec 2026), still editable; a first-timer types it once
       people: [{ name: (r.me && r.me.name) || '', label: (r.me && r.me.label) || '', email: r.email, g: -1, auto: !(r.me && r.me.label) }] };
@@ -6529,7 +6530,8 @@ function startApp(DATA) {
      start a sentence are left out. Up to 3, in their order. */
   var ST_NOT_PLACE = /^(I|I'm|I’m|We|We're|My|Our|Us|The|A|An|And|Or|But|So|Also|Then|Maybe|Ideally|Please|Hi|Hello|Thanks|What|What's|What’s|When|Where|Who|Who's|Who’s|Why|How|Any|Some|Somewhere|Something|Anywhere|Trip|Holiday|Holidays|Vacation|Flying|Fly|Going|Go|Heading|Visiting|Visit|Travelling|Traveling|Travel|Thinking|Planning|Plan|Looking|Taking|Staying|Spending|Exploring|Explore|See|Seeing|Eat|Eating|Shopping|Day|Days|Night|Nights|Week|Weeks|Month|Months|Food|Pace|Must|Must-dos|Already|Budget|Notes|Hotel|Hotels|Flight|Flights|Breakfast|Lunch|Dinner|Snack|Road|Drive|Car|Train|Kids|Family|Friends|Wife|Husband|Mum|Dad|Love|Like|Likes|Want|Need|No|Not|Yes|OK|Ok|Relaxed|Balanced|Packed|Local|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Christmas|Easter|CNY|New|Year)$/;
   function stPlaceNames(text) {
-    var t = String(text || '').slice(0, 1500), out = [], re = /[A-Z][A-Za-zÀ-ÿ'’-]+(?:[ \t]+[A-Z][A-Za-zÀ-ÿ'’-]+)*/g, m;
+    // people's names aren't places: leave out a "Who's coming:" line
+    var t = String(text || '').slice(0, 1500).replace(/^[ \t]*(who['’]?s coming|who|travell?ers?|people|with)[ \t]*:.*$/gim, ''), out = [], re = /[A-Z][A-Za-zÀ-ÿ'’-]+(?:[ \t]+[A-Z][A-Za-zÀ-ÿ'’-]+)*/g, m;
     var lands = Object.keys(ST_COUNTRIES).map(function (k) { return k.replace(/ \(.*\)$/, '').toLowerCase(); });
     while ((m = re.exec(t)) && out.length < 3) {
       if (/^\s*[:(]/.test(t.slice(m.index + m[0].length))) continue;  // a label: "Food:", "Pace (relaxed…):"
@@ -6542,6 +6544,52 @@ function startApp(DATA) {
       out.push(name);
     }
     return out;
+  }
+  /* The city and region list (JY 10 Dec 2026, "Can we not create a database of cities and countries?"): places.json, built
+     from GeoNames by tools/build_places.py, served next to the page. 34,000 cities over 15,000 people and 2,800 states,
+     provinces and prefectures, each with its country, currency and time zone. Loaded when Start a trip opens; Google
+     (findPlace) is only asked for a name the list doesn't have (Amalfi Coast, Hakuba). */
+  var ST_DB = null;
+  function stKey(x) { return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function stDbIndex(d) {
+    var by = {}, cn = {};
+    (d.p || []).concat(d.r || []).forEach(function (p) { var k = stKey(p[0]); if (k && !by[k]) by[k] = p; });  // cities first, biggest first
+    Object.keys(d.c || {}).forEach(function (cc) { cn[stKey(d.c[cc][0])] = cc; });
+    ST_DB = { d: d, by: by, cn: cn };
+    return ST_DB;
+  }
+  function stPlacesLoad() {
+    if (stPlacesLoad.p) return stPlacesLoad.p;
+    var own = /^https?:$/.test(location.protocol) && !/google/.test(location.hostname);
+    stPlacesLoad.p = window.fetch ? fetch(own ? '/places.json' : 'https://justfollow.app/places.json')
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { return d && d.p ? stDbIndex(d) : null; }, function () { return null; }) : Promise.resolve(null);
+    return stPlacesLoad.p;
+  }
+  /* A name, or the longest run of its words, in the list: {name, cc, country, cur, tz} or null. */
+  function stDbFind(name) {
+    if (!ST_DB) return null;
+    var w = stKey(name).split(' ').filter(Boolean);
+    for (var n = Math.min(w.length, 5); n > 0; n--) for (var i = 0; i + n <= w.length; i++) {
+      var k = w.slice(i, i + n).join(' ');
+      if (n < w.length && k.length < 4) continue;  // a short word inside a longer name ("go" in Shirakawa-go) isn't the place
+      var p = ST_DB.by[k];
+      if (p) { var c = ST_DB.d.c[p[1]] || []; return { name: p[0], cc: p[1], country: c[0] || '', cur: c[1] || '', tz: ST_DB.d.tz[p[2]] || '' }; }
+    }
+    return null;
+  }
+  /* The Country list entry for a place: the one with its time zone (Bali, Perth, the US coasts), else its country; ''
+     for a country not on the list (the page then picks Other and fills in the currency and time zone itself). */
+  var ST_ALIAS = { 'United States': 'USA', 'Macao': 'Macau', 'Turkiye': 'Turkey', 'Czech Republic': 'Czechia' };
+  function stCountryOf(h) {
+    var base = ST_ALIAS[h.country] || h.country, keys = Object.keys(ST_COUNTRIES).filter(function (k) { return k.replace(/ \(.*\)$/, '') === base; });
+    if (keys.length < 2) return keys[0] || '';
+    var same = keys.filter(function (k) { return ST_COUNTRIES[k][1] === h.tz; })[0];
+    if (same) return same;
+    try {  // another zone with the same clock (Australia/Adelaide is not Sydney's, Hobart is): match the offset now
+      var off = function (z) { return new Date().toLocaleString('en-US', { timeZone: z, hour: 'numeric', minute: 'numeric', hour12: false }); };
+      same = keys.filter(function (k) { return off(ST_COUNTRIES[k][1]) === off(h.tz); })[0];
+    } catch (e) { }
+    return same || keys[0];
   }
   /* The first place named in some text: a known city with its country, else a country (JY 10 Dec 2026: typing Tokyo
      should fill in Japan). {name, country} or {} when nothing is known. */
@@ -6699,9 +6747,22 @@ function startApp(DATA) {
   }
   // the country for what's typed in Where to, when it's a city or country we know (JY 10 Dec 2026: Tokyo means Japan)
   function stAutoCountry() {
+    if (st.country && !st.countryAuto) return false;  // picked by hand: stays
     var g = stPlaceIn(st.name);
-    if (g.country && (!st.country || st.countryAuto)) { st.country = g.country; st.countryAuto = true; return true; }
-    return false;
+    if (g.country) { st.country = g.country; st.countryAuto = true; return true; }
+    var h = stDbFind(st.name);
+    if (!h) return false;
+    stSetCountry(h);
+    return true;
+  }
+  // a place from the list or Google: its Country entry, or Other with its currency and time zone filled in
+  function stSetCountry(h) {
+    var k = stCountryOf(h);
+    st.countryAuto = true; st.otherNote = '';
+    if (k) { st.country = k; return; }
+    st.country = 'Other'; st.otherNote = h.country || '';
+    if (h.cur) st.local = h.cur;
+    if (h.tz) st.tz = h.tz;
   }
   function stCheck() {
     if (stV() === 'trip') {
@@ -6810,35 +6871,44 @@ function startApp(DATA) {
   }
   /* Any place on Earth (JY 10 Dec 2026): the names from stPlaceNames go to findPlace (Google Places on the backend); the
      first real place fills in Where to and the country, unless the person has typed their own by then. */
-  var ST_REGION = { Indonesia: function (p) { return p.lng > 114 ? 'Indonesia (Bali)' : 'Indonesia (Batam, Jakarta)'; },
-    Australia: function (p) { return p.lng < 129 ? 'Australia (Perth)' : /queensland/i.test(p.admin || '') ? 'Australia (Brisbane)' : 'Australia (Sydney, Melbourne)'; },
-    'United States': function (p) { return p.lng < -100 ? 'USA (West Coast)' : 'USA (East Coast)'; } };
-  function stCountryKey(p) {
-    var c = String(p.country || '');
-    if (ST_REGION[c]) return ST_REGION[c](p);
-    if (c === 'Türkiye') c = 'Turkey';
-    if (c === 'Czech Republic') c = 'Czechia';
-    return ST_COUNTRIES[c] ? c : '';
-  }
   function stFindPlace() {
     var names = st.lookup || [];
     if (!names.length || st.name) { st.finding = ''; return; }
     st.finding = names[0];
-    callServer('findPlace', [SESSION, JSON.stringify(names)], function (json) {
-      var p = JSON.parse(json) || {}, on = document.getElementById('st') && stV() === 'trip';
+    function fill(h) {
+      var on = document.getElementById('st') && stV() === 'trip';
       if (on) stRead();  // keep anything typed meanwhile, before filling in
       st.finding = '';
-      if (p.name && !st.name) {
-        st.name = p.name;
-        var k = stCountryKey(p);
-        if (!st.country || st.countryAuto) {
-          if (k) { st.country = k; st.countryAuto = true; }
-          else if (p.country) { st.country = 'Other'; st.countryAuto = true; st.otherNote = p.country; }
-        }
+      if (h && h.name && !st.name) {
+        st.name = h.name;
+        if (!st.country || st.countryAuto) stSetCountry(h);
         st.gleaned = 'We filled in what you told us. Check it and change anything that\'s off.';
       }
       if (on) stDraw();
-    }, function () { st.finding = ''; stRedrawTrip(); });
+    }
+    stPlacesLoad().then(function () {
+      for (var i = 0; i < names.length; i++) {
+        var h = stDbFind(names[i]);
+        if (!h) continue;
+        // every place in that sentence, as they wrote it ("Cusco and Machu Picchu"), the country from the one on the list
+        var sen = String(st.plan || '').split(/[.!?\n]/).filter(function (x) { return x.indexOf(names[i]) > -1; })[0] || '';
+        var all = names.filter(function (n) { return sen.indexOf(n) > -1; }).map(function (n) { return n === names[i] ? h.name : n; });
+        if (all.length > 1) h.name = all.slice(0, -1).join(', ') + ' and ' + all[all.length - 1];
+        fill(h); return;
+      }
+      // not on the list: Google (findPlace), with the currency and time zone from the list's country table
+      callServer('findPlace', [SESSION, JSON.stringify(names)], function (json) {
+        var p = JSON.parse(json) || {}, cc = ST_DB && ST_DB.cn[stKey(p.country)], c = cc && ST_DB.d.c[cc];
+        if (p.name) {
+          var z = c ? ST_DB.d.tz[c[2]] : '';
+          // Indonesia, Australia and the US: the position picks the zone
+          if (cc === 'ID') z = p.lng > 114 ? 'Asia/Makassar' : 'Asia/Jakarta';
+          if (cc === 'AU') z = p.lng < 129 ? 'Australia/Perth' : /queensland/i.test(p.admin || '') ? 'Australia/Brisbane' : 'Australia/Sydney';
+          if (cc === 'US') z = p.lng < -100 ? 'America/Los_Angeles' : 'America/New_York';
+          fill({ name: p.name, country: p.country, cur: c ? c[1] : '', tz: z });
+        } else fill(null);
+      }, function () { fill(null); });
+    });
   }
   function stDraw() {
     var r = st.r, h = '', c = stCountry();
@@ -6869,7 +6939,7 @@ function startApp(DATA) {
           Object.keys(ST_COUNTRIES).concat(['Other']).map(function (k) { return '<option' + (k === st.country ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
           (st.country === 'Other' ? '<div class="row2"><input name="local" placeholder="Currency, e.g. JPY" maxlength="3" value="' + esc(st.local) + '" aria-label="Local currency">' +
             '<input name="tz" placeholder="Time zone, e.g. Asia/Tokyo" value="' + esc(st.tz) + '" aria-label="Time zone"></div>' +
-            (st.otherNote ? '<p class="hint">' + esc(st.name) + ' is in ' + esc(st.otherNote) + '. Add its currency and time zone.</p>' : '') :
+            (st.otherNote ? '<p class="hint">That\'s in ' + esc(st.otherNote) + '. ' + (st.local && st.tz ? 'We filled in its currency and time zone; check them.' : 'Add its currency and time zone.') + '</p>' : '') :
             '<p class="hint" id="st-cur">' + (c ? stCurText(c) : '') + '</p>') +
           // places in more than one country: money and times follow the first; they can switch it above
           (st.countries && st.countries.length > 1 && st.countries[0] === st.country ? '<p class="hint">Also in ' + esc(st.countries.slice(1).map(function (k) { return k.replace(/ \(.*\)$/, ''); }).join(' and ')) +
@@ -6983,8 +7053,11 @@ function startApp(DATA) {
       if (wn && cs) wn.addEventListener('input', function () {
         // fill in the country as they type, without redrawing (keeps the keyboard up); a country they picked by hand stays
         st.name = wn.value.trim();
-        var was = st.country;
-        if (stAutoCountry() && st.country !== was && st.country !== 'Other') {
+        var was = [st.country, st.countryAuto, st.local, st.tz, st.otherNote];
+        if (stAutoCountry() && st.country === 'Other' && was[0] !== 'Other') {
+          // Other needs its currency and time zone boxes, which a redraw would bring in mid-typing: Next shows them
+          st.country = was[0]; st.countryAuto = was[1]; st.local = was[2]; st.tz = was[3]; st.otherNote = was[4];
+        } else if (st.country !== was[0] && st.country !== 'Other') {
           cs.value = st.country;
           var cu = document.getElementById('st-cur'), cc = stCountry(); if (cu && cc) cu.textContent = stCurText(cc);
         }
@@ -7026,7 +7099,8 @@ function startApp(DATA) {
   }
   function stNext() {
     stRead();
-    if (stV() === 'trip' && st.name && !st.country) stAutoCountry();
+    // a country worked out only now: show it before moving on when it's Other (its currency and time zone are guesses to check)
+    if (stV() === 'trip' && st.name && !st.country && stAutoCountry() && st.country === 'Other') { stDraw(); return; }
     if (st.step === 0) { st.step = 1; st.msg = ''; stDraw(); return; }
     var bad = stCheck();
     if (bad) { st.msg = bad; stDraw(); return; }
