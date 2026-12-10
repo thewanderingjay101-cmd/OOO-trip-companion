@@ -48,6 +48,8 @@ jobs:
         run: node tests/worker_test.mjs
       - name: Start a trip test (where and when filled in from a pasted plan)
         run: node tests/start_trip_test.js
+      - name: Draft card test (a short brief opens straight into the plan)
+        run: node tests/draft_card_test.js
       - name: Weather place test (an area shows with its city, "An Hai, Da Nang")
         run: node tests/weather_place_test.js
       - name: Backup match test (a "(backup to X)" backup lands on stop X)

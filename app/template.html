@@ -3152,14 +3152,24 @@ function startApp(DATA) {
       '<b>' + esc(t[2]) + '</b><p>' + esc(t[3]) + '</p>' +
       '<button type="button" class="linkbtn" data-dw-tip style="align-self:flex-end">' + (i < T.length - 1 ? 'Next tip' : 'Start again') + '</button></div>';
   }
-  // the draft is in: shown once per trip on this phone, before the app
+  /* How much of the plan was theirs (JY 10 Dec 2026: "Fresh out of the egg" was overkill for a trip started from a couple of
+     sentences). A draft that kept DRAFT_DETAILED or more of their stops (tagged Yours) came from a detailed plan: the
+     Hatched screen shows once, with what we kept and what's over to them. Anything less opens straight into the plan. */
+  var DRAFT_DETAILED = 5;
+  function draftDetailed(items) { return (items || []).filter(function (it) { return (it.tags || []).indexOf('YOURS') > -1; }).length >= DRAFT_DETAILED; }
+  // the task's reply as summary lines, its headings in our words
+  function draftLines(reply) {
+    return String(reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim().replace(/^what we found:?$/i, 'We kept:').replace(/^to fill in:?$/i, 'Over to you:'); }).filter(Boolean);
+  }
+  function draftItems() { return [].concat.apply([], days.map(function (d) { return d.items || []; })); }
+  // the draft is in: shown once per trip on this phone, before the app, only for a detailed plan
   function draftHatch() {
     if (DATA.draft !== 'private' || DATA.demo || state.dwPeek || store(SK + 'hatched')) return false;
     var r = state.inbox ? draftRow() : null;
-    return !!r && rowStatus(r) === 'done';
+    return !!r && rowStatus(r) === 'done' && draftDetailed(draftItems());
   }
   function renderHatch() {
-    var items = [].concat.apply([], days.map(function (d) { return d.items || []; }));
+    var items = draftItems(), sum = draftLines((draftRow() || {}).reply);
     var tag = function (it, t) { return (it.tags || []).indexOf(t) > -1; };
     var kept = items.filter(function (it) { return tag(it, 'YOURS'); }).length;
     var food = items.filter(function (it) { return (it.kind === 'Meal' || it.kind === 'Snack') && !tag(it, 'YOURS'); }).length;
@@ -3171,6 +3181,8 @@ function startApp(DATA) {
     view.innerHTML = '<section class="gate dw dw-hatch"><div class="dw-flock" aria-hidden="true">🦆🐥🐥🐥</div>' +
       '<h2>Quack! Your plan has hatched.</h2><p class="hint">' + days.length + (days.length === 1 ? ' day' : ' days') + ', sorted. All you have to do is follow.</p>' +
       '<div class="dw-stats">' + tiles.map(function (t) { return '<div><b>' + t[0] + '</b><span>' + esc(t[1]) + '</span></div>'; }).join('') + '</div>' +
+      // what we kept from their plan and what's over to them: here once, not on Plan
+      (sum.length ? '<ul class="notes dw-sum" style="text-align:left">' + sum.slice(0, 14).map(function (l) { return /:$/.test(l) ? '<li><b>' + esc(l) + '</b></li>' : '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' : '') +
       // Your next three moves (onboarding, JY 6 Dec 2026, mockup C2)
       '<p class="dw-wy" style="text-align:left">Your next three moves</p><ol class="dw-moves">' +
       '<li><span>1</span><div><b>Read through your days</b>Tap a day at the top. Each stop has maps and notes.</div></li>' +
@@ -3187,12 +3199,9 @@ function startApp(DATA) {
       return h + '<div class="bk-nm">Writing your plan…</div><div class="bk-ln">' + esc(r.reply || 'Usually 10 to 20 minutes. It shows here when it\'s ready, and you can close the app meanwhile.') + '</div>' +
         (stuck ? '<div class="bk-acts"><button type="button" class="bk-btn" data-draft-retry>Try again</button></div>' : '') + '</section>';
     }
-    var lines = String(r.reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim().replace(/^what we found:?$/i, 'We kept:').replace(/^to fill in:?$/i, 'Over to you:'); }).filter(Boolean);
+    // ready: a slim bar, so the plan itself comes first (JY 10 Dec 2026); a detailed plan's summary was on Hatched
     var tb = (DATA.trip && DATA.trip.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1; }).length;
-    return h + '<div class="bk-nm">Fresh out of the egg</div>' +
-      (lines.length ? '<ul class="notes">' + lines.slice(0, 14).map(function (l) { return /:$/.test(l) ? '<li><b>' + esc(l) + '</b></li>' : '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' : '') +
-      (tb ? '<div class="bk-ln">' + tb + ' still to book. Bookings has Find it for each.</div>' : '') +
-      '<div class="bk-ln">Yours came from your plan, Added are our picks. Change anything with a message below. Happy with it? Bring in the flock.</div>' +
+    return h + '<div class="bk-ln">' + (tb ? tb + ' still to book (Bookings has Find it). ' : '') + 'Change anything with a message below. Happy with it? Bring in the flock.</div>' +
       '<div class="bk-acts"><button type="button" class="btn duck" data-draft-share>Share with the group</button></div></section>';
   }
   function draftClick(e) {
