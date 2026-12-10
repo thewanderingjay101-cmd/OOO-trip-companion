@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'template.html'), 'utf8');
 const a = src.indexOf('  var DRAFT_DETAILED = '), b = src.indexOf('  function draftItems()', a);
 if (a < 0 || b < a) { console.log('FAIL could not find draftDetailed in app/template.html'); process.exit(1); }
-const ctx = {}; vm.createContext(ctx); vm.runInContext(src.slice(a, b), ctx);
+const ctx = { esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') }; vm.createContext(ctx); vm.runInContext(src.slice(a, b), ctx);
 let fails = 0;
 function check(ok, msg) { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!ok) fails++; }
 const it = (n, tag) => Array.from({ length: n }, () => ({ tags: [tag] }));
@@ -22,5 +22,7 @@ check(m.gaps.length === 1 && m.gaps[0].length <= 31 && /…$/.test(m.gaps[0]), '
 m = ctx.draftSummary('');
 check(m.said === '' && m.gaps.length === 0, 'no reply: nothing (the page writes its own line and Read through your days)');
 check(ctx.gapIcon('Flights') === '✈︎ ' && ctx.gapIcon('Thu lunch').indexOf('🍜') === 0 && ctx.gapIcon('Book the Sample Spa').indexOf('🎟') === 0 && ctx.gapIcon('Visa') === '', 'gap icons: flight, food, booking, none');
+check(ctx.keptLine(15, 'We kept your Day 2 onsen & the lake hotel.') === 'We kept <b>15 of your stops</b>, including your Day 2 onsen &amp; the lake hotel.', 'the kept count leads in bold: ' + ctx.keptLine(15, 'We kept your Day 2 onsen & the lake hotel.'));
+check(ctx.keptLine(1, '') === 'We kept <b>1 of your stop</b> and filled in the rest.' && ctx.keptLine(6, 'Kept the onsen.') === 'We kept <b>6 of your stops</b>. Kept the onsen.', 'the count shows with no sentence, or an older one');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }
 console.log('all draft card checks passed');

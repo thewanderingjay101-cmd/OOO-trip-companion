@@ -3171,6 +3171,13 @@ function startApp(DATA) {
     var gaps = g < 0 ? [] : L.slice(g + 1).map(function (x) { return x.length > 32 ? x.slice(0, 30).trim() + '…' : x; });
     return { said: said.length > 280 ? said.slice(0, 277).trim() + '…' : said, gaps: gaps };
   }
+  // HTML: the kept count in bold, then the task's sentence (its own "We kept your" becomes "including your")
+  function keptLine(n, said) {
+    var b = '<b>' + n + ' of your stop' + (n === 1 ? '' : 's') + '</b>', t = String(said || '');
+    if (!t) return 'We kept ' + b + ' and filled in the rest.';
+    var m = /^we kept (your|the)\s+(.*)$/i.exec(t);
+    return m ? 'We kept ' + b + ', including ' + m[1].toLowerCase() + ' ' + esc(m[2]) : 'We kept ' + b + '. ' + esc(t);
+  }
   function gapIcon(l) {
     return /flight|fly|plane/i.test(l) ? '✈︎ ' : /hotel|stay|night|ryokan|accommodation/i.test(l) ? '🛏 ' :
       /breakfast|lunch|dinner|meal|food|restaurant|cafe|snack/i.test(l) ? '🍜 ' : /car\b|drive|rental|hire/i.test(l) ? '🚗 ' :
@@ -3186,7 +3193,8 @@ function startApp(DATA) {
   function renderHatch() {
     var items = draftItems(), sm = draftSummary((draftRow() || {}).reply);
     var kept = items.filter(function (it) { return (it.tags || []).indexOf('YOURS') > -1; }).length;
-    var said = sm.said || ('We kept ' + kept + ' of your stops and filled in the rest.');
+    // the count leads, in bold, as on mockup C: "We kept 15 of your stops, including your ..."
+    var said = keptLine(kept, sm.said);
     var gaps = sm.gaps, more = gaps.length > 6 ? gaps.length - 6 : 0;
     clearInterval(renderWriting.qi); clearTimeout(renderWriting.tm);
     dwChrome('Draft · only you can see it');
@@ -3196,7 +3204,7 @@ function startApp(DATA) {
       '<li><span>1</span><div><b>Read through your days</b>Tap a day at the top. Each stop has maps and notes.</div></li>';
     view.innerHTML = '<section class="gate dw dw-hatch"><div class="dw-flock" aria-hidden="true">🦆🐥🐥🐥</div>' +
       '<h2>Quack! Your plan has hatched.</h2><p class="hint">' + days.length + (days.length === 1 ? ' day' : ' days') + ', sorted. All you have to do is follow.</p>' +
-      '<p class="dw-said">' + esc(said) + '</p>' +
+      '<p class="dw-said">' + said + '</p>' +
       '<p class="dw-wy" style="text-align:left">Your next three moves</p><ol class="dw-moves">' + first +
       '<li><span>2</span><div><b>Tweak anything by typing it</b>Type “Swap ' + esc(tourDayName()) + ' lunch for something vegetarian” below the plan' + (DATA.credits ? ', then tap Apply now.' : '.') + '</div></li>' +
       '<li><span>3</span><div><b>Bring in your friends</b>Only you can see it until you share it.</div></li></ol>' +
