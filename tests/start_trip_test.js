@@ -83,6 +83,15 @@ check(h && h.cc === 'JP' && h.tz === 'Asia/Tokyo', 'regions too (Hokkaido)');
 h = find('Lima');
 check(h && cof(h) === '' && h.cur === 'PEN' && h.tz === 'America/Lima' && h.country === 'Peru', 'a country not on the Country list: Other, with its currency and time zone: ' + JSON.stringify(h));
 check(!find('Hogwarts'), 'not a place: nothing');
+// Bug (JY 10 Dec 2026): the setup doc's placeholder intro showed on Group (opened from Visa and entry while the draft was
+// written). The overview hides it; this keeps the page's pattern in step with the text Setup.js writes.
+{
+  const setupJs = fs.readFileSync(path.join(__dirname, '..', 'app', 'appscript', 'Setup.js'), 'utf8');
+  const ph = /'(One or two fun lines about the trip go here[^']*)'/.exec(setupJs);
+  const re = /var OV_INTRO_PLACEHOLDER = (\/.*\/i);/.exec(src);
+  const rx = re && vm.runInNewContext(re[1]);
+  check(ph && rx && rx.test(ph[1]) && !rx.test('Three days, two ramen shops'), 'the setup doc\'s placeholder intro is never shown on Group');
+}
 const pl = vm.runInContext('stPlaceIn', ctx);
 check(pl('tokyo').country === 'Japan' && pl('Hakone').country === 'Japan' && pl('Brisbane').country === 'Australia (Brisbane)' && !pl('Atlantis').country, 'a city typed in Where to gives its country');
 g = ctx.glean('Siem Reap 3 days then Bangkok, Hoi An after', T);

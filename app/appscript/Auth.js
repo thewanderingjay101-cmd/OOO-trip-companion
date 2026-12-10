@@ -231,7 +231,11 @@ function myNameFor_(email) {
       var p = (tripPeople_(rows[i].Trip) || []).filter(function (x) { return String(x.label || '').toUpperCase() === l && x.name; })[0];
       if (p) return { name: String(p.name).slice(0, 30), label: l.slice(0, 12) };
     }
-    return { name: '', label: label.slice(0, 12) };
+    // trips made before the people list (Kansai, Danang, Batam) know only the label: use a display name, else the label
+    // itself, rather than leave Your name blank (JY 10 Dec 2026). Their next trip saves the name they type.
+    // only a name on a trip they organised: on someone else's trip it's what that organiser typed when inviting them
+    var dn = rows.filter(function (m) { return String(m.Role) === 'Organiser'; }).map(function (m) { return String(m['Display name'] || '').trim(); }).filter(Boolean)[0];
+    return { name: (dn || label).slice(0, 30), label: label.slice(0, 12) };
   } catch (err) { console.error('myNameFor: ' + err.message); return null; }
 }
 

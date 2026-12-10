@@ -631,6 +631,13 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .bk-todo { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: baseline; width: 100%; }
 .bk-todo:first-child { border-top: 0; padding-top: 2px; }
 .bk.draft { border: 2px dashed var(--accent); margin-bottom: 12px; }
+.dw-said { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink); text-align: left; }
+.dw-gaps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dw-gaps span { background: var(--chip); color: var(--on-chip); border-radius: 999px; padding: 5px 10px; font-size: 13px; }
+.dr-slim { display: grid; gap: 10px; padding: 12px 14px; }
+.dr-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dr-top b { display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--ink); }
+.dr-x { border: 0; background: none; color: var(--ink-2); font-size: 22px; line-height: 1; padding: 4px 6px; cursor: pointer; min-width: 36px; min-height: 36px; }
 .bk.draft .notes { margin: 4px 0; padding-left: 18px; font-size: 14px; }
 .bk-todo-w { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
 .bk-todo-w:first-child { border-top: 0; }
@@ -952,10 +959,6 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .dw-hatch h2 { font-size: 28px; }
 .dw-hatch > .hint { margin: 0; }
 .dw-flock { font-size: 36px; letter-spacing: 4px; }
-.dw-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.dw-stats div { border: 1px solid var(--line); border-radius: 14px; padding: 10px 6px; background: var(--surface, #fff); }
-.dw-stats b { display: block; font-size: 26px; line-height: 1.1; }
-.dw-stats span { font-size: 12px; color: var(--ink-2); }
 .dw-back { position: fixed; left: 0; right: 0; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); margin: 0; display: flex; justify-content: center; z-index: 30; pointer-events: none; }
 .dw-back .btn { pointer-events: auto; min-height: 48px; box-shadow: 0 6px 18px rgba(27, 35, 64, .18); }
 .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -1989,7 +1992,7 @@ function startApp(DATA) {
     else if (d.items.length) meta.push('<span class="meta ducks">' + DUCKS('kids', 13) + 'All set</span>');
     var h = '<section class="dayhead"><h2>' + esc(d.weekday) + ', ' + esc(d.label) + '</h2>' +
       '<div class="daymeta"><span class="meta">Day ' + (idx + 1) + ' of ' + days.length + '</span>' + meta.join('') + '</div></section>';
-    h = draftCard() + entryNudge() + h + changesCard(d);
+    h = draftCard('plan') + entryNudge() + h + changesCard(d);
     var vms = d.items.map(prepItem);
     // a saved pick suggested for this stop (task 43): a Switch? pill on its card
     vms.forEach(function (vm, k) { if (svSwitches(d.label, d.items[k].name).length) vm.sw = d.label; });
@@ -2036,6 +2039,7 @@ function startApp(DATA) {
     }
     return legs;
   }
+  var OV_INTRO_PLACEHOLDER = /^\s*One or two fun lines about the trip go here\b/i;
   function overviewHtml(T) {
     var P = DATA.plan, h = '';
     var first = days[0], last = days[days.length - 1];
@@ -2055,8 +2059,11 @@ function startApp(DATA) {
     h += '<div class="ov-chips"><span>' + days.length + (days.length === 1 ? ' day' : ' days') + ' · ' + n + (n === 1 ? ' night' : ' nights') + '</span>' +
       (T.hotels.length ? '<span>' + T.hotels.length + (T.hotels.length === 1 ? ' hotel' : ' hotels') + '</span>' : '') +
       (cars ? '<span>' + cars + (cars === 1 ? ' car' : ' cars') + '</span>' : '') + '</div>';
-    if ((P.intro || []).length) {
-      h += '<div class="ov-intro' + (state.ovMore ? ' open' : '') + '">' + P.intro.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>' +
+    // the setup doc's placeholder intro is an instruction for whoever writes the plan, not something to show
+    // (JY 10 Dec 2026: it showed up when opening Visa and entry while the draft was being written)
+    var intro = (P.intro || []).filter(function (t) { return !OV_INTRO_PLACEHOLDER.test(t); });
+    if (intro.length) {
+      h += '<div class="ov-intro' + (state.ovMore ? ' open' : '') + '">' + intro.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>' +
         '<button type="button" class="linkbtn ov-more" data-ovmore>' + (state.ovMore ? 'Show less' : 'More about this trip') + '</button>';
     }
     h += '</section>';
@@ -3221,34 +3228,86 @@ function startApp(DATA) {
       '<b>' + esc(t[2]) + '</b><p>' + esc(t[3]) + '</p>' +
       '<button type="button" class="linkbtn" data-dw-tip style="align-self:flex-end">' + (i < T.length - 1 ? 'Next tip' : 'Start again') + '</button></div>';
   }
-  // the draft is in: shown once per trip on this phone, before the app
+  /* How much of the plan was theirs (JY 10 Dec 2026: "Fresh out of the egg" was overkill for a trip started from a couple of
+     sentences). A draft that kept DRAFT_DETAILED or more of their stops (tagged Yours) came from a detailed plan: the
+     Hatched sentence says what we kept. Anything less (a trip from a line or two) gets the same page, with a sentence on
+     what we planned instead (JY 10 Dec 2026). Hatched shows once per trip either way. */
+  var DRAFT_DETAILED = 5;
+  function draftDetailed(items) { return (items || []).filter(function (it) { return (it.tags || []).indexOf('YOURS') > -1; }).length >= DRAFT_DETAILED; }
+  /* the task's reply as one sentence on what it kept and short gap labels (Hatched, layout C, JY 10 Dec 2026). New replies:
+     a sentence, then "To fill in:" and labels of a few words. Older replies (What we found lines) still read: their lines
+     become sentences. */
+  function draftSummary(reply) {
+    var L = String(reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim(); }).filter(Boolean);
+    // the app's own notes (writeDraftPlan_ adds them after the task's lines): part of the sentence, never a gap
+    // and the task's "We picked …" line on dates it chose (rough or open dates)
+    var NOTE = /^the trip now runs |outside the trip dates|^we picked /i, notes = L.filter(function (x) { return NOTE.test(x); });
+    L = L.filter(function (x) { return !NOTE.test(x); });
+    var g = -1, inline = [];
+    L.forEach(function (x, i) {
+      var m = g < 0 && /^(to fill in|over to you|gaps)\s*:?\s*(.*)$/i.exec(x);
+      if (m && (m[2] === '' || /:/.test(x))) { g = i; inline = m[2] ? m[2].split(/\s*[,;]\s*/).filter(Boolean) : []; }
+    });
+    var said = (g < 0 ? L : L.slice(0, g)).filter(function (x) { return !/^(what we found|we kept|summary)\s*:?$/i.test(x); }).concat(notes)
+      .map(function (x) { return /[.!?]$/.test(x) ? x : x + '.'; }).join(' ');
+    var gaps = (g < 0 ? [] : inline.concat(L.slice(g + 1))).map(function (x) { return x.length > 32 ? x.slice(0, 30).trim() + '…' : x; });
+    return { said: said.length > 280 ? said.slice(0, 277).trim() + '…' : said, gaps: gaps, notes: notes };
+  }
+  // HTML: the kept count in bold, then the task's sentence (its own "We kept your" becomes "including your")
+  function keptLine(n, said) {
+    var b = '<b>' + n + ' of your stop' + (n === 1 ? '' : 's') + '</b>', t = String(said || '');
+    if (!t) return 'We kept ' + b + ' and filled in the rest.';
+    var m = /^we kept (your|the)\s+(.*)$/i.exec(t);
+    return m ? 'We kept ' + b + ', including ' + m[1].toLowerCase() + ' ' + esc(m[2]) : 'We kept ' + b + '. ' + esc(t);
+  }
+  function gapIcon(l) {
+    return /flight|fly|plane/i.test(l) ? '✈︎ ' : /hotel|stay|night|ryokan|accommodation/i.test(l) ? '🛏 ' :
+      /breakfast|lunch|dinner|meal|food|restaurant|cafe|snack/i.test(l) ? '🍜 ' : /car\b|drive|rental|hire/i.test(l) ? '🚗 ' :
+      /book|ticket|reserv/i.test(l) ? '🎟 ' : '';
+  }
+  function draftItems() { return [].concat.apply([], days.map(function (d) { return d.items || []; })); }
+  // the draft is in: shown once per trip on this phone, before the app (full for a detailed plan, light otherwise)
   function draftHatch() {
     if (DATA.draft !== 'private' || DATA.demo || state.dwPeek || store(SK + 'hatched')) return false;
     var r = state.inbox ? draftRow() : null;
     return !!r && rowStatus(r) === 'done';
   }
   function renderHatch() {
-    var items = [].concat.apply([], days.map(function (d) { return d.items || []; }));
-    var tag = function (it, t) { return (it.tags || []).indexOf(t) > -1; };
-    var kept = items.filter(function (it) { return tag(it, 'YOURS'); }).length;
-    var food = items.filter(function (it) { return (it.kind === 'Meal' || it.kind === 'Snack') && !tag(it, 'YOURS'); }).length;
-    var tb = (DATA.trip && DATA.trip.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1; }).length;
-    var tiles = [[days.length, days.length === 1 ? 'day planned' : 'days planned'], [kept, kept === 1 ? 'of your stops kept' : 'of your stops kept'],
-      [food, food === 1 ? 'food pick, vetted' : 'food picks, all vetted'], [tb, 'still to book']].filter(function (t, i) { return i === 0 || t[0]; });
+    var items = draftItems(), sm = draftSummary((draftRow() || {}).reply);
+    var kept = items.filter(function (it) { return (it.tags || []).indexOf('YOURS') > -1; }).length;
+    // the count leads, in bold, as on mockup C: "We kept 15 of your stops, including your ..."
+    var said = keptLine(kept, sm.said);
+    var gaps = sm.gaps, more = gaps.length > 6 ? gaps.length - 6 : 0;
     clearInterval(renderWriting.qi); clearTimeout(renderWriting.tm);
     dwChrome('Draft · only you can see it');
+    var chips = '<div class="dw-gaps">' + gaps.slice(0, 6).map(function (l) { return '<span>' + gapIcon(l) + esc(l) + '</span>'; }).join('') + (more ? '<span>+' + more + ' more</span>' : '') + '</div>';
+    if (!draftDetailed(items)) {
+      // a trip from a line or two: the same page, but the sentence says what we planned (JY 10 Dec 2026: everything, not
+      // just the food, and no "vetted" claim that makes the rest sound unchecked)
+      var n = function (f) { return items.filter(f).length; }, B = function (k, one, many) { return k ? '<b>' + k + ' ' + (k === 1 ? one : many) + '</b>' : ''; };
+      var hotels = ((DATA.trip && DATA.trip.hotels) || []).length; // as the overview counts them (check-out rows are Hotel too)
+      var parts = [B(n(function (it) { return it.kind === 'Activity' || it.kind === 'Shopping'; }), 'thing to do', 'things to do'),
+        B(n(function (it) { return it.kind === 'Meal' || it.kind === 'Snack'; }), 'food pick', 'food picks'), B(hotels, 'hotel', 'hotels')].filter(Boolean);
+      var list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts.join('');
+      said = 'We planned <b>' + days.length + (days.length === 1 ? ' day' : ' days') + '</b> from your brief' + (list ? ': ' + list : '') + '.';
+      if (kept) said += ' We kept <b>' + kept + ' of your stop' + (kept === 1 ? '' : 's') + '</b>.';
+      if (sm.notes.length) said += ' ' + esc(sm.notes.map(function (x) { return /[.!?]$/.test(x) ? x : x + '.'; }).join(' '));
+    }
+    // one sentence on what we kept, then the gaps as move 1 (layout C, JY 10 Dec 2026: the most succinct)
+    var first = gaps.length ? '<li><span>1</span><div><b>Fill the ' + (gaps.length === 1 ? 'gap' : gaps.length + ' gaps') + '</b>Still open in your plan:' +
+      chips + '</div></li>' :
+      '<li><span>1</span><div><b>Read through your days</b>Tap a day at the top. Each stop has maps and notes.</div></li>';
     view.innerHTML = '<section class="gate dw dw-hatch"><div class="dw-flock" aria-hidden="true">🦆🐥🐥🐥</div>' +
       '<h2>Quack! Your plan has hatched.</h2><p class="hint">' + days.length + (days.length === 1 ? ' day' : ' days') + ', sorted. All you have to do is follow.</p>' +
-      '<div class="dw-stats">' + tiles.map(function (t) { return '<div><b>' + t[0] + '</b><span>' + esc(t[1]) + '</span></div>'; }).join('') + '</div>' +
-      // Your next three moves (onboarding, JY 6 Dec 2026, mockup C2)
-      '<p class="dw-wy" style="text-align:left">Your next three moves</p><ol class="dw-moves">' +
-      '<li><span>1</span><div><b>Read through your days</b>Tap a day at the top. Each stop has maps and notes.</div></li>' +
-      '<li><span>2</span><div><b>Tweak anything by typing it</b>Type \u201cSwap ' + esc(tourDayName()) + ' lunch for something vegetarian\u201d below the plan' + (DATA.credits ? ', then tap Apply now.' : '.') + '</div></li>' +
-      '<li><span>3</span><div><b>Share it with the group</b>Only you can see it until you tap Share. Then everyone can add expenses and vote.</div></li></ol>' +
+      '<p class="dw-said">' + said + '</p>' +
+      '<p class="dw-wy" style="text-align:left">Your next three moves</p><ol class="dw-moves">' + first +
+      '<li><span>2</span><div><b>Tweak anything by typing it</b>Type it in the <b style="display:inline;font-size:inherit">Suggest a change to the trip</b> box at the bottom of your plan, like “Swap ' + esc(tourDayName()) + ' lunch for something vegetarian”' + (DATA.credits ? ', then tap Apply now.' : '.') + '</div></li>' +
+      '<li><span>3</span><div><b>Bring in your friends</b>Only you can see it until you share it.</div></li></ol>' +
       '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">Waddle in</button></section>';
   }
-  function draftCard() {
+  function draftCard(on) {
     if (DATA.draft !== 'private') return '';
+    if (on === 'group' && !(draftRow() && rowStatus(draftRow()) !== 'drafting')) return ''; // Group: only the ready bar
     var r = draftRow(), h = '<section class="bk draft"><div class="bk-k"><span>Draft · only you can see it</span></div>';
     if (!r) return h + '<div class="bk-ln">Loading…</div></section>';
     if (rowStatus(r) === 'drafting') {
@@ -3256,13 +3315,12 @@ function startApp(DATA) {
       return h + '<div class="bk-nm">Writing your plan…</div><div class="bk-ln">' + esc(r.reply || 'Usually 10 to 20 minutes. It shows here when it\'s ready, and you can close the app meanwhile.') + '</div>' +
         (stuck ? '<div class="bk-acts"><button type="button" class="bk-btn" data-draft-retry>Try again</button></div>' : '') + '</section>';
     }
-    var lines = String(r.reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim().replace(/^what we found:?$/i, 'We kept:').replace(/^to fill in:?$/i, 'Over to you:'); }).filter(Boolean);
-    var tb = (DATA.trip && DATA.trip.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1; }).length;
-    return h + '<div class="bk-nm">Fresh out of the egg</div>' +
-      (lines.length ? '<ul class="notes">' + lines.slice(0, 14).map(function (l) { return /:$/.test(l) ? '<li><b>' + esc(l) + '</b></li>' : '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' : '') +
-      (tb ? '<div class="bk-ln">' + tb + ' still to book. Bookings has Find it for each.</div>' : '') +
-      '<div class="bk-ln">Yours came from your plan, Added are our picks. Change anything with a message below. Happy with it? Bring in the flock.</div>' +
-      '<div class="bk-acts"><button type="button" class="btn duck" data-draft-share>Share with the group</button></div></section>';
+    /* ready: just the two things that matter (JY 10 Dec 2026): only you can see it, and bring in your friends. Plan's bar
+       can be closed on this phone; Group always keeps it, so sharing is never lost. */
+    if (on === 'plan' && store(SK + 'draftbar-x')) return '';
+    return '<section class="bk draft dr-slim"><div class="dr-top"><b>' + icon('lock', 15) + 'Only you can see this trip</b>' +
+      (on === 'plan' ? '<button type="button" class="dr-x" data-draft-x aria-label="Close">\u00d7</button>' : '') + '</div>' +
+      '<button type="button" class="btn duck" data-draft-share style="justify-content:center">Bring in your friends</button></section>';
   }
   function draftClick(e) {
     var el;
@@ -3280,6 +3338,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-dw-back]')) { state.dwPeek = false; state.tab = 'plan'; render(); window.scrollTo(0, 0); return true; }
     if (e.target.closest('[data-dw-in]')) { store(SK + 'hatched', '1'); store('jf-tour', '1'); state.tab = 'plan'; state.saved = false; render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-draft-x]')) { store(SK + 'draftbar-x', '1'); state.toast = 'Hidden. You can bring friends in any time from Group.'; render(); return true; }
     el = e.target.closest('[data-draft-share]');
     if (el) {
       el.disabled = true;
@@ -5242,7 +5301,7 @@ function startApp(DATA) {
       function (err) { var c = String(err && err.message || err); state.toast = /closed/.test(c) ? 'That vote has closed.' : /taken/.test(c) ? TAKEN_MSG : "Couldn't save your vote. Try again." + refT(err); votesLoading = false; loadVotes(); drawChat(); });
   }
   function renderGroup() {
-    var h = votesSection() + overviewHtml(DATA.trip), names = travellers();
+    var h = draftCard('group') + votesSection() + overviewHtml(DATA.trip), names = travellers();
     // a PIN guest whose trip is on its last day or over: the next one could be theirs (JY 9 Dec 2026)
     var tt = thisTrip();
     if (pinGuest() && tt && tt.end && todayIso() >= tt.end && store('jf-nexttrip-hide-' + META.key) !== '1') h = ownTripCard('over') + h;

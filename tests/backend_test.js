@@ -791,6 +791,12 @@ function tripsSheet(world, withOrganiser) {
   const me = JSON.parse(w.ctx.myTrips(tok)).me;
   check(me && me.name === 'Jay' && me.label === 'JY', 'myTrips gives your name and label from your latest trip (' + JSON.stringify(me) + ')');
   check(w.ctx.myNameFor_('nobody@example.com') === null, 'someone on no trip has no name yet');
+  // bug (JY 10 Dec 2026): on trips made before the people list, Your name came back blank; now it's the label
+  const oldTrip = w.ctx.tripPeople_;
+  w.ctx.tripPeople_ = () => null;
+  const me0 = w.ctx.myNameFor_('organiser@example.com');
+  w.ctx.tripPeople_ = oldTrip;
+  check(me0 && me0.name === 'JY' && me0.label === 'JY', 'a trip with no people list: your name is your label, not blank (' + JSON.stringify(me0) + ')');
   const pp = res(api('getPeople', ['27-03-tokyo', S]));
   check(pp.travellers && pp.travellers.length === 3, 'Manage gets the people list');
   // add, rename, remove
