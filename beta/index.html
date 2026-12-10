@@ -2036,6 +2036,7 @@ function startApp(DATA) {
     }
     return legs;
   }
+  var OV_INTRO_PLACEHOLDER = /^\s*One or two fun lines about the trip go here\b/i;
   function overviewHtml(T) {
     var P = DATA.plan, h = '';
     var first = days[0], last = days[days.length - 1];
@@ -2055,8 +2056,11 @@ function startApp(DATA) {
     h += '<div class="ov-chips"><span>' + days.length + (days.length === 1 ? ' day' : ' days') + ' · ' + n + (n === 1 ? ' night' : ' nights') + '</span>' +
       (T.hotels.length ? '<span>' + T.hotels.length + (T.hotels.length === 1 ? ' hotel' : ' hotels') + '</span>' : '') +
       (cars ? '<span>' + cars + (cars === 1 ? ' car' : ' cars') + '</span>' : '') + '</div>';
-    if ((P.intro || []).length) {
-      h += '<div class="ov-intro' + (state.ovMore ? ' open' : '') + '">' + P.intro.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>' +
+    // the setup doc's placeholder intro is an instruction for whoever writes the plan, not something to show
+    // (JY 10 Dec 2026: it showed up when opening Visa and entry while the draft was being written)
+    var intro = (P.intro || []).filter(function (t) { return !OV_INTRO_PLACEHOLDER.test(t); });
+    if (intro.length) {
+      h += '<div class="ov-intro' + (state.ovMore ? ' open' : '') + '">' + intro.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</div>' +
         '<button type="button" class="linkbtn ov-more" data-ovmore>' + (state.ovMore ? 'Show less' : 'More about this trip') + '</button>';
     }
     h += '</section>';
