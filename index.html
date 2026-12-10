@@ -945,6 +945,7 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .dw-hatch > .hint { margin: 0; }
 .dw-flock { font-size: 36px; letter-spacing: 4px; }
 .dw-light { margin-top: 12vh; }
+.dw-how { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); text-align: left; background: var(--chip); border-radius: 12px; padding: 10px 12px; }
 .dw-light .dw-flock { font-size: 30px; }
 .dw-light h2 { font-size: 24px; }
 .dw-light .dw-gaps { margin-top: -6px; }
@@ -3273,8 +3274,8 @@ function startApp(DATA) {
       view.innerHTML = '<section class="gate dw dw-hatch dw-light"><div class="dw-flock" aria-hidden="true">🐥</div>' +
         '<h2>Your plan is ready.</h2>' +
         '<p class="dw-said">We planned <b>' + days.length + (days.length === 1 ? ' day' : ' days') + '</b> from your brief' + (list ? ': ' + list : '') + '.' +
-        (food ? ' Every food pick is vetted on Google and local reviews.' : '') + ' Change anything by typing it below the plan.</p>' +
-        (gaps.length ? '<p class="dw-wy" style="text-align:left">Still open</p>' + chips : '') +
+        '</p>' + (gaps.length ? '<p class="dw-wy" style="text-align:left">Still open</p>' + chips : '') +
+        '<p class="dw-how">Want to change something? Type it in the <b>Suggest a change to the trip</b> box at the bottom of your plan, like \u201cSwap ' + esc(tourDayName()) + ' lunch for something vegetarian\u201d' + (DATA.credits ? ', then tap Apply now.' : '.') + '</p>' +
         '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">See my plan</button></section>';
       return;
     }
@@ -3286,7 +3287,7 @@ function startApp(DATA) {
       '<h2>Quack! Your plan has hatched.</h2><p class="hint">' + days.length + (days.length === 1 ? ' day' : ' days') + ', sorted. All you have to do is follow.</p>' +
       '<p class="dw-said">' + said + '</p>' +
       '<p class="dw-wy" style="text-align:left">Your next three moves</p><ol class="dw-moves">' + first +
-      '<li><span>2</span><div><b>Tweak anything by typing it</b>Type “Swap ' + esc(tourDayName()) + ' lunch for something vegetarian” below the plan' + (DATA.credits ? ', then tap Apply now.' : '.') + '</div></li>' +
+      '<li><span>2</span><div><b>Tweak anything by typing it</b>Type it in the Suggest a change to the trip box at the bottom of your plan, like “Swap ' + esc(tourDayName()) + ' lunch for something vegetarian”' + (DATA.credits ? ', then tap Apply now.' : '.') + '</div></li>' +
       '<li><span>3</span><div><b>Bring in your friends</b>Only you can see it until you share it.</div></li></ol>' +
       '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">Waddle in</button></section>';
   }
