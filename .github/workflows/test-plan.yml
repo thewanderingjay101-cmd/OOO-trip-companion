@@ -1,0 +1,32 @@
+# Test plan check (JY, 10 Dec 2026): fails while the PR body's "## Test plan" is missing or has unticked boxes.
+# Runs again whenever the PR body is edited, so ticking the last box turns it green. Required on main by branch
+# protection, with "test" and "test-backend" (README "Test plans and the merge gate").
+name: Test plan
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test-plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}  # the checker from main, so a PR can't loosen its own check
+      - name: First PR only, take the checker from the PR while main doesn't have it yet
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ ! -f tests/test_plan_check.py ]; then git fetch -q --depth 1 origin "$HEAD_SHA" && git checkout FETCH_HEAD -- tests/test_plan_check.py; fi
+      - name: Every test case in the PR body is ticked
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}  # passed as data, never pasted into the script
+        run: python3 -I tests/test_plan_check.py

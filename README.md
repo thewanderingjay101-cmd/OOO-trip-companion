@@ -27,6 +27,7 @@ The Just Follow trip companion app (formerly OOO): one phone page for every trip
 | `tests/backend_test.js` | Runs the backend in Node against in-memory fakes of Google's services (Trips sheet, Members sheet, sessions, error log, inbox naming, which folder new sheets go to). No network, no real files. |
 | `.github/workflows/backend.yml` | Runs every test in "Build and test" on every PR; updates the test backend on each PR, then runs Beta QA against the PR's preview; deploys the live backend when a merge changes it (or JY presses Run), then publishes the page to justfollow.app (see "Deploy order"). |
 | `tests/beta_qa.mjs` | Beta QA: opens a PR's preview of /beta/ at iPhone size and steps through the main screens against the test backend (see "Beta QA on every PR"). Runs in GitHub Actions, not locally by default. |
+| `.github/pull_request_template.md`, `.github/workflows/test-plan.yml`, `tests/test_plan_check.py` | The PR Test plan and the check that keeps a PR red until every case is ticked (see "Test plans and the merge gate"). |
 | `wrangler.jsonc`, `.assetsignore`, `.github/workflows/preview.yml` | The Cloudflare Worker that serves justfollow.app, and the per-PR preview links (see "Hosting" and "Preview links"). |
 | `worker/index.mjs`, `tests/worker_test.mjs` | The Worker's code: the booking-email handler (task 41) and `/passkey/check`, the passkey signature check (9 Dec 2026); pages are static files. |
 | `policies/index.html` | Privacy, credits and refunds, and terms (plain page at justfollow.app/policies/, linked from sign-in and Me; the old address forwards). Hand-written, not generated. |
@@ -43,9 +44,22 @@ node tests/backend_test.js
 python3 -I tests/backup_match_test.py
 node tests/start_trip_test.js
 node tests/worker_test.mjs
+python3 -I tests/test_plan_check.py --selftest
 ```
 
 Commit the rebuilt `index.html`, `beta/index.html` and `app/appscript/Index.html` with the change; the smoke test fails if they are out of date. When a PR merges, the Backend workflow deploys the live backend (if `app/appscript/` changed) and only then publishes the page to justfollow.app, a few minutes after the merge (see "Deploy order"). GitHub Pages updates the old address on its own.
+
+## Test plans and the merge gate (since 10 Dec 2026, JY)
+
+Every PR from 84 to 106 passed Beta QA, yet several shipped bugs JY found by hand (Only mine did nothing, Hotel Nikko read as a city, past-day weather gone). Beta QA only checked that the screens open, and most PRs added no check for what they changed. So (JY, 10 Dec 2026, Notion "QA rethink: catch bugs before merge"):
+
+- **Every PR has a Test plan, written before building.** The PR body (copy `.github/pull_request_template.md`; PRs made through the API don't get it by themselves) has a `## Test plan` section with one checkbox per case: each thing a person can do or see that the PR changes, taken from the screens JY OK'd. Each case is tagged with how it is covered: `[unit]` (a test in `tests/` that runs in CI), `[beta-qa]` (a check in `tests/beta_qa.mjs`), `[manual]` (walked on the preview with a screenshot on the PR or in the thread, only when it can't be automated, e.g. Face ID; say why) or `[none]` (docs or wording only; say why). Tick a box only when its test exists and passes.
+- **Every bug fix adds a test for the bug,** one that fails on main and passes with the fix, as the first case of the plan.
+- **Logic in `app/template.html` gets a `[unit]` test** where it can: pull the function out of the template the way `tests/start_trip_test.js` does with `stGleanText`, and run it in Node.
+- **The "Test plan" check** (`.github/workflows/test-plan.yml`, `tests/test_plan_check.py`) fails while the section is missing, a case has no tag, or any box is unticked. It reruns when the PR body is edited, and it uses the checker from `main`, so a PR can't loosen its own check.
+- **A skipped Beta QA counts as a fail.** No preview link, Playwright not installed or the script not reached all turn `test-backend` red, not green.
+- **Branch protection on `main`** (repo Settings > Branches): the checks `test`, `test-backend` and `test-plan` must pass, and the branch must be up to date with `main` before merging. So PRs merge one at a time: after a merge, the next PR is updated with `main` (the PR's Update branch button, or `gh api -X PUT repos/<owner>/<repo>/pulls/<n>/update-branch`), which redeploys it to the test backend and reruns Beta QA on top of what just merged. Admins can still override in an emergency; don't make it a habit.
+- **Before a Claude thread tells JY a PR is ready:** all checks green, a fresh-eyes code review of the diff done (the code-review skill), and the `[manual]` cases walked on the preview with screenshots in the thread.
 
 ## Test backend and /beta/ (never test on live files)
 
@@ -95,7 +109,7 @@ GitHub Pages only ever serves `main`, so on its own /beta/ can't show a PR's pag
 ## Beta QA on every PR (since 30 Nov 2026, JY)
 
 Every PR from this repo gets an automatic check of its own preview, so JY only has to look at what changed (JY, 30 Nov 2026). It runs in the `test-backend` job of `.github/workflows/backend.yml`, straight after the PR's backend is deployed to the test project, in the same job so no other PR can redeploy the test backend halfway through:
-1. **Waits for the preview link.** `preview.yml` posts "Preview of this PR: … Updated for <commit>." on the PR; the job waits (up to 10 minutes) until that comment names this commit, and takes the `/beta/` link from it. Only a comment posted by `github-actions[bot]` counts, and only a `https://pr-<number>-….workers.dev/beta/` link in it (code review, JY 7 Dec 2026): the repo is public, so anyone can comment, and a look-alike comment must never send the test PINs and QA sign-in to another site. No preview (Cloudflare not set up), no QA: it says so in the run summary.
+1. **Waits for the preview link.** `preview.yml` posts "Preview of this PR: … Updated for <commit>." on the PR; the job waits (up to 10 minutes) until that comment names this commit, and takes the `/beta/` link from it (no link after 10 minutes fails the check: a skipped Beta QA counts as a fail since 10 Dec 2026). Only a comment posted by `github-actions[bot]` counts, and only a `https://pr-<number>-….workers.dev/beta/` link in it (code review, JY 7 Dec 2026): the repo is public, so anyone can comment, and a look-alike comment must never send the test PINs and QA sign-in to another site. No preview (Cloudflare not set up), no QA: it says so in the run summary, and the check is red.
 2. **Runs `tests/beta_qa.mjs`** with Playwright (Chromium as an iPhone 13, en-GB, Singapore time). It only looks and taps tabs: it never sends a message, votes, edits, applies or signs anything up, so the TEST files stay as they are.
    - **Demo trip** (`?demo=1`, no secret needed): Plan (tapping another day changes the plan), Saved, Bookings, Group (Weather, the multi-city picker changes the city, Good to know, Visa and entry's Fill-in helper opens and closes), Expenses, Me.
    - **PIN trips** (secret `BETA_QA_PINS`): a fresh phone opens each TEST trip with its test PIN (`?add=1`), tours the last one the same way, then switches trips from Me > Other trips and checks the other trip opens straight away, on the right trip.
@@ -104,7 +118,7 @@ Every PR from this repo gets an automatic check of its own preview, so JY only h
    - **It rests between parts** (60 seconds, and 15 seconds after each trip it opens) because the test backend may read the Sheets only about 60 times a minute: touring three trips back to back went over that and broke later checks with "Quota exceeded" (3 Dec 2026). A run takes about 6 minutes. `QA_REST_MS` / `QA_OPEN_REST_MS` change the rests.
    - A check **fails** when a screen doesn't show what it should or the page throws a script error; **"to look at"** (⚠️) is for things outside the app's control, like no weather after 30 seconds. Console errors are listed but don't fail.
 3. **Posts one results comment** on the PR (starts `<!-- beta-qa -->`, edited in place on each new commit): a pass / to look at / fail line per check, what wasn't checked and why, and a link to the screenshots. Screenshots are a zip on the run (artifact `beta-qa-pr-<number>-<attempt>`, kept 14 days), never inline: the repo is public and the TEST trips are copies of the real Kansai trip (hotels, names, booking codes), so they stay behind a GitHub sign-in (JY, 30 Nov 2026). PINs and the session are blanked out of everything the script writes.
-4. **Fails the check** if any check failed, after the comment and screenshots are posted. JY still decides when to merge.
+4. **Fails the check** if any check failed, or if Beta QA didn't run at all, after the comment and screenshots are posted. JY still decides when to merge.
 
 Since both workflows now post on the PR, `preview.yml` edits its own comment (found by its first words "Preview of this PR:") instead of "the last comment", which could be the QA one.
 
@@ -116,7 +130,7 @@ Since both workflows now post on the PR, `preview.yml` edits its own comment (fo
 
 **Run it by hand** against any /beta/ page (needs Node and Playwright with Chromium): `QA_URL=https://<preview>/beta/ QA_PINS=… QA_OUT=qa-out node tests/beta_qa.mjs` from a folder where `playwright` is installed. `QA_URL` may also be a local `http://127.0.0.1:<port>/beta/`.
 
-**Adding a screen to QA:** add a `check(...)` to `tour()` in `tests/beta_qa.mjs` (it runs for every trip), keep it read-only, and use ids or `data-` attributes from `app/template.html` rather than wording where you can.
+**Adding a screen to QA:** every `[beta-qa]` case in a PR's Test plan becomes a check here. Add a `check(...)` to `tour()` in `tests/beta_qa.mjs` (it runs for every trip), make it tap the control and check what changed (not only that the screen opened), keep it read-only, and use ids or `data-` attributes from `app/template.html` rather than wording where you can.
 
 ## Deploying the backend
 

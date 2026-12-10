@@ -50,6 +50,8 @@ jobs:
         run: python3 -I tests/backup_match_test.py
       - name: Beta QA script parses (it runs against the preview in test-backend)
         run: node --check tests/beta_qa.mjs
+      - name: Test plan checker works (the Test plan workflow uses it on every PR body)
+        run: python3 -I tests/test_plan_check.py --selftest
 
   # Each pull request from this repo updates the TEST backend (never the live one), so /beta/ runs the PR's code.
   # Then Beta QA (tests/beta_qa.mjs) opens the PR's preview of /beta/ like a phone and steps through the main screens,
@@ -97,7 +99,7 @@ jobs:
             body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of this PR:")))] | last | .body // ""')
             if printf '%s' "$body" | grep -q "Updated for ${SHA:0:7}"; then
               url=$(printf '%s' "$body" | grep -o "https://pr-${PR}-[A-Za-z0-9-]*\.[A-Za-z0-9-]*\.workers\.dev/beta/" | head -1)
-              if [ -z "$url" ]; then echo "The preview comment has no pr-${PR} link; Beta QA skipped." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+              if [ -z "$url" ]; then echo "The preview comment has no pr-${PR} link; Beta QA skipped." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi  # the last step fails the check
               echo "url=$url" >> "$GITHUB_OUTPUT"; echo "Preview: $url"; exit 0
             fi
             sleep 10
@@ -148,7 +150,7 @@ jobs:
           {
             echo "<!-- beta-qa -->"
             echo "### Beta QA for ${SHA:0:7}"
-            if [ -z "$URL" ]; then echo "⚠️ **Beta QA skipped:** no preview link for this commit after 10 minutes. Check the Preview run, then re-run this job."
+            if [ -z "$URL" ]; then echo "❌ **Beta QA skipped, which counts as a fail:** no preview link for this commit after 10 minutes. Check the Preview run, then re-run this job."
             elif [ -f "$OUT/summary.md" ]; then cat "$OUT/summary.md"; else echo "❌ **Beta QA did not finish.** See the run log."; fi
             echo
             if [ -n "$URL" ]; then echo "Screenshots: ${SHOTS:-none} (zip, kept 14 days, needs a GitHub sign-in) · [Run log]($RUN)"; else echo "[Run log]($RUN)"; fi
@@ -157,10 +159,16 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- beta-qa -->")))] | last | .id // ""')
           if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@qa-comment.md >/dev/null
           else gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@qa-comment.md >/dev/null; fi
-      - name: Fail the check when Beta QA failed
-        if: steps.qa.outcome == 'failure'
+      # A skipped Beta QA counts as a fail (JY, 10 Dec 2026): no preview link, Playwright not installed or the script
+      # not run all leave the check red, so a PR can never merge on a green check that tested nothing.
+      - name: Fail the check unless Beta QA ran and passed
+        if: always()
+        env:
+          QA: ${{ steps.qa.outcome }}
         run: |
-          echo "Beta QA found a problem: see the results comment on the PR and the screenshots."
+          if [ "$QA" = "success" ]; then exit 0; fi
+          if [ "$QA" = "failure" ]; then echo "Beta QA found a problem: see the results comment on the PR and the screenshots."
+          else echo "Beta QA did not run (step outcome: ${QA:-not reached}). A skipped Beta QA counts as a fail: fix the preview or the run, then re-run this job."; fi
           exit 1
 
   # Live deploy: from main only, after the tests pass. Automatic when a merge changes the backend (app/appscript/)
