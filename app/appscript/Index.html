@@ -6466,6 +6466,25 @@ function startApp(DATA) {
     'Amsterdam': 'Netherlands', 'Lisbon': 'Portugal', 'Porto': 'Portugal', 'Prague': 'Czechia', 'Vienna': 'Austria', 'Salzburg': 'Austria',
     'Los Angeles': 'USA (West Coast)', 'San Francisco': 'USA (West Coast)', 'Seattle': 'USA (West Coast)', 'New York': 'USA (East Coast)', 'Boston': 'USA (East Coast)', 'Orlando': 'USA (East Coast)'
   };
+  /* Any place, not only the list (JY 10 Dec 2026: "Niigata and its surrounds" came up empty): the capitalised names in
+     what they wrote, for the backend to look up on Google (findPlace). Labels ("Food:"), months, days and words that
+     start a sentence are left out. Up to 3, in their order. */
+  var ST_NOT_PLACE = /^(I|I'm|I’m|We|We're|My|Our|Us|The|A|An|And|Or|But|So|Also|Then|Maybe|Ideally|Please|Hi|Hello|Thanks|What|What's|What’s|When|Where|Who|Who's|Who’s|Why|How|Any|Some|Somewhere|Something|Anywhere|Trip|Holiday|Holidays|Vacation|Flying|Fly|Going|Go|Heading|Visiting|Visit|Travelling|Traveling|Travel|Thinking|Planning|Plan|Looking|Taking|Staying|Spending|Exploring|Explore|See|Seeing|Eat|Eating|Shopping|Day|Days|Night|Nights|Week|Weeks|Month|Months|Food|Pace|Must|Must-dos|Already|Budget|Notes|Hotel|Hotels|Flight|Flights|Breakfast|Lunch|Dinner|Snack|Road|Drive|Car|Train|Kids|Family|Friends|Wife|Husband|Mum|Dad|Love|Like|Likes|Want|Need|No|Not|Yes|OK|Ok|Relaxed|Balanced|Packed|Local|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Christmas|Easter|CNY|New|Year)$/;
+  function stPlaceNames(text) {
+    var t = String(text || '').slice(0, 1500), out = [], re = /[A-Z][A-Za-zÀ-ÿ'’-]+(?:[ \t]+[A-Z][A-Za-zÀ-ÿ'’-]+)*/g, m;
+    var lands = Object.keys(ST_COUNTRIES).map(function (k) { return k.replace(/ \(.*\)$/, '').toLowerCase(); });
+    while ((m = re.exec(t)) && out.length < 3) {
+      if (/^\s*[:(]/.test(t.slice(m.index + m[0].length))) continue;  // a label: "Food:", "Pace (relaxed…):"
+      if (/\b(from|out of|leaving|via)\s*$/i.test(t.slice(Math.max(0, m.index - 12), m.index))) continue;  // where they leave from
+      var w = m[0].split(/[ \t]+/);
+      while (w.length && ST_NOT_PLACE.test(w[0])) w.shift();
+      while (w.length && ST_NOT_PLACE.test(w[w.length - 1])) w.pop();
+      var name = w.join(' ');
+      if (name.length < 3 || lands.indexOf(name.toLowerCase()) > -1 || out.indexOf(name) > -1) continue;
+      out.push(name);
+    }
+    return out;
+  }
   /* The first place named in some text: a known city with its country, else a country (JY 10 Dec 2026: typing Tokyo
      should fill in Japan). {name, country} or {} when nothing is known. */
   function stPlaceIn(text) {
@@ -6541,15 +6560,17 @@ function startApp(DATA) {
     }
     // no fixed dates, but a month and maybe a length ("in March, about 5 days"): Roughly
     if (!out.start) {
+      // "what's a good time to go", "not sure when": the draft picks the month too (JY 10 Dec 2026)
+      if (/\b(good|best|ideal|right)\s+(time|month|season)\b|\bwhen\s+(should|is\s+(the\s+)?best|to\s+go)\b|\bnot\s+sure\s+when\b|\bany\s*time\b|\bflexible\b/i.test(t)) out.month = 'best';
       var mm = new RegExp('\\b' + M + '\\b(?:\\s+(20\\d\\d))?', 'i').exec(t);
       if (mm) {
         var mo = mon(mm[1]), yr = +mm[2] || +today.slice(0, 4);
         if (!mm[2] && yr + '-' + ('0' + mo).slice(-2) < today.slice(0, 7)) yr++;
-        out.month = yr + '-' + ('0' + mo).slice(-2);
+        if (out.month !== 'best') out.month = yr + '-' + ('0' + mo).slice(-2);
       }
       var lm2;
       if ((lm2 = /\b(\d{1,2})\s*D\s*(\d{1,2})\s*N\b/i.exec(t))) out.days = +lm2[1];
-      else if ((lm2 = /\b(\d{1,2})[ \t-]*days?\b/i.exec(t))) out.days = +lm2[1];
+      else if ((lm2 = /\b(?:\d{1,2}[ \t]*(?:-|–|to)[ \t]*)?(\d{1,2})[ \t-]*days?\b/i.exec(t))) out.days = +lm2[1];
       else if ((lm2 = /\b(\d{1,2})[ \t-]*nights?\b/i.exec(t))) out.days = +lm2[1] + 1;
       else if ((lm2 = /\b(a|one|1|two|2)[ \t-]*weeks?\b/i.exec(t))) out.days = /two|2/i.test(lm2[1]) ? 14 : 7;
       if (out.days && (out.days < 1 || out.days > 31)) delete out.days;
@@ -6571,6 +6592,8 @@ function startApp(DATA) {
     if (got.indexOf('country') > -1) st.countries = g.countries || null;
     if (!st.start && (g.month || g.days)) { st.when = 'rough'; if (g.month && !st.rmonth) { st.rmonth = g.month; got.push('month'); } if (g.days) st.days = g.days; }
     if (got.indexOf('country') > -1) st.countryAuto = true;
+    // no known city: look the names they wrote up on Google (stFindPlace), the list is only the fast path
+    st.lookup = !st.name ? stPlaceNames(text) : [];
     st.gleaned = got.length ? 'We filled in what you told us. Check it and change anything that\'s off.' :
       st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' :
       String(st.plan || '').trim() ? 'Add where and when here. The rest of what you wrote goes to the draft.' : '';
@@ -6599,14 +6622,15 @@ function startApp(DATA) {
   // Roughly (JY 10 Dec 2026): a month and a length when the dates aren't fixed. The trip starts on the 1st (or today) for
   // that many days; a draft then picks the best days in that month and the trip moves to them (Draft dates = rough).
   var ST_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  function stMonthText(ym) { return ym ? ST_MONTHS[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) : ''; }
+  function stMonthText(ym) { return ym === 'best' ? 'Best time to go' : ym ? ST_MONTHS[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) : ''; }
   function stMonths() {
     var t = localDay(), y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7)), out = [];
     for (var i = 0; i < 18; i++) { out.push(y + '-' + ('0' + m).slice(-2)); m++; if (m > 12) { m = 1; y++; } }
     return out;
   }
   function stRoughDates() {
-    var first = st.rmonth + '-01', t = localDay(), a = first < t ? t : first;
+    // best time: a placeholder in two months' time; the draft picks the real dates and the trip moves to them
+    var first = st.rmonth === 'best' ? new Date(Date.parse(localDay()) + 60 * 86400000).toISOString().slice(0, 8) + '01' : st.rmonth + '-01', t = localDay(), a = first < t ? t : first;
     return { start: a, end: new Date(Date.parse(a) + (st.days - 1) * 86400000).toISOString().slice(0, 10) };
   }
   function stWhenText() { return st.when === 'rough' ? stMonthText(st.rmonth) + ', about ' + st.days + (st.days === 1 ? ' day' : ' days') : fmtRange(st.start, st.end); }
@@ -6628,7 +6652,7 @@ function startApp(DATA) {
       if (!st.country) return 'Pick the country.';
       if (st.country === 'Other' && !/^[A-Za-z]{3}$/.test(st.local)) return 'Type the local currency as 3 letters, like JPY.';
       if (st.when === 'rough') {
-        if (!/^\d{4}-\d{2}$/.test(st.rmonth)) return 'Pick the month you\'re thinking of.';
+        if (!/^\d{4}-\d{2}$/.test(st.rmonth) && !(st.rmonth === 'best' && st.door === 'upload')) return 'Pick the month you\'re thinking of.';
         if (!(st.days >= 1 && st.days <= 31)) return 'Trips can be 1 to 31 days.';
       } else {
         if (!st.start || !st.end) return 'Pick the first and last day, or tap Roughly.';
@@ -6676,7 +6700,7 @@ function startApp(DATA) {
   function stSugHtml() {
     if (!st.r.suggest || st.door !== 'upload') return '';
     var s = st.sug;
-    if (!s) return st.name ? '' : '<div class="st-sug"><b>Not sure where yet?</b><p class="hint">We\'ll suggest three places that fit what you told us. It takes a few minutes, and you can carry on meanwhile.</p>' +
+    if (!s) return st.name || st.finding ? '' : '<div class="st-sug"><b>Not sure where yet?</b><p class="hint">We\'ll suggest three places that fit what you told us. It takes a few minutes, and you can carry on meanwhile.</p>' +
       '<button type="button" class="btn" data-st-sug>Help me choose</button></div>';
     if (s.status === 'asking' || s.status === 'thinking') return '<div class="st-sug" role="status"><b>Finding three places for you…</b><p class="hint">This takes a few minutes. They\'ll show here when they\'re ready, so carry on with the dates.</p></div>';
     if (s.status !== 'done') return '<div class="st-sug"><b>' + esc(s.msg || 'We couldn\'t find suggestions this time.') + '</b>' +
@@ -6727,6 +6751,38 @@ function startApp(DATA) {
     var k = String(country || '').toLowerCase();
     return Object.keys(ST_COUNTRIES).filter(function (x) { return x.toLowerCase() === k || x.toLowerCase().indexOf(k + ' (') === 0; })[0] || '';
   }
+  /* Any place on Earth (JY 10 Dec 2026): the names from stPlaceNames go to findPlace (Google Places on the backend); the
+     first real place fills in Where to and the country, unless the person has typed their own by then. */
+  var ST_REGION = { Indonesia: function (p) { return p.lng > 114 ? 'Indonesia (Bali)' : 'Indonesia (Batam, Jakarta)'; },
+    Australia: function (p) { return p.lng < 129 ? 'Australia (Perth)' : /queensland/i.test(p.admin || '') ? 'Australia (Brisbane)' : 'Australia (Sydney, Melbourne)'; },
+    'United States': function (p) { return p.lng < -100 ? 'USA (West Coast)' : 'USA (East Coast)'; } };
+  function stCountryKey(p) {
+    var c = String(p.country || '');
+    if (ST_REGION[c]) return ST_REGION[c](p);
+    if (c === 'Türkiye') c = 'Turkey';
+    if (c === 'Czech Republic') c = 'Czechia';
+    return ST_COUNTRIES[c] ? c : '';
+  }
+  function stFindPlace() {
+    var names = st.lookup || [];
+    if (!names.length || st.name) { st.finding = ''; return; }
+    st.finding = names[0];
+    callServer('findPlace', [SESSION, JSON.stringify(names)], function (json) {
+      var p = JSON.parse(json) || {}, on = document.getElementById('st') && stV() === 'trip';
+      if (on) stRead();  // keep anything typed meanwhile, before filling in
+      st.finding = '';
+      if (p.name && !st.name) {
+        st.name = p.name;
+        var k = stCountryKey(p);
+        if (!st.country || st.countryAuto) {
+          if (k) { st.country = k; st.countryAuto = true; }
+          else if (p.country) { st.country = 'Other'; st.countryAuto = true; st.otherNote = p.country; }
+        }
+        st.gleaned = 'We filled in what you told us. Check it and change anything that\'s off.';
+      }
+      if (on) stDraw();
+    }, function () { st.finding = ''; stRedrawTrip(); });
+  }
   function stDraw() {
     var r = st.r, h = '', c = stCountry();
     // drafts on: Start a trip opens on Tell us about your trip (step 0 is only the button for the blank door)
@@ -6750,11 +6806,13 @@ function startApp(DATA) {
       h += '<form class="section gate newtrip' + (top ? ' st-tell' : '') + '" id="st" novalidate>' + (top || stV() === 'saves' ? '' : '<p class="st-step">Step ' + stNum() + '</p>');
       if (stV() === 'trip') {
         h += '<h3>The trip</h3>' + (st.gleaned ? '<p class="hint">' + esc(st.gleaned) + '</p>' : '') + stSugHtml() +
+          (st.finding ? '<p class="hint" role="status">Looking up ' + esc(st.finding) + '…</p>' : '') +
           '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="60" autocomplete="off" value="' + esc(st.name) + '">' +
           '<label class="st-l" for="st-c">Country</label><select id="st-c" name="country"><option value="">Pick one</option>' +
           Object.keys(ST_COUNTRIES).concat(['Other']).map(function (k) { return '<option' + (k === st.country ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
           (st.country === 'Other' ? '<div class="row2"><input name="local" placeholder="Currency, e.g. JPY" maxlength="3" value="' + esc(st.local) + '" aria-label="Local currency">' +
-            '<input name="tz" placeholder="Time zone, e.g. Asia/Tokyo" value="' + esc(st.tz) + '" aria-label="Time zone"></div>' :
+            '<input name="tz" placeholder="Time zone, e.g. Asia/Tokyo" value="' + esc(st.tz) + '" aria-label="Time zone"></div>' +
+            (st.otherNote ? '<p class="hint">' + esc(st.name) + ' is in ' + esc(st.otherNote) + '. Add its currency and time zone.</p>' : '') :
             '<p class="hint" id="st-cur">' + (c ? stCurText(c) : '') + '</p>') +
           // places in more than one country: money and times follow the first; they can switch it above
           (st.countries && st.countries.length > 1 && st.countries[0] === st.country ? '<p class="hint">Also in ' + esc(st.countries.slice(1).map(function (k) { return k.replace(/ \(.*\)$/, ''); }).join(' and ')) +
@@ -6763,11 +6821,13 @@ function startApp(DATA) {
             '<button type="button" data-st-when="exact" aria-pressed="' + (st.when !== 'rough') + '">Exact dates</button>' +
             '<button type="button" data-st-when="rough" aria-pressed="' + (st.when === 'rough') + '">Roughly</button></div>' +
           (st.when === 'rough' ?
-            '<div class="row2"><label class="st-l">Month<select name="rmonth"><option value="">Pick one</option>' + stMonths().map(function (ym) {
+            '<div class="row2"><label class="st-l">Month<select name="rmonth"><option value="">Pick one</option>' +
+              (st.door === 'upload' ? '<option value="best"' + (st.rmonth === 'best' ? ' selected' : '') + '>Best time</option>' : '') + stMonths().map(function (ym) {
               return '<option value="' + ym + '"' + (ym === st.rmonth ? ' selected' : '') + '>' + esc(stMonthText(ym)) + '</option>'; }).join('') + '</select></label>' +
             '<div class="st-l">How long<div class="st-days"><button type="button" data-st-days="-1" aria-label="One day less">−</button><b>' + st.days + (st.days === 1 ? ' day' : ' days') + '</b>' +
             '<button type="button" data-st-days="1" aria-label="One day more">+</button></div></div></div>' +
-            '<p class="hint">' + (st.door === 'upload' ? 'We\'ll pick the best days in that month for the weather and flights. You can change them any time.' :
+            '<p class="hint">' + (st.door === 'upload' ? (st.rmonth === 'best' ? 'We\'ll pick the best time to go for the weather and what\'s on, and say why. You can change the dates any time.' :
+              'We\'ll pick the best days in that month for the weather and flights. You can change them any time.') :
               'The trip starts on the 1st for now. Change the dates in Manage once you know them.') + '</p>' :
           // the last day can't be before the first, and its picker opens on the first day's month (JY 10 Dec 2026)
           '<div class="row2"><label class="st-l">First day<input name="start" type="date" min="' + localDay() + '" value="' + esc(st.start) + '"></label>' +
@@ -6922,7 +6982,7 @@ function startApp(DATA) {
       callServer('readPlan', [SESSION, rf], function (json) { done(JSON.parse(json).text); }, function () { done(''); });
       return;
     }
-    if (stV() === 'upload') stGlean();
+    if (stV() === 'upload') { stGlean(); stFindPlace(); }
     // after The trip: look for saves in that city or country once per destination (Welcome back, task 43 part 2)
     var svKey = st.name.toLowerCase() + '|' + st.country;
     if (stV() === 'trip' && st.svFor !== svKey) {

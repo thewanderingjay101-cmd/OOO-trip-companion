@@ -2518,5 +2518,33 @@ function tripsSheet(world, withOrganiser) {
   check(b.status === 'failed' && res(api('getSuggestions', [tok2, b.id])).status === 'failed', 'a task that can\'t start says so, and the page offers Try again');
 }
 
+// 34. Where to from any place (findPlace, JY 10 Dec 2026): Google Places when the page's list doesn't know the name
+{
+  const w = makeWorld({ APP_ENV: 'test' });
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  const tok = w.ctx.newSession_('organiser@example.com', 'x');
+  const asked = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    const q = JSON.parse(o.payload).textQuery; asked.push(q);
+    const places = q === 'Niigata' ? [{ displayName: { text: 'Niigata' }, types: ['locality', 'political'], location: { latitude: 37.9, longitude: 139.0 },
+      addressComponents: [{ longText: 'Niigata', types: ['administrative_area_level_1', 'political'] }, { longText: 'Japan', types: ['country', 'political'] }] }] :
+      q === 'Ramen Bar' ? [{ displayName: { text: 'Ramen Bar Tokyo' }, types: ['restaurant', 'food'], addressComponents: [] }] : [];
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ places }) };
+  } };
+  check(JSON.stringify(res(api('findPlace', [tok, '["Niigata"]']))) === '{}' && asked.length === 0, 'off (nothing asked) until PLACES_API_KEY is set');
+  w.props.PLACES_API_KEY = 'k';
+  const p = res(api('findPlace', [tok, '["Ramen Bar","Niigata"]']));
+  check(p.name === 'Niigata' && p.country === 'Japan' && p.admin === 'Niigata' && p.lng === 139, 'a business is skipped, the first real place is used: ' + JSON.stringify(p));
+  res(api('findPlace', [tok, '["Niigata"]']));
+  check(asked.length === 2, 'the same name is not looked up twice (cached)');
+  check(JSON.stringify(res(api('findPlace', [tok, '["Atlantis"]']))) === '{}', 'nothing found: nothing filled');
+  check(api('findPlace', ['nope', '["Niigata"]']).error === 'signin', 'signed in only');
+  check(w.ctx.cleanRough_({ month: 'best', days: 12 }).month === 'best' && !w.ctx.cleanRough_({ month: 'soon', days: 12 }), 'rough dates can be "best time to go"');
+  check(/Dates are open: they asked when is a good time to go, for about 12 days/.test(w.ctx.roughText_({ month: 'best', days: 12 })), 'and the draft task is told to pick the dates in the next 12 months');
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

@@ -53,6 +53,16 @@ g = ctx.glean('Seoul 4 nights', T);
 check(!g.month && g.days === 5 && g.name === 'Seoul', 'a length alone: ' + g.days + ' days, no month');
 g = ctx.glean('Osaka 3 to 6 March 2027', T);
 check(g.start === '2027-03-03' && !g.month && !g.days, 'exact dates win over Roughly');
+// Any place, not only the list (JY 10 Dec 2026): the names to look up, and "what's a good time to go"
+const JY = 'Niigata and its surrounds. 10-12 days. What’s a good time to go\nFood: local favourites\nPace (relaxed, balanced or packed): balanced but no start before 9.30am \n\nIdeally road trip';
+g = ctx.glean(JY, T);
+const names = vm.runInContext('stPlaceNames', ctx);
+check(!g.name && JSON.stringify(names(JY)) === '["Niigata"]', 'a place not on the list is looked up; labels and sentence words are not: ' + JSON.stringify(names(JY)));
+check(g.month === 'best' && g.days === 12 && !g.start, '"what\'s a good time to go" and "10-12 days": best time, 12 days: ' + g.month + ', ' + g.days);
+check(JSON.stringify(names('Flying from Singapore to Hakuba Valley with the kids in Feb')) === '["Hakuba Valley"]', 'where they leave from and months are not looked up: ' + JSON.stringify(names('Flying from Singapore to Hakuba Valley with the kids in Feb')));
+check(JSON.stringify(names('We want Japan, maybe Shirakawa-go and Gokayama')) === '["Shirakawa-go","Gokayama"]', 'country names are left out, the rest in order: ' + JSON.stringify(names('We want Japan, maybe Shirakawa-go and Gokayama')));
+g = ctx.glean('Tokyo in May, about a week', T);
+check(g.month === '2027-05' && g.days === 7, 'a month named still wins: ' + g.month);
 const pl = vm.runInContext('stPlaceIn', ctx);
 check(pl('tokyo').country === 'Japan' && pl('Hakone').country === 'Japan' && pl('Brisbane').country === 'Australia (Brisbane)' && !pl('Atlantis').country, 'a city typed in Where to gives its country');
 g = ctx.glean('Siem Reap 3 days then Bangkok, Hoi An after', T);
