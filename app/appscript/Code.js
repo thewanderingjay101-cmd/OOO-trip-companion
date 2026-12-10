@@ -276,6 +276,12 @@ var API_FNS = {
   getInbox: function (a) { return getInbox(a[0], a[1], a[2]); },
   // Claude spend page for admins (Spend.js, task 40)
   getSpend: function (a) { return getSpend(a[0]); },
+  // Ops portal staff check (Staff.js, task 67)
+  staffMe: function (a) { return staffMe(a[0]); },
+  opsToday: function (a) { return opsToday(a[0]); },
+  opsCase: function (a) { return opsCase(a[0], a[1]); },
+  opsPerson: function (a) { return opsPerson(a[0], a[1]); },
+  opsSearch: function (a) { return opsSearch(a[0], a[1]); },
   // "Not right?" on a finished request (Feedback.js)
   flagRequest: function (a) { return flagRequest(a[0], a[1], a[2], a[3], a[4]); },
   postInbox: function (a) { return postInbox(a[0], a[1], a[2], a[3], a[4]); },
@@ -357,7 +363,7 @@ var API_FNS = {
 var API_ERRORS = ['needpin', 'wrong', 'locked', 'setup', 'busy', 'empty', 'closed'];
 // newer error codes are matched exactly (the message is the code), so a Google error that merely contains the word isn't hidden
 var API_CODES = ['lockedlong', 'signin', 'nomember', 'notrips', 'demo', 'notorganiser', 'bademail', 'badcode', 'codeexpired', 'toomany', 'codelimit', 'badicon',
-  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'badname', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin',
+  'mailcap', 'taken', 'self', 'notemplate', 'badtrip', 'notallowed', 'creditsoff', 'badpeople', 'badname', 'toomanygroups', 'pintaken', 'badpin', 'inuse', 'nocredits', 'badpack', 'badgift', 'nothing', 'paysim', 'askoff', 'askfree', 'viewonly', 'onalready', 'sheetrow', 'notadmin', 'notstaff',
   'giftfree', 'toolong', 'signupbusy', 'askbusy', 'readoff', 'badfile', 'toobig', 'draft', 'draftoff', 'badvalue', 'suggestoff',
   'badcategory', 'takencategory', 'toomanycategories', 'nolayout', 'nosheet',
   'pkbad', 'pkexpired', 'pkunknown', 'pkcheck', 'pkmany'];  // credit abuse review 26 Nov 2026; expense categories 7 Dec 2026; passkeys 9 Dec 2026

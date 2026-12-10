@@ -1,0 +1,45 @@
+# Ops portal (task 67): type-checks, tests and builds portal/ (React + TypeScript), and fails if the committed build
+# in beta/ops/ doesn't match a fresh one. Runs only when the portal, shared/ or its build changes (Actions minutes).
+# See README "Ops portal".
+name: Portal
+
+on:
+  pull_request:
+    paths: ['portal/**', 'shared/**', 'beta/ops/**', '.github/workflows/portal.yml']
+  push:
+    branches: [main]
+    paths: ['portal/**', 'shared/**', 'beta/ops/**', '.github/workflows/portal.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portal-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  portal:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Type check (tsc, strict)
+        run: npm run typecheck
+      - name: Tests (self-fix rules, queue, spend checks, case summary)
+        run: npm test
+      - name: Build matches the committed beta/ops/
+        run: |
+          npx vite build
+          if ! git diff --quiet -- ../beta/ops || [ -n "$(git status --porcelain -- ../beta/ops)" ]; then
+            git status --short -- ../beta/ops
+            echo "::error::beta/ops/ is out of date: run 'npm run build' in portal/ and commit beta/ops/"
+            exit 1
+          fi

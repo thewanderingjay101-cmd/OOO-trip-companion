@@ -23,7 +23,7 @@ function spendNum_(v) { var n = Number(v); return isFinite(n) && v !== '' ? n : 
 function spendRow_(r, kind) {
   var rows = String(r.Row != null && kind === 'question' ? r.Row : r.Rows || '').split(',').filter(function (x) { return String(x).trim(); }).length;
   return {
-    kind: kind, time: String(r.Time || ''), trip: String(r.Trip || ''), status: String(r.Status || ''),
+    kind: kind, id: String(r.Run || r.Ask || ''), time: String(r.Time || ''), trip: String(r.Trip || ''), status: String(r.Status || ''),
     // who started it (admins only see this page): the signed-in email, else the name a PIN phone sent under
     email: normEmail_(r.Email), name: String(r.Name || '').slice(0, 40),
     credits: Number(r.Credits) || 0, rows: rows, session: /^https:\/\/claude\.ai\//.test(String(r.Session || '')) ? String(r.Session) : '',

@@ -18,3 +18,5 @@ README.md
 *.py
 *.md
 .gitignore
+portal
+shared
