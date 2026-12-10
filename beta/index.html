@@ -356,7 +356,7 @@ button.bfly { width: 100%; background: none; border: 0; font: inherit; color: in
 .wxd .at { font-size: 10px; font-weight: 600; max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
 .wxd.today .at { color: inherit; }
 .wxd.done { background: transparent; border: 1.5px solid var(--line); color: var(--ink-3); }
-.wx-pick { position: relative; display: inline-flex; align-items: center; gap: 4px; background: var(--chip); color: var(--on-chip); border-radius: 999px; padding: 0 10px 0 12px; min-height: 32px; font-size: 13px; font-weight: 600; }
+.wx-pick { position: relative; display: inline-flex; white-space: nowrap; align-items: center; gap: 4px; background: var(--chip); color: var(--on-chip); border-radius: 999px; padding: 0 10px 0 12px; min-height: 32px; font-size: 13px; font-weight: 600; }
 .wx-pick select { appearance: none; -webkit-appearance: none; field-sizing: content; background: none; border: 0; font: inherit; color: inherit; padding: 6px 0; margin: 0; cursor: pointer; }
 .wx-pick select:focus-visible { outline: none; }
 .wx-pick:focus-within { box-shadow: 0 0 0 2px var(--accent); }
@@ -2032,7 +2032,7 @@ function startApp(DATA) {
     h += '<section class="section ov">';
     h += '<div class="ov-top">' + window.TRIPICON({ key: META.key, name: META.name, place: META.place, icon: state.tripIcon || '' }) +
       '<div><div class="ov-head">' + esc(head || META.name) + '</div><div class="ov-sub">' + esc(first && last ? rangeText(first.date, last.date) : '') +
-      (state.wx && state.wx.loc ? ' · ' + esc(state.wx.loc) : META.place ? ' · ' + esc(META.place) : '') + '</div></div></div>';
+      (state.wx && state.wx.loc ? ' · ' + esc(state.wx.stops ? state.wx.loc : state.wx.city || state.wx.loc) : META.place ? ' · ' + esc(META.place) : '') + '</div></div></div>';
     h += '<div class="ov-chips"><span>' + days.length + (days.length === 1 ? ' day' : ' days') + ' · ' + n + (n === 1 ? ' night' : ' nights') + '</span>' +
       (T.hotels.length ? '<span>' + T.hotels.length + (T.hotels.length === 1 ? ' hotel' : ' hotels') + '</span>' : '') +
       (cars ? '<span>' + cars + (cars === 1 ? ' car' : ' cars') + '</span>' : '') + '</div>';
@@ -2081,6 +2081,19 @@ function startApp(DATA) {
   }
   // letters only, no accents: "Đà Nẵng" and "Da Nang" both give "danang"
   function wxNorm(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z]/g, ''); }
+  /* The city an area belongs to (JY 10 Dec 2026: "An Hai, Danang"), from the place search's admin levels: its district
+     or county when that is a city ("Thành phố Hội An", "Kobe Shi", "Kota Batam"), else its province or prefecture when
+     that is a city ("Da Nang City") or the area is part of a bigger place (Shinjuku is part of Tokyo). '' when the place
+     is a city in its own right (Hoi An, Kobe, Osaka) or nothing says which city it is in. */
+  var WX_CITY_RE = /^(?:thành phố|thanh pho|city of|kota)\s+(.+)$|^(.+?)(?:\s+city|[\s-]+shi|[\s-]+si)$/i;
+  function wxCityOf(x) {
+    var me = wxNorm(x.name);
+    function city(a) { var m = WX_CITY_RE.exec(String(a || '').replace(/\s*\([^)]*\)/g, '').trim()); return m ? (m[1] || m[2]).trim() : ''; }
+    var c = city(x.admin2) || city(x.admin1) || (x.feature_code === 'PPLX' && wxNorm(x.admin1) !== me ? String(x.admin1 || '') : '');
+    return c && wxNorm(c) !== me ? c : '';
+  }
+  // what the Weather section calls a place: "An Hải, Da Nang", or "Hoi An" for a city in its own right
+  function wxLabel(s) { return s.city ? s.loc + ', ' + s.city : s.loc; }
   function wxFind(cands) {
     var place = wxNorm(META.place);
     function next(i) {
@@ -2098,7 +2111,7 @@ function startApp(DATA) {
             v = wxNorm(v); return v && (v.indexOf(place) > -1 || place.indexOf(v) > -1);
           });
         }).sort(function (a, b) { return (b.population || 0) - (a.population || 0); })[0];
-        return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude } : next(i + 1);
+        return hit ? { name: hit.name, city: wxCityOf(hit), lat: hit.latitude, lon: hit.longitude } : next(i + 1);
       }, function () { return next(i + 1); });
     }
     return next(0);
@@ -2139,7 +2152,7 @@ function startApp(DATA) {
           if (region && String(x.timezone || '').split('/')[0] === region) return true;
           return !!place && [x.country, x.admin1, x.name].some(function (v) { v = wxNorm(v); return v && (v.indexOf(place) > -1 || place.indexOf(v) > -1); });
         }).sort(function (a, b) { return (b.population || 0) - (a.population || 0); })[0];
-        return hit ? { name: hit.name, lat: hit.latitude, lon: hit.longitude, tz: hit.timezone || TZ, country: hit.country || '' } : next(i + 1);
+        return hit ? { name: hit.name, city: wxCityOf(hit), lat: hit.latitude, lon: hit.longitude, tz: hit.timezone || TZ, country: hit.country || '' } : next(i + 1);
       }, function () { return next(i + 1); });
     }
     return next(0);
@@ -2224,7 +2237,7 @@ function startApp(DATA) {
       stays.forEach(function (s, j) {
         var w = ws[j], last = out[out.length - 1];
         if (last && wxNorm(last.name) === wxNorm(w.name)) { last.to = s.to; return; }
-        out.push({ name: w.name, lat: w.lat, lon: w.lon, tz: w.tz, country: w.country, from: s.from, to: s.to });
+        out.push({ name: w.name, city: w.city || '', lat: w.lat, lon: w.lon, tz: w.tz, country: w.country, from: s.from, to: s.to });
       });
       return out.length > 1 ? out : null;
     });
@@ -2361,7 +2374,7 @@ function startApp(DATA) {
     var first = days[0].date, last = days[days.length - 1].date, today = tokyoToday(), past = today > last;
     var stays = wxStays(), towns = wxDayTowns();
     // the plan's towns are part of the signature, so naming a new town in the plan looks the cities up again
-    var sig = 'v7|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',') + '|' + Object.keys(towns).sort().map(function (d) { return d.slice(5) + towns[d]; }).join(',');
+    var sig = 'v8|' + wxPlaces().join('|') + '|' + stays.map(function (s) { return s.from; }).join(',') + '|' + Object.keys(towns).sort().map(function (d) { return d.slice(5) + towns[d]; }).join(',');
     var c = null; try { c = JSON.parse(store(SK + 'wx') || 'null'); } catch (e) {}
     if (c && (!c.days || c.sig !== sig || c.end !== last || c.start !== first || !!c.past !== past)) c = null;
     // after the trip the weather it actually had is kept for good once the archive has every day
@@ -2380,10 +2393,10 @@ function startApp(DATA) {
         if (!w) return null;
         var base = [{ name: w.name, lat: w.lat, lon: w.lon, tz: TZ, from: first, to: last }];
         if (past) return wxPast(w, first, last, today, TZ).then(function (r) {
-          return r && { at: Date.now(), sig: sig, start: first, end: last, past: 1, fixed: r.fixed || 0, loc: w.name, days: r.days };
+          return r && { at: Date.now(), sig: sig, start: first, end: last, past: 1, fixed: r.fixed || 0, loc: w.name, city: w.city || '', days: r.days };
         }).then(function (W) { return wxWithTrips(W, base, today, past, sig); });
         return wxTrip(w, first, last, today, TZ).then(function (r) {
-          return r && { at: Date.now(), day: today, sig: sig, start: first, end: last, loc: w.name, upd: r.upd, days: r.days };
+          return r && { at: Date.now(), day: today, sig: sig, start: first, end: last, loc: w.name, city: w.city || '', upd: r.upd, days: r.days };
         }).then(function (W) { return wxWithTrips(W, base, today, past, sig); });
       });
     }).then(function (wx) {
@@ -2410,12 +2423,12 @@ function startApp(DATA) {
         var r = rs[i] || { days: [] };
         if (r.upd) upd = r.upd;
         all = all.concat(r.days);
-        var o = { loc: s.name, tz: s.tz, country: s.country, from: s.from, to: s.to, days: r.days };
+        var o = { loc: s.name, city: s.city || '', tz: s.tz, country: s.country, from: s.from, to: s.to, days: r.days };
         if (r.gone) { o.past = 1; if (r.fixed) o.fixed = 1; }
         return o;
       });
       if (!all.length) return null;
-      var W = { at: Date.now(), sig: sig, start: first, end: last, loc: wxLocText(stops.map(function (s) { return s.name; })), days: all, stops: st };
+      var W = { at: Date.now(), sig: sig, start: first, end: last, loc: wxLocText(stops.map(function (s) { return s.city || s.name; })), days: all, stops: st };
       if (past) { W.past = 1; W.fixed = rs.every(function (r) { return r && r.fixed; }) ? 1 : 0; } else { W.upd = upd; W.day = today; }
       return W;
     });
@@ -2517,7 +2530,7 @@ function startApp(DATA) {
     return null;
   }
   // a stop's country and city, for the country tables (PLUGS, CURRENCIES, WX_OFFICIAL)
-  function stopText(s) { return ((s.country || '') + ' ' + (s.loc || '')).toLowerCase(); }
+  function stopText(s) { return ((s.country || '') + ' ' + (s.loc || '') + ' ' + (s.city || '')).toLowerCase(); }
   // the trip's stops when it has more than one city (from the weather lookup), else null
   function wxStopsNow() { var W = state.wx; return W && W.stops && W.stops.length > 1 ? W.stops : null; }
   // "16–20 Dec", "31 Dec – 3 Jan"
@@ -2548,7 +2561,7 @@ function startApp(DATA) {
     var today = tokyoToday(), list = [];
     ST.forEach(function (s) {
       var c = list.filter(function (x) { return wxNorm(x.loc) === wxNorm(s.loc); })[0];
-      if (!c) list.push(c = { loc: s.loc, tz: s.tz, country: s.country, from: s.from, to: s.to, stays: [], days: [], past: 1 });
+      if (!c) list.push(c = { loc: s.loc, city: s.city || '', tz: s.tz, country: s.country, from: s.from, to: s.to, stays: [], days: [], past: 1 });
       c.stays.push(s); c.days = c.days.concat(s.days || []); c.to = s.to;
       if (!s.past) c.past = 0;
     });
@@ -2571,17 +2584,17 @@ function startApp(DATA) {
     if (PK) {
       OW = officialWx(stopText(PK.s), PK.s.tz);
       right = PK.list.length > 1 ? '<label class="wx-pick"><select data-wxpick aria-label="City">' + PK.list.map(function (s) {
-        return '<option value="' + esc(s.loc) + '"' + (s === PK.s ? ' selected' : '') + '>' + esc(s.loc) + '</option>';
+        return '<option value="' + esc(s.loc) + '"' + (s === PK.s ? ' selected' : '') + '>' + esc(wxLabel(s)) + '</option>';
       }).join('') + '</select><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></label>' :
-        '<span class="hint" style="margin:0">' + esc(PK.s.loc) + '</span>';
+        '<span class="hint" style="margin:0">' + esc(wxLabel(PK.s)) + '</span>';
     } else {
       OW = officialWx();
-      right = '<span class="hint" style="margin:0">' + esc(W.loc) + '</span>';
+      right = '<span class="hint" style="margin:0">' + esc(W.stops ? W.loc : wxLabel(W)) + '</span>';
     }
     var V = { past: was, at: ds.some(function (x) { return x.at; }) }, ahead = ds.filter(function (x) { return !x.done; });
     return '<section class="section"><div class="sec-h"><h3>' + (was ? 'Weather on the trip' : 'Weather') + '</h3>' + right + '</div>' +
-      (PK ? '<p class="hint wx-when">' + esc(PK.s.loc) + ', ' + esc(cityDates(PK.s)) + '</p>' : '') +
-      (!ds.length ? '<p class="wx-tip">No weather for ' + esc(PK.s.loc) + ' right now. Try again later.</p></section>' :
+      (PK ? '<p class="hint wx-when">' + esc(wxLabel(PK.s)) + ' · ' + esc(cityDates(PK.s)) + '</p>' : '') +
+      (!ds.length ? '<p class="wx-tip">No weather for ' + esc(wxLabel(PK.s)) + ' right now. Try again later.</p></section>' :
       // a city the trip comes back to: a divider between its stays (a jump of more than a day)
       '<div class="wx" role="list">' + ds.map(function (x, i) { return (i && dayDiff(ds[i - 1].d, x.d) > 1 ? '<span class="wx-gap" aria-hidden="true"></span>' : '') + wxTile(x, V, today); }).join('') + '</div>' +
       '<p class="wx-tip">' + esc(was || !ahead.length ? wxPastTip(ds) : wxTip(ahead)) + '</p>' +
@@ -2689,7 +2702,7 @@ function startApp(DATA) {
   }
   function goodToKnowHtml() {
     // multi-city trips: the city picked in the Weather heading (JY 30 Nov 2026)
-    var rows = [], PK = wxPicked(), PS = PK && PK.s, where = PS ? PS.loc : META.place, ptz = PS ? PS.tz : TZ;
+    var rows = [], PK = wxPicked(), PS = PK && PK.s, where = PS ? PS.city || PS.loc : META.place, ptz = PS ? PS.tz : TZ;
     var txt = PS ? stopText(PS) : ((META.place || '') + ' ' + (META.name || '')).toLowerCase();
     try {
       var now = new Date(), d = new Date();
@@ -2723,7 +2736,7 @@ function startApp(DATA) {
       break;
     }
     if (!rows.length) return '';
-    return '<section class="section">' + (PS ? '<div class="sec-h"><h3>Good to know</h3><span class="hint" style="margin:0">' + esc(PS.loc) + '</span></div>' : '<h3>Good to know</h3>') +
+    return '<section class="section">' + (PS ? '<div class="sec-h"><h3>Good to know</h3><span class="hint" style="margin:0">' + esc(PS.city || PS.loc) + '</span></div>' : '<h3>Good to know</h3>') +
       '<div class="gtk">' + rows.map(function (r) {
       return '<div class="gtk-row"><span class="i" aria-hidden="true">' + r[0] + '</span><span>' + r[1] + '</span></div>';
     }).join('') + '</div></section>';
