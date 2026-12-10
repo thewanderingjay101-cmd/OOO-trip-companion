@@ -44,6 +44,15 @@ g = ctx.glean('Flying from Singapore to Batam on 12 Dec', T);
 check(g.name === 'Batam' && /^Indonesia/.test(g.country), 'where they leave from does not count: ' + g.name);
 g = ctx.glean('Lunch 12 to 2 pm, Dec 12 - 14 Osaka', T);
 check(g.start === '2026-12-12' && g.end === '2026-12-14', 'times are not read as dates: ' + g.start + ' to ' + g.end);
+// No fixed dates yet (JY 10 Dec 2026): a month and a length give Roughly
+g = ctx.glean('Japan in March, about 5 days, food and onsen', T);
+check(!g.start && g.month === '2027-03' && g.days === 5, 'a month and a length, no dates: ' + g.month + ', ' + g.days + ' days');
+g = ctx.glean('Somewhere warm in December 2026 for a week', T);
+check(g.month === '2026-12' && g.days === 7, 'a month with its year, and a week: ' + g.month + ', ' + g.days);
+g = ctx.glean('Seoul 4 nights', T);
+check(!g.month && g.days === 5 && g.name === 'Seoul', 'a length alone: ' + g.days + ' days, no month');
+g = ctx.glean('Osaka 3 to 6 March 2027', T);
+check(g.start === '2027-03-03' && !g.month && !g.days, 'exact dates win over Roughly');
 const pl = vm.runInContext('stPlaceIn', ctx);
 check(pl('tokyo').country === 'Japan' && pl('Hakone').country === 'Japan' && pl('Brisbane').country === 'Australia (Brisbane)' && !pl('Atlantis').country, 'a city typed in Where to gives its country');
 g = ctx.glean('Siem Reap 3 days then Bangkok, Hoi An after', T);

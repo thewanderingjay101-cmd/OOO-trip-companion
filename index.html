@@ -897,6 +897,10 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .st-tell .st-h2 { margin: 0; font-size: 26px; text-align: center; }
 .st-tell textarea { min-height: 140px; }
 .st-add .st-chip { min-height: 34px; padding: 4px 12px; font-size: 14px; font-weight: 600; }
+.st-when { display: flex; }
+.st-when button { flex: 1; }
+.st-days { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 12px; padding: 4px 6px; background: var(--bg); min-height: 44px; box-sizing: border-box; }
+.st-days button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 800; cursor: pointer; }
 .st-file { display: block; position: relative; border: 1.5px dashed var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
 .st-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .st-duck { font-size: 44px; line-height: 1; }
@@ -6451,7 +6455,7 @@ function startApp(DATA) {
   // limits from the current expense template: 7 travellers and 3 groups (classic) or none (open, 25 Nov 2026); groups 0 = no limit
   function stLim() { var l = st && st.r && st.r.limits; return { max: l && l.max || 7, groups: l ? (l.groups || 0) : 3 }; }
   function newTrip(r, fresh) {
-    st = { r: r, fresh: !!fresh, step: 0, door: 'blank', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' }, plan: '', file: null, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [],
+    st = { r: r, fresh: !!fresh, step: 0, door: 'blank', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' }, plan: '', file: null, name: '', country: '', local: '', tz: '', start: '', end: '', invite: true, msg: '', access: 'signin', pin: '', groups: [], when: 'exact', rmonth: '', days: 5,
       // you: your name and label from your latest trip (JY 10 Dec 2026), still editable; a first-timer types it once
       people: [{ name: (r.me && r.me.name) || '', label: (r.me && r.me.label) || '', email: r.email, g: -1, auto: !(r.me && r.me.label) }] };
     stDraw();
@@ -6460,7 +6464,7 @@ function startApp(DATA) {
     if (!st) return;
     var f = document.getElementById('st');
     if (!f) return;
-    ['name', 'country', 'local', 'tz', 'start', 'end'].forEach(function (k) { if (f.elements[k]) st[k] = f.elements[k].value.trim(); });
+    ['name', 'country', 'local', 'tz', 'start', 'end', 'rmonth'].forEach(function (k) { if (f.elements[k]) st[k] = f.elements[k].value.trim(); });
     if (f.elements.invite) st.invite = f.elements.invite.checked;
     if (f.elements.plan) st.plan = f.elements.plan.value;
     if (f.elements.svu || f.elements.svb || f.elements.svl) {
@@ -6573,6 +6577,21 @@ function startApp(DATA) {
       else if ((lm = /\b(a|one|1|two|2)[ \t-]*weeks?\b/i.exec(t))) len = /two|2/i.test(lm[1]) ? 14 : 7;
       if (out.start && out.start === out.end && len > 1 && len <= 31) out.end = new Date(Date.parse(out.start) + (len - 1) * 86400000).toISOString().slice(0, 10);
     }
+    // no fixed dates, but a month and maybe a length ("in March, about 5 days"): Roughly
+    if (!out.start) {
+      var mm = new RegExp('\\b' + M + '\\b(?:\\s+(20\\d\\d))?', 'i').exec(t);
+      if (mm) {
+        var mo = mon(mm[1]), yr = +mm[2] || +today.slice(0, 4);
+        if (!mm[2] && yr + '-' + ('0' + mo).slice(-2) < today.slice(0, 7)) yr++;
+        out.month = yr + '-' + ('0' + mo).slice(-2);
+      }
+      var lm2;
+      if ((lm2 = /\b(\d{1,2})\s*D\s*(\d{1,2})\s*N\b/i.exec(t))) out.days = +lm2[1];
+      else if ((lm2 = /\b(\d{1,2})[ \t-]*days?\b/i.exec(t))) out.days = +lm2[1];
+      else if ((lm2 = /\b(\d{1,2})[ \t-]*nights?\b/i.exec(t))) out.days = +lm2[1] + 1;
+      else if ((lm2 = /\b(a|one|1|two|2)[ \t-]*weeks?\b/i.exec(t))) out.days = /two|2/i.test(lm2[1]) ? 14 : 7;
+      if (out.days && (out.days < 1 || out.days > 31)) delete out.days;
+    }
     var pl = stPlaceIn(t);
     if (pl.name) out.name = pl.name;
     if (pl.country) out.country = pl.country;
@@ -6588,6 +6607,7 @@ function startApp(DATA) {
     var g = stGleanText(text, localDay()), got = [];
     ['name', 'country', 'start', 'end'].forEach(function (k) { if (g[k] && !st[k]) { st[k] = g[k]; got.push(k); } });
     if (got.indexOf('country') > -1) st.countries = g.countries || null;
+    if (!st.start && (g.month || g.days)) { st.when = 'rough'; if (g.month && !st.rmonth) { st.rmonth = g.month; got.push('month'); } if (g.days) st.days = g.days; }
     if (got.indexOf('country') > -1) st.countryAuto = true;
     st.gleaned = got.length ? 'We filled in what you told us. Check it and change anything that\'s off.' :
       st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' :
@@ -6614,6 +6634,20 @@ function startApp(DATA) {
   function stPeople() { return st.people.filter(function (p) { return p.name; }); }
   function stGroupOf(p) { var g = st.groups[p.g]; return g && g.name ? g.name : ''; }
   function stCountry() { return ST_COUNTRIES[st.country] || null; }
+  // Roughly (JY 10 Dec 2026): a month and a length when the dates aren't fixed. The trip starts on the 1st (or today) for
+  // that many days; a draft then picks the best days in that month and the trip moves to them (Draft dates = rough).
+  var ST_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function stMonthText(ym) { return ym ? ST_MONTHS[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) : ''; }
+  function stMonths() {
+    var t = localDay(), y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7)), out = [];
+    for (var i = 0; i < 18; i++) { out.push(y + '-' + ('0' + m).slice(-2)); m++; if (m > 12) { m = 1; y++; } }
+    return out;
+  }
+  function stRoughDates() {
+    var first = st.rmonth + '-01', t = localDay(), a = first < t ? t : first;
+    return { start: a, end: new Date(Date.parse(a) + (st.days - 1) * 86400000).toISOString().slice(0, 10) };
+  }
+  function stWhenText() { return st.when === 'rough' ? stMonthText(st.rmonth) + ', about ' + st.days + (st.days === 1 ? ' day' : ' days') : fmtRange(st.start, st.end); }
   function stCurText(c) { return 'Money in ' + c[0] + ', times in ' + esc(c[1].split('/').pop().replace(/_/g, ' ')) + ' time.'; }
   function stLenText() {
     if (!st.start || !st.end || st.end < st.start) return '';
@@ -6631,9 +6665,14 @@ function startApp(DATA) {
       if (!st.name) return 'Where are you going? A city or region is enough.';
       if (!st.country) return 'Pick the country.';
       if (st.country === 'Other' && !/^[A-Za-z]{3}$/.test(st.local)) return 'Type the local currency as 3 letters, like JPY.';
-      if (!st.start || !st.end) return 'Pick the first and last day.';
-      if (st.end < st.start) return 'The last day is before the first day.';
-      if ((Date.parse(st.end) - Date.parse(st.start)) / 86400000 > 30) return 'Trips can be up to 31 days.';
+      if (st.when === 'rough') {
+        if (!/^\d{4}-\d{2}$/.test(st.rmonth)) return 'Pick the month you\'re thinking of.';
+        if (!(st.days >= 1 && st.days <= 31)) return 'Trips can be 1 to 31 days.';
+      } else {
+        if (!st.start || !st.end) return 'Pick the first and last day, or tap Roughly.';
+        if (st.end < st.start) return 'The last day is before the first day.';
+        if ((Date.parse(st.end) - Date.parse(st.start)) / 86400000 > 30) return 'Trips can be up to 31 days.';
+      }
     }
     if (stV() === 'people') {
       var ppl = st.people.filter(function (p) { return p.name || p.email || p === st.people[0]; });
@@ -6703,10 +6742,20 @@ function startApp(DATA) {
           // places in more than one country: money and times follow the first; they can switch it above
           (st.countries && st.countries.length > 1 && st.countries[0] === st.country ? '<p class="hint">Also in ' + esc(st.countries.slice(1).map(function (k) { return k.replace(/ \(.*\)$/, ''); }).join(' and ')) +
             '. Money and times follow ' + esc(st.country.replace(/ \(.*\)$/, '')) + '; pick another country above to switch.</p>' : '') +
+          '<p class="st-l" style="margin:4px 0 0">When</p><div class="st-tog st-when" role="group" aria-label="When">' +
+            '<button type="button" data-st-when="exact" aria-pressed="' + (st.when !== 'rough') + '">Exact dates</button>' +
+            '<button type="button" data-st-when="rough" aria-pressed="' + (st.when === 'rough') + '">Roughly</button></div>' +
+          (st.when === 'rough' ?
+            '<div class="row2"><label class="st-l">Month<select name="rmonth"><option value="">Pick one</option>' + stMonths().map(function (ym) {
+              return '<option value="' + ym + '"' + (ym === st.rmonth ? ' selected' : '') + '>' + esc(stMonthText(ym)) + '</option>'; }).join('') + '</select></label>' +
+            '<div class="st-l">How long<div class="st-days"><button type="button" data-st-days="-1" aria-label="One day less">−</button><b>' + st.days + (st.days === 1 ? ' day' : ' days') + '</b>' +
+            '<button type="button" data-st-days="1" aria-label="One day more">+</button></div></div></div>' +
+            '<p class="hint">' + (st.door === 'upload' ? 'We\'ll pick the best days in that month for the weather and flights. You can change them any time.' :
+              'The trip starts on the 1st for now. Change the dates in Manage once you know them.') + '</p>' :
           // the last day can't be before the first, and its picker opens on the first day's month (JY 10 Dec 2026)
           '<div class="row2"><label class="st-l">First day<input name="start" type="date" min="' + localDay() + '" value="' + esc(st.start) + '"></label>' +
           '<label class="st-l">Last day<input name="end" type="date" min="' + esc(st.start || localDay()) + '" value="' + esc(st.end) + '"></label></div>' +
-          '<p class="hint" id="st-len">' + esc(stLenText()) + '</p>';
+          '<p class="hint" id="st-len">' + esc(stLenText()) + '</p>');
       } else if (stV() === 'people') {
         h += '<h3>Who\'s coming?</h3><p class="hint">Label: how they show on the expense sheet. Email: optional, to invite them.</p>' +
           st.people.map(function (p, i) {
@@ -6756,7 +6805,7 @@ function startApp(DATA) {
         var ppl = stPeople(), inv = ppl.slice(1).filter(function (p) { return p.email; });
         var pin = st.access === 'pin', yes = '<td class="st-y" aria-label="Yes">✓</td>', no = '<td class="st-n" aria-label="No">✕</td>';
         h += '<h3>You\'re the organiser for:</h3><div class="st-sum"><div><b>' + esc(st.name) + '</b>, ' + esc(st.country === 'Other' ? st.local.toUpperCase() : st.country) + '</div>' +
-          '<div>' + esc(fmtRange(st.start, st.end)) + '</div>' +
+          '<div>' + esc(stWhenText()) + '</div>' +
           '<div>' + ppl.map(function (p) { return esc(p.label) + (stGroupOf(p) ? ' (' + esc(stGroupOf(p)) + ')' : ''); }).join(', ') + '</div></div>' +
           '<fieldset class="st-acc"><legend>How do people open the trip?</legend><div class="st-seg">' +
           '<label class="st-opt2"><input type="radio" name="access" value="signin"' + (!pin ? ' checked' : '') + '><b>Email sign-in</b><span>Only people you invite</span></label>' +
@@ -6876,11 +6925,13 @@ function startApp(DATA) {
     if (st.step < stLast()) { st.step++; stDraw(); window.scrollTo(0, 0); return; }
     if (st.busy) return;
     var c = stCountry(), ppl = st.people.filter(function (p) { return p.name; });
-    var spec = { name: st.name, place: st.country === 'Other' ? '' : st.country.replace(/ \(.*\)$/, ''), start: st.start, end: st.end,
+    var rd = st.when === 'rough' ? stRoughDates() : { start: st.start, end: st.end };
+    var spec = { name: st.name, place: st.country === 'Other' ? '' : st.country.replace(/ \(.*\)$/, ''), start: rd.start, end: rd.end,
       local: (c ? c[0] : st.local).toUpperCase(), currency: 'SGD', tz: c ? c[1] : (st.tz || 'Asia/Singapore'), invite: st.invite, access: st.access, pin: st.access === 'pin' ? st.pin : '',
       people: ppl.map(function (p) { return { name: p.name, label: p.label, email: p.email, group: stGroupOf(p) }; }) };
     if (st.door !== 'blank') spec.draft = { mode: st.door, brief: st.brief, text: st.door === 'upload' ? st.plan : '' };
     if (st.svMatch && st.saves) spec.saves = st.saves;
+    if (st.when === 'rough') spec.rough = { month: st.rmonth, days: st.days };
     st.busy = true; st.msg = 'Setting it up. This takes about half a minute.'; stDraw();
     callServer('createTrip', [SESSION, JSON.stringify(spec), st.door === 'upload' ? st.file : null], function (json) { location.href = tripLink(JSON.parse(json).key); },
       function (err) {
@@ -6905,6 +6956,8 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-st-next]')) { stNext(); return; }
     if (e.target.closest('[data-st-fresh]')) { stRead(); st.saves = null; st.msg = ''; st.step++; stDraw(); window.scrollTo(0, 0); return; }
+    if ((el = e.target.closest('[data-st-when]'))) { stRead(); st.when = el.getAttribute('data-st-when'); st.msg = ''; stDraw(); return; }
+    if ((el = e.target.closest('[data-st-days]'))) { stRead(); st.days = Math.max(1, Math.min(31, st.days + Number(el.getAttribute('data-st-days')))); stDraw(); return; }
     if (e.target.closest('[data-st-nodraft]')) { stRead(); var bad0 = stCheck(); if (bad0) { st.msg = bad0; stDraw(); return; } st.door = 'blank'; st.step = stLast(); stNext(); return; }
     if ((el = e.target.closest('[data-st-addq]'))) {
       // add a prompt line to the box and put the cursor after it

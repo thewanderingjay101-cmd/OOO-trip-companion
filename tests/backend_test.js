@@ -1648,6 +1648,19 @@ function tripsSheet(world, withOrganiser) {
   check(sheetWrites.length === 1 && sheetWrites[0][0] === 'Setup!C35:C36' && sheetWrites[0][1][1][0] === '2027-03-05', 'the expense sheet\'s dates move too');
   check(/The trip now runs 1 Mar 2027 to 5 Mar 2027, to fit your plan\./.test(r[4]) && /1 planned item was outside/.test(r[4]), 'the reply says the dates moved (a row it can\'t place is still left out)');
   check(w.ctx.draftSpan_([[], ['2027-01-01', '', '', 'x'], ['2027-03-01', '', '', 'y']], '2027-01-01', '2027-01-02').end === '2027-01-31', 'never more than 31 days');
+  // rough dates (JY 10 Dec 2026): the trip fits the plan's days exactly, in and out
+  const fit = w.ctx.draftSpan_([[], ['2027-03-12', '', '', 'x'], ['2027-03-15', '', '', 'y']], '2027-03-01', '2027-03-05', true);
+  check(fit.start === '2027-03-12' && fit.end === '2027-03-15', 'rough dates: the trip moves to exactly the planned days: ' + fit.start + ' to ' + fit.end);
+  const none = w.ctx.draftSpan_([[]], '2027-03-01', '2027-03-05', true);
+  check(none.start === '2027-03-01' && none.end === '2027-03-05', 'rough dates with no dated rows keep the placeholder dates');
+  check(!w.ctx.cleanRough_({ month: '2027-13', days: 5 }) && !w.ctx.cleanRough_({ month: '2027-03', days: 40 }) && w.ctx.cleanRough_({ month: '2027-03', days: '5' }).days === 5, 'rough dates are checked');
+  const rough = res(api('createTrip', [tok, JSON.stringify({ name: 'Kyoto', place: 'Japan', start: '2027-04-01', end: '2027-04-05', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }], rough: { month: '2027-04', days: 5 }, draft: { mode: 'plan', brief: { pace: 'relaxed' } } })]));
+  check(w.ctx.draftSetting_(rough.key, 'Draft dates').Value === 'rough 2027-04 5', 'rough dates are kept as a trip setting');
+  check(/Dates are rough: they said April 2027, about 5 days/.test(fired[fired.length - 1]) && /Pick the best 5 days/.test(fired[fired.length - 1]), 'the draft task is told to pick the dates');
+  const plain = res(api('createTrip', [tok, JSON.stringify({ name: 'Nara', place: 'Japan', start: '2027-04-01', end: '2027-04-05', tz: 'Asia/Tokyo', local: 'JPY',
+    people: [{ name: 'Jay', label: 'JY' }], rough: { month: '2027-04', days: 5 } })]));
+  check(!w.ctx.draftSetting_(plain.key, 'Draft dates'), 'no draft: rough dates are dropped and the trip keeps the dates sent');
   // Try again empties the Draft plan tab of the earlier attempt
   r[3] = 'Plan ready';
   w.ctx.membersRows_('Runs').forEach(x => { M.Runs[x._row - 1][0] = '2020-01-01T00:00:00Z'; });

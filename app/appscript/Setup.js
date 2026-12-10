@@ -258,6 +258,7 @@ function createTrip(token, specJson, upload) {
   try { spec = JSON.parse(String(specJson || '{}')); } catch (err) { throw new Error('badtrip'); }
   // a first draft (Draft.js, tasks 25b and 29): checked before anything is made
   var draft = cleanDraft_(spec.draft);
+  spec.rough = draft ? cleanRough_(spec.rough) : null;  // rough dates only mean something when a draft picks them
   if (draft && !draftOn_()) throw new Error('draftoff');
   if (draft && draft.mode === 'upload') {
     upload = upload && typeof upload === 'object' && upload.data ? upload : null;
