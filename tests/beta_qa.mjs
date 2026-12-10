@@ -265,9 +265,9 @@ async function savesChecks() {
   await rest(OPEN_REST_MS, 'Google Sheets read limit');
   await check('Signed in', 'Welcome back in Start a trip', async () => {
     await page.goto(URL0 + '?trips=1&new=1&st=' + SESSION, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('[data-st-door="blank"], [data-st-next], #st-n, #yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
+    await page.waitForSelector('#st-pl, [data-st-door="blank"], [data-st-next], #st-n, #yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
     if (await page.locator('#signin:not([hidden])').count()) throw new Error('Start a trip showed the sign-in screen');
-    if (!(await page.locator('[data-st-door="blank"], [data-st-next], #st-n').count())) return { warn: 'Start a trip is not open to the QA account' };
+    if (!(await page.locator('#st-pl, [data-st-door="blank"], [data-st-next], #st-n').count())) return { warn: 'Start a trip is not open to the QA account' };
     // Tell us about your trip (JY 10 Dec 2026): a line in their own words fills in where, the country and when
     if (await page.locator('#st-pl').count()) {
       await page.fill('#st-pl', 'Kyoto with the family, relaxed, love food');
