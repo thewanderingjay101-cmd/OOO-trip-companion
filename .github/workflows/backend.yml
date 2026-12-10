@@ -65,19 +65,42 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    concurrency:
-      group: test-backend
-      cancel-in-progress: false
+      actions: read
+    # One PR at a time on the shared test backend, in the order the runs started. This used to be a concurrency group,
+    # but GitHub keeps only one waiting job per group and cancels the one before it, so with three PRs open one PR's
+    # Beta QA was silently cancelled (PR 101, 7 Dec 2026). The first step queues instead (QA rethink, 10 Dec 2026).
     steps:
+      - name: Wait for other PRs' test-backend runs that started earlier
+        id: turn
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for i in $(seq 1 180); do
+            # a newer push to this PR makes this run pointless: stop rather than hold up the queue
+            now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+            if [ "$now" != "$HEAD" ]; then echo "superseded=yes" >> "$GITHUB_OUTPUT"; echo "PR $PR has a newer commit; this run stops." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            ahead=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/backend.yml/runs?event=pull_request&per_page=100" \
+              --jq "[.workflow_runs[] | select(.id < $RUN_ID and (.status == \"queued\" or .status == \"in_progress\" or .status == \"waiting\" or .status == \"pending\")) | .id] | join(\" \")")
+            if [ -z "$ahead" ]; then echo "No earlier run on the test backend; going ahead."; exit 0; fi
+            echo "Waiting for earlier runs: $ahead"; sleep 20
+          done
+          echo "Still waiting after 60 minutes; going ahead anyway." | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
+        if: steps.turn.outputs.superseded != 'yes'
       - uses: actions/setup-node@v4
+        if: steps.turn.outputs.superseded != 'yes'
         with:
           node-version: 22
       - name: Sign in clasp
+        if: steps.turn.outputs.superseded != 'yes'
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
         run: printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
       - name: Push and deploy to the test project
+        if: steps.turn.outputs.superseded != 'yes'
         working-directory: app/appscript
         env:
           SCRIPT_ID: ${{ vars.TEST_SCRIPT_ID }}
@@ -89,16 +112,19 @@ jobs:
           npx -y @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "${DESC:0:90}"
       # Beta QA: wait for preview.yml to post this commit's preview link, then check /beta/ on it
       - name: Wait for this commit's preview link
+        if: steps.turn.outputs.superseded != 'yes'
         id: preview
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.sha }}  # the PR's merge commit, which preview.yml names in its comment
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           for i in $(seq 1 60); do
             # only the Preview workflow's own comment counts (posted as github-actions[bot]): the repo is public, so
             # anyone can comment, and a look-alike comment must never send the test PINs and sign-in to another site
             body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of this PR:")))] | last | .body // ""')
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)" != "$HEAD" ]; then echo "superseded=yes" >> "$GITHUB_OUTPUT"; echo "PR $PR has a newer commit; this run stops." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
             if printf '%s' "$body" | grep -q "Updated for ${SHA:0:7}"; then
               url=$(printf '%s' "$body" | grep -o "https://pr-${PR}-[A-Za-z0-9-]*\.[A-Za-z0-9-]*\.workers\.dev/beta/" | head -1)
               if [ -z "$url" ]; then echo "The preview comment has no pr-${PR} link; Beta QA skipped." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi  # the last step fails the check
@@ -139,7 +165,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       - name: Post the results on the PR
-        if: always() && steps.preview.outcome == 'success'
+        if: always() && steps.preview.outcome == 'success' && steps.preview.outputs.superseded != 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -167,8 +193,11 @@ jobs:
         if: always()
         env:
           QA: ${{ steps.qa.outcome }}
+          SUPERSEDED: ${{ steps.turn.outputs.superseded || steps.preview.outputs.superseded }}
         run: |
           if [ "$QA" = "success" ]; then exit 0; fi
+          # an old commit's run that stopped for a newer push: the newer commit's own run is the one that counts
+          if [ "$SUPERSEDED" = "yes" ]; then echo "Stopped: this PR has a newer commit, whose run carries the check."; exit 0; fi
           if [ "$QA" = "failure" ]; then echo "Beta QA found a problem: see the results comment on the PR and the screenshots."
           else echo "Beta QA did not run (step outcome: ${QA:-not reached}). A skipped Beta QA counts as a fail: fix the preview or the run, then re-run this job."; fi
           exit 1
