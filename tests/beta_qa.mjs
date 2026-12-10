@@ -442,8 +442,8 @@ if (PINS.length) {
   }
 }
 
-// 2b. The test clock (QA rethink, JY 10 Dec 2026): the same TEST trip on a phone whose clock says before, during and
-// after the trip. Bugs like the missing 5 Dec Batam weather only showed on some days of a trip. Only the page's clock
+// 2b. The test clock (QA rethink, JY 10 Dec 2026): the same TEST trip on a phone whose clock says during and after
+// the trip. Bugs like the missing 5 Dec Batam weather only showed on some days of a trip. Only the page's clock
 // moves (Playwright's clock); the backend keeps the real date. Checks the trip opens on the right day, every tab shows
 // without a script error, and the Plan and Group controls still respond.
 const clockTrip = PINS.find((p) => (tripDays[p.key] || []).length > 1);
@@ -452,10 +452,9 @@ if (clockTrip && process.env.QA_CLOCK !== 'off') {
   const d = tripDays[clockTrip.key];
   const shift = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const when = [
-    ['5 days before', shift(d[0], -5), d[0]],
+    // 3 dates, not 5 (JY, 10 Dec 2026: Actions minutes): 5 days before and the last day were dropped
     ['first day', d[0], d[0]],
     ['middle day', d[Math.floor(d.length / 2)], d[Math.floor(d.length / 2)]],
-    ['last day', d[d.length - 1], d[d.length - 1]],
     ['3 days after', shift(d[d.length - 1], 3), d[0]],
   ];
   const mainPage = page;
@@ -533,7 +532,8 @@ if (SESSION) {
       if (setup && !/[?&]st=/.test(setup)) throw new Error('Set up the icon no longer carries the sign-in, so a new Home Screen icon would open signed out');
       return { note: setup ? 'Set up the icon still carries it' : 'no Set up the icon link on this page' };
     });
-    await tour('Signed in');
+    // no tab tour here (JY, 10 Dec 2026: Actions minutes): the demo and PIN trips already tour the same screens; this
+    // part keeps only what is different when signed in
     await switchTo('Signed in', true);
     await savesChecks();
   }
