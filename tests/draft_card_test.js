@@ -28,5 +28,7 @@ m = ctx.draftSummary('We kept your onsen.\nTo fill in:\n- Flights\nThe trip now 
 check(m.gaps.length === 1 && /The trip now runs/.test(m.said), 'Bug: the app\'s date note joins the sentence, not the gaps: ' + JSON.stringify(m));
 m = ctx.draftSummary('We kept your onsen.\nTo fill in: Flights, Hotel night 2');
 check(JSON.stringify(m.gaps) === '["Flights","Hotel night 2"]' && m.said === 'We kept your onsen.', 'Bug: gaps on the heading line still become chips: ' + JSON.stringify(m));
+m = ctx.draftSummary('We kept your onsen.\nWe picked 3 to 12 May for the cooler weather.\nTo fill in:\n- Flights');
+check(m.notes.length === 1 && /We picked/.test(m.said) && m.gaps.length === 1, 'the chosen-dates line is a note, shown on both welcomes: ' + JSON.stringify(m));
 if (fails) { console.log(fails + ' failed'); process.exit(1); }
 console.log('all draft card checks passed');

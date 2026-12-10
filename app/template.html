@@ -3167,7 +3167,8 @@ function startApp(DATA) {
   function draftSummary(reply) {
     var L = String(reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim(); }).filter(Boolean);
     // the app's own notes (writeDraftPlan_ adds them after the task's lines): part of the sentence, never a gap
-    var NOTE = /^the trip now runs |outside the trip dates/i, notes = L.filter(function (x) { return NOTE.test(x); });
+    // and the task's "We picked …" line on dates it chose (rough or open dates)
+    var NOTE = /^the trip now runs |outside the trip dates|^we picked /i, notes = L.filter(function (x) { return NOTE.test(x); });
     L = L.filter(function (x) { return !NOTE.test(x); });
     var g = -1, inline = [];
     L.forEach(function (x, i) {
@@ -3177,7 +3178,7 @@ function startApp(DATA) {
     var said = (g < 0 ? L : L.slice(0, g)).filter(function (x) { return !/^(what we found|we kept|summary)\s*:?$/i.test(x); }).concat(notes)
       .map(function (x) { return /[.!?]$/.test(x) ? x : x + '.'; }).join(' ');
     var gaps = (g < 0 ? [] : inline.concat(L.slice(g + 1))).map(function (x) { return x.length > 32 ? x.slice(0, 30).trim() + '…' : x; });
-    return { said: said.length > 280 ? said.slice(0, 277).trim() + '…' : said, gaps: gaps };
+    return { said: said.length > 280 ? said.slice(0, 277).trim() + '…' : said, gaps: gaps, notes: notes };
   }
   // HTML: the kept count in bold, then the task's sentence (its own "We kept your" becomes "including your")
   function keptLine(n, said) {

@@ -11,7 +11,7 @@
  * holds the invites, adds a "Drafting" inbox row from the organiser (private to them, the plan file in column H),
  * logs a Runs row (DRAFT-…, 0 credits, so its cost shows on the spend page) and starts the draft task (DRAFT_FIRE_URL,
  * DRAFT_FIRE_TOKEN). The task writes the plan into the trip's doc (uploaded items tagged "[Yours]", the rest "[Added]")
- * and finishes the row: Status Done, Reply "What we found" and "To fill in".
+ * and finishes the row: Status Done, Reply: a "We kept" sentence (and "We picked" for dates it chose), then "To fill in:" and short gap labels.
  *
  * While the trip is a private draft only its organiser can open it (openTrip refuses others with 'draft'); Plan shows a
  * Draft banner with the To fill in list and Share with the group (shareDraft), which makes it shared and sends the
@@ -58,11 +58,11 @@ function roughText_(r) {
   if (r.month === 'best') return 'Dates are open: they asked when is a good time to go, for about ' + r.days + (r.days === 1 ? ' day' : ' days') +
     ', and the trip\'s dates above are only a placeholder. Pick the best ' + r.days + ' days in the next 12 months (starting at least 3 weeks from today) ' +
     'for what they wrote, weighing weather, seasonal highlights, festivals and events, crowds and flight prices, plan those dates (Day as YYYY-MM-DD), ' +
-    'and say which dates you picked and why in one "What we found" line; the app moves the trip to the dates you plan. ';
+    'and say which dates you picked and why in one line starting "We picked", before "To fill in:"; the app moves the trip to the dates you plan. ';
   var d = new Date(r.month + '-15T12:00:00Z');
   return 'Dates are rough: they said ' + MONTH_NAMES_[d.getUTCMonth()] + ' ' + d.getUTCFullYear() + ', about ' + r.days + (r.days === 1 ? ' day' : ' days') +
     ', and the trip\'s dates above are only a placeholder. Pick the best ' + r.days + ' days in that month (not before today) for weather, festivals and events, ' +
-    'crowds and flight prices, plan those dates (Day as YYYY-MM-DD), and say which dates you picked and why in one "What we found" line; ' +
+    'crowds and flight prices, plan those dates (Day as YYYY-MM-DD), and say which dates you picked and why in one line starting "We picked", before "To fill in:"; ' +
     'the app moves the trip to the dates you plan. ';
 }
 var MONTH_NAMES_ = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
