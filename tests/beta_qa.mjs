@@ -268,6 +268,14 @@ async function savesChecks() {
     await page.waitForSelector('[data-st-door="blank"], [data-st-next], #st-n, #yourtrips:not([hidden]) a, #signin:not([hidden])', { timeout: OPEN_MS });
     if (await page.locator('#signin:not([hidden])').count()) throw new Error('Start a trip showed the sign-in screen');
     if (!(await page.locator('[data-st-door="blank"], [data-st-next], #st-n').count())) return { warn: 'Start a trip is not open to the QA account' };
+    // Tell us about your trip (JY 10 Dec 2026): a line in their own words fills in where, the country and when
+    if (await page.locator('#st-pl').count()) {
+      await page.fill('#st-pl', 'Kyoto with the family, relaxed, love food');
+      await page.click('#st button[type="submit"]');
+      await page.waitForSelector('#st-n', { timeout: 10000 });
+      const where = await page.inputValue('#st-n'), ctry = await page.inputValue('#st-c');
+      if (where !== 'Kyoto' || ctry !== 'Japan') throw new Error('Tell us about your trip filled in "' + where + '", "' + ctry + '" for Kyoto');
+    }
     if (!(await page.locator('#st-n').count())) await page.locator('[data-st-door="blank"], [data-st-next]').first().click();
     await page.waitForSelector('#st-n', { timeout: 10000 });
     const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
@@ -279,9 +287,9 @@ async function savesChecks() {
     await page.waitForFunction(() => !document.getElementById('st-n') || /\S/.test((document.getElementById('nt-msg') || {}).textContent || ''), null, { timeout: OPEN_MS });
     await page.waitForTimeout(300);
     if (await page.locator('#st-n').count()) throw new Error('The trip step did not move on: ' + ((await page.textContent('#nt-msg')) || '').trim());
-    if (!(await page.locator('#st .st-wb').count())) return { warn: 'no Welcome back card for Kyoto (the QA account has no Kyoto or Japan saves, or reading them failed)' };
+    if (!(await page.locator('#st .st-wb').count())) return { warn: 'no Welcome back card for Kyoto (the QA account has no Kyoto saves, or reading them failed)' };
     const wb = ((await page.textContent('#st .st-wb')) || '').replace(/\s+/g, ' ').trim();
-    if (!/Welcome back to (Kyoto|Japan)/.test(wb)) throw new Error('the card says "' + wb.slice(0, 80) + '"');
+    if (!/Welcome back to Kyoto/.test(wb)) throw new Error('the card says "' + wb.slice(0, 80) + '"');
     if (!(await page.locator('#st [data-st-fresh]').count())) throw new Error('no Start fresh button');
     return { note: wb.slice(0, 90) };
   });

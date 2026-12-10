@@ -1883,11 +1883,11 @@ function tripsSheet(world, withOrganiser) {
   r = res(api('mySaves', [tok]));
   check(r.saves.find(x => x.name === 'Fushimi Inari').status === 'Been' && r.saves.find(x => x.name === 'Weekenders Coffee').status === 'Not tried', 'planned on a day that has passed is Been; dropped and never planned stays Not tried');
   check(M.Saves.length === n0, 'updates change cells, never add or remove rows');
-  // Welcome back: the city first, else the country
+  // Welcome back: the city only (JY 10 Dec 2026)
   let m = res(api('mySaves', [tok, JSON.stringify({ name: 'Kyoto', place: 'Japan' })])).match;
   check(m && m.level === 'city' && m.where === 'Kyoto' && m.n === 3 && m.been.join() === 'Fushimi Inari' && m.untried.length === 2 && m.trips.join() === 'Trip One', 'Welcome back to Kyoto: 3 saved, 1 been, 2 never got to');
   m = res(api('mySaves', [tok, JSON.stringify({ name: 'Osaka', place: 'Japan' })])).match;
-  check(m && m.level === 'country' && m.where === 'Japan', 'no saves in Osaka: the ones in Japan are offered');
+  check(m === null, 'no saves in Osaka: the Kyoto ones are not offered (city only)');
   check(res(api('mySaves', [tok, JSON.stringify({ name: 'Paris', place: 'France' })])).match === null, 'nothing saved there: no offer');
   // marks: Been, Not tried, Removed; only on your own saves
   const wk = r.saves.find(x => x.name === 'Weekenders Coffee');
@@ -1904,6 +1904,13 @@ function tripsSheet(world, withOrganiser) {
     { name: 'Kinkaku-ji', area: '', kind: 'Place' }, { name: 'Ramen Sen no Kaze', area: '', kind: 'Food' }]);
   check(likes[0] === 'A coffee stop every day' && likes.indexOf('Street food and markets') > -1 && likes.length <= 3, 'What your saves say: the most common first, 3 at most (' + likes.join('; ') + ')');
   check(w.ctx.svCityIn_('Hoi An Old Town') === 'Hoi An' && w.ctx.svCityIn_('near Danang beach') === 'Da Nang' && w.ctx.svPlaceOf_('Gion', { name: 'Kansai', place: 'Japan' }).city === 'Kansai', 'towns are found in the area text, else the trip\'s');
+  // Batam has a Nagoya (Nagoya Hill): on an Indonesia trip that is Batam, not Nagoya, Japan (JY 10 Dec 2026)
+  const bt = { name: 'Batam', place: 'Batam, Indonesia' };
+  check(w.ctx.svPlaceOf_('Nagoya Hill, Batam', bt).city === 'Batam' && w.ctx.svPlaceOf_('Nagoya Hill, Batam', bt).country === 'Indonesia', 'Nagoya Hill, Batam is in Batam, Indonesia');
+  check(w.ctx.svPlaceOf_('Nagoya Hill Mall', bt).city === 'Batam' && w.ctx.svPlaceOf_('Nagoya Hill Mall', bt).country === 'Indonesia', 'Nagoya Hill Mall on a Batam trip is Batam, not Japan');
+  check(w.ctx.svPlaceOf_('Nagoya', { name: 'Chubu', place: 'Japan' }).city === 'Nagoya', 'Nagoya on a Japan trip is still Nagoya');
+  check(w.ctx.svPlaceOf_('KLCC, Kuala Lumpur', bt).city === 'Batam' && w.ctx.svPlaceOf_('KLCC, Kuala Lumpur, Malaysia', bt).country === 'Malaysia' && w.ctx.svPlaceOf_('Orchard, Singapore', bt).country === 'Singapore',
+    'a town elsewhere counts only when the area names its country too');
   // Start a trip > Use my saves: the picks go into the new doc's Saved lists, and the draft task builds around them
   w.props.TEMPLATE_SHEET = 'tpl';
   w.files.sx = { title: 'x', tabs: { Setup: [], Expenses: [[]] } };

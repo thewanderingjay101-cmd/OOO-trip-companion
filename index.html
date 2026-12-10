@@ -891,6 +891,14 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .st-hero { text-align: center; display: flex; flex-direction: column; gap: 12px; margin-top: 8vh; }
 .st-hero h2 { margin: 0; font-size: 26px; }
 .st-hero.fresh { margin-top: 18px; }
+/* Tell us about your trip (JY 10 Dec 2026): one box in their own words */
+.st-tell { text-align: left; }
+.st-tell .st-duck { text-align: center; }
+.st-tell .st-h2 { margin: 0; font-size: 26px; text-align: center; }
+.st-tell textarea { min-height: 140px; }
+.st-add .st-chip { min-height: 34px; padding: 4px 12px; font-size: 14px; font-weight: 600; }
+.st-file { display: block; position: relative; border: 1.5px dashed var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.st-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .st-duck { font-size: 44px; line-height: 1; }
 .dw-duck { animation: dw-bob 1.6s ease-in-out infinite; }
 @keyframes dw-bob { 50% { transform: translateY(-6px); } }
@@ -4190,13 +4198,15 @@ function startApp(DATA) {
   }
   function ownTripSheet() {
     var B = DATA.boot || {};
-    var go = B.st ? B.url + '?trips=1&new=1' + (window.__jfKeepSt ? '&st=' + B.st : '') : B.url + '?signin=&start=1';
+    // signed in on this phone, even if this trip was opened with its PIN: straight to Start a trip, never sign-in (JY 10 Dec 2026)
+    var tok = B.st || window.__jfSession || '';
+    var go = tok ? B.url + '?trips=1&new=1' + (window.__jfKeepSt ? '&st=' + tok : '') : B.url + '?signin=&start=1';
     sheetOpen('<h3>Start your own trip</h3><p class="hint">You\'ll be the organiser. Here\'s how it goes:</p>' +
       '<ol class="own-steps"><li><span>1</span><span><b>Sign up with your email.</b> We send a 6-digit code. No password.</span></li>' +
       '<li><span>2</span><span><b>Pick how to start.</b> We plan it for you, you upload the plan you already have, or you start blank.</span></li>' +
       '<li><span>3</span><span><b>Invite your group.</b> By email, or give them a PIN like the one you used.</span></li></ol>' +
       '<div class="okcard">Why an email? It keeps the trip yours: only you can manage people and the PIN, and you get free credits to start.</div>' +
-      '<a class="btn duck" href="' + esc(go) + '" target="_top" style="justify-content:center;min-height:44px">' + (B.st ? 'Start a trip' : 'Continue with email') + '</a>' +
+      '<a class="btn duck" href="' + esc(go) + '" target="_top" style="justify-content:center;min-height:44px">' + (tok ? 'Start a trip' : 'Continue with email') + '</a>' +
       '<button type="button" class="linkbtn" data-sheet-close style="align-self:center">Not now</button>');
   }
   function ownClick(e) {
@@ -6428,7 +6438,9 @@ function startApp(DATA) {
     'Australia (Sydney, Melbourne)': ['AUD', 'Australia/Sydney'], 'Australia (Perth)': ['AUD', 'Australia/Perth'], 'New Zealand': ['NZD', 'Pacific/Auckland'],
     'United Kingdom': ['GBP', 'Europe/London'], 'France': ['EUR', 'Europe/Paris'], 'Italy': ['EUR', 'Europe/Rome'], 'Spain': ['EUR', 'Europe/Madrid'],
     'Germany': ['EUR', 'Europe/Berlin'], 'Switzerland': ['CHF', 'Europe/Zurich'], 'Turkey': ['TRY', 'Europe/Istanbul'],
-    'USA (West Coast)': ['USD', 'America/Los_Angeles'], 'USA (East Coast)': ['USD', 'America/New_York']
+    'USA (West Coast)': ['USD', 'America/Los_Angeles'], 'USA (East Coast)': ['USD', 'America/New_York'],
+    'Macau': ['MOP', 'Asia/Macau'], 'Australia (Brisbane)': ['AUD', 'Australia/Brisbane'], 'Netherlands': ['EUR', 'Europe/Amsterdam'], 'Portugal': ['EUR', 'Europe/Lisbon'],
+    'Czechia': ['CZK', 'Europe/Prague'], 'Austria': ['EUR', 'Europe/Vienna']
   };
   function stLabel(name) {
     var w = String(name || '').replace(/[^A-Za-z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
@@ -6449,7 +6461,6 @@ function startApp(DATA) {
     if (!f) return;
     ['name', 'country', 'local', 'tz', 'start', 'end'].forEach(function (k) { if (f.elements[k]) st[k] = f.elements[k].value.trim(); });
     if (f.elements.invite) st.invite = f.elements.invite.checked;
-    ['musts', 'food', 'notes'].forEach(function (k) { if (f.elements[k]) st.brief[k] = f.elements[k].value.trim(); });
     if (f.elements.plan) st.plan = f.elements.plan.value;
     if (f.elements.svu || f.elements.svb || f.elements.svl) {
       st.saves = { untried: !!(f.elements.svu && f.elements.svu.checked), been: !!(f.elements.svb && f.elements.svb.checked), likes: !!(f.elements.svl && f.elements.svl.checked) };
@@ -6474,18 +6485,36 @@ function startApp(DATA) {
      for what their plan already says. Only empty boxes are filled, and the person checks them on the next step. */
   var ST_CITIES = {
     'Tokyo': 'Japan', 'Osaka': 'Japan', 'Kyoto': 'Japan', 'Nara': 'Japan', 'Kobe': 'Japan', 'Kansai': 'Japan', 'Hokkaido': 'Japan', 'Sapporo': 'Japan', 'Fukuoka': 'Japan', 'Okinawa': 'Japan', 'Nagoya': 'Japan', 'Hiroshima': 'Japan',
-    'Seoul': 'South Korea', 'Busan': 'South Korea', 'Jeju': 'South Korea', 'Taipei': 'Taiwan', 'Kaohsiung': 'Taiwan', 'Taichung': 'Taiwan',
-    'Shanghai': 'China', 'Beijing': 'China', 'Chengdu': 'China', 'Shenzhen': 'China', 'Guangzhou': 'China', 'Macau': 'China',
+    'Hakone': 'Japan', 'Kanazawa': 'Japan', 'Nikko': 'Japan', 'Takayama': 'Japan', 'Niseko': 'Japan',
+    'Seoul': 'South Korea', 'Busan': 'South Korea', 'Jeju': 'South Korea', 'Taipei': 'Taiwan', 'Kaohsiung': 'Taiwan', 'Taichung': 'Taiwan', 'Tainan': 'Taiwan', 'Hong Kong': 'Hong Kong',
+    'Shanghai': 'China', 'Beijing': 'China', 'Chengdu': 'China', 'Shenzhen': 'China', 'Guangzhou': 'China', 'Macau': 'Macau',
     'Bangkok': 'Thailand', 'Phuket': 'Thailand', 'Chiang Mai': 'Thailand', 'Krabi': 'Thailand', 'Koh Samui': 'Thailand', 'Pattaya': 'Thailand',
-    'Da Nang': 'Vietnam', 'Danang': 'Vietnam', 'Hoi An': 'Vietnam', 'Hanoi': 'Vietnam', 'Ho Chi Minh': 'Vietnam', 'Saigon': 'Vietnam', 'Nha Trang': 'Vietnam', 'Phu Quoc': 'Vietnam', 'Ha Long': 'Vietnam',
+    'Da Nang': 'Vietnam', 'Danang': 'Vietnam', 'Hoi An': 'Vietnam', 'Hanoi': 'Vietnam', 'Ho Chi Minh': 'Vietnam', 'Saigon': 'Vietnam', 'Nha Trang': 'Vietnam', 'Phu Quoc': 'Vietnam', 'Ha Long': 'Vietnam', 'Hue': 'Vietnam', 'Sapa': 'Vietnam', 'Dalat': 'Vietnam', 'Da Lat': 'Vietnam',
     'Kuala Lumpur': 'Malaysia', 'Penang': 'Malaysia', 'Langkawi': 'Malaysia', 'Malacca': 'Malaysia', 'Melaka': 'Malaysia', 'Ipoh': 'Malaysia', 'Kota Kinabalu': 'Malaysia',
     'Bali': 'Indonesia (Bali)', 'Ubud': 'Indonesia (Bali)', 'Batam': 'Indonesia (Batam, Jakarta)', 'Bintan': 'Indonesia (Batam, Jakarta)', 'Jakarta': 'Indonesia (Batam, Jakarta)',
     'Manila': 'Philippines', 'Cebu': 'Philippines', 'Boracay': 'Philippines', 'Palawan': 'Philippines', 'Siem Reap': 'Cambodia', 'Phnom Penh': 'Cambodia',
-    'Sydney': 'Australia (Sydney, Melbourne)', 'Melbourne': 'Australia (Sydney, Melbourne)', 'Perth': 'Australia (Perth)', 'Auckland': 'New Zealand', 'Queenstown': 'New Zealand',
+    'Sydney': 'Australia (Sydney, Melbourne)', 'Melbourne': 'Australia (Sydney, Melbourne)', 'Perth': 'Australia (Perth)', 'Brisbane': 'Australia (Brisbane)', 'Gold Coast': 'Australia (Brisbane)', 'Auckland': 'New Zealand', 'Queenstown': 'New Zealand',
     'London': 'United Kingdom', 'Edinburgh': 'United Kingdom', 'Paris': 'France', 'Nice': 'France', 'Rome': 'Italy', 'Milan': 'Italy', 'Florence': 'Italy', 'Venice': 'Italy',
     'Barcelona': 'Spain', 'Madrid': 'Spain', 'Munich': 'Germany', 'Berlin': 'Germany', 'Zurich': 'Switzerland', 'Lucerne': 'Switzerland', 'Interlaken': 'Switzerland', 'Istanbul': 'Turkey', 'Cappadocia': 'Turkey',
+    'Amsterdam': 'Netherlands', 'Lisbon': 'Portugal', 'Porto': 'Portugal', 'Prague': 'Czechia', 'Vienna': 'Austria', 'Salzburg': 'Austria',
     'Los Angeles': 'USA (West Coast)', 'San Francisco': 'USA (West Coast)', 'Seattle': 'USA (West Coast)', 'New York': 'USA (East Coast)', 'Boston': 'USA (East Coast)', 'Orlando': 'USA (East Coast)'
   };
+  /* The first place named in some text: a known city with its country, else a country (JY 10 Dec 2026: typing Tokyo
+     should fill in Japan). {name, country} or {} when nothing is known. */
+  function stPlaceIn(text) {
+    var t = String(text || ''), best = -1, out = {};
+    // where they're going, not where they leave from: "from Singapore" or "flying out of Osaka" doesn't count
+    function at(re) { var m; re.lastIndex = 0; while ((m = re.exec(t))) { if (!/\b(from|out of|leaving|via|transit(?: in| at)?)\s*$/i.test(t.slice(Math.max(0, m.index - 14), m.index))) return m.index; } return -1; }
+    Object.keys(ST_CITIES).forEach(function (c) {
+      var i = at(new RegExp('\\b' + c.replace(/ /g, '\\s*') + '\\b', 'gi'));
+      if (i > -1 && (best < 0 || i < best || (i === best && c.length > out.name.length))) { best = i; out = { name: c === 'Danang' ? 'Da Nang' : c === 'Dalat' ? 'Da Lat' : c, country: ST_CITIES[c] }; }
+    });
+    if (!out.country) Object.keys(ST_COUNTRIES).forEach(function (k) {
+      var base = k.replace(/ \(.*\)$/, ''), i = at(new RegExp('\\b' + base + '\\b', 'gi'));
+      if (i > -1 && (best < 0 || i < best)) { best = i; out = { country: k }; }
+    });
+    return out;
+  }
   var ST_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
   function stGleanText(text, today) {
     var t = String(text || '').slice(0, 20000), out = {}, ds = [], yl = [];
@@ -6495,10 +6524,16 @@ function startApp(DATA) {
       return dt.getUTCMonth() === m - 1 && d >= 1 ? dt.toISOString().slice(0, 10) : '';
     }
     function mon(w) { return ST_MON[w.toLowerCase().slice(0, 3)] || 0; }
-    var re, m;
+    var re, m, R = '\\s*(?:-|–|—|to|until|till)\\s*';
+    // ranges written once (JY 10 Dec 2026, describe your trip): "16 to 20 Jan", "16-20 January 2027", "Jan 16-20"
+    re = new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?' + R + '(\\d{1,2})(?:st|nd|rd|th)?\\s+' + M + '\\b\\.?(?:,?\\s+(\\d{4}))?', 'gi');
+    while ((m = re.exec(t))) [m[1], m[2]].forEach(function (d) { (m[4] ? ds : yl).push([+m[4] || 0, mon(m[3]), +d]); });
+    re = new RegExp('\\b' + M + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?' + R + '(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s*(?:am|pm|:|h|hr))(?:,?\\s+(\\d{4}))?', 'gi');
+    while ((m = re.exec(t))) [m[2], m[3]].forEach(function (d) { (m[4] ? ds : yl).push([+m[4] || 0, mon(m[1]), +d]); });
     re = new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+' + M + '\\b(?!\\.?\\s+\\d{1,2}\\b)\\.?(?:,?\\s+(\\d{4}))?\\b', 'gi');  // "Day 1 Jan 15" is 15 Jan
     while ((m = re.exec(t))) (m[3] ? ds : yl).push([+m[3] || 0, mon(m[2]), +m[1]]);
-    re = new RegExp('\\b' + M + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?', 'gi');
+    // "Jan. 4 of us" is a head count, not 4 Jan
+    re = new RegExp('\\b' + M + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?![ \\t]*(?:of|people|pax|adults?|kids?|children|persons?|travell?ers|nights?|days?)\\b)(?:,?\\s+(\\d{4}))?', 'gi');
     while ((m = re.exec(t))) (m[3] ? ds : yl).push([+m[3] || 0, mon(m[1]), +m[2]]);
     re = /\b(20\d\d)-(\d\d)-(\d\d)\b/g;
     while ((m = re.exec(t))) ds.push([+m[1], +m[2], +m[3]]);
@@ -6512,16 +6547,17 @@ function startApp(DATA) {
     if (all.length) {
       var a = all[0], b = all[all.length - 1];
       if ((Date.parse(b) - Date.parse(a)) / 86400000 <= 30) { out.start = a; out.end = b; }
+      // one date and a length: "from 3 March, 5 days", "5D4N", "4 nights", "a week"
+      var len = 0, lm;
+      if ((lm = /\b(\d{1,2})\s*D\s*(\d{1,2})\s*N\b/i.exec(t))) len = +lm[1];
+      else if ((lm = /\b(\d{1,2})[ \t-]*days?\b/i.exec(t))) len = +lm[1];
+      else if ((lm = /\b(\d{1,2})[ \t-]*nights?\b/i.exec(t))) len = +lm[1] + 1;
+      else if ((lm = /\b(a|one|1|two|2)[ \t-]*weeks?\b/i.exec(t))) len = /two|2/i.test(lm[1]) ? 14 : 7;
+      if (out.start && out.start === out.end && len > 1 && len <= 31) out.end = new Date(Date.parse(out.start) + (len - 1) * 86400000).toISOString().slice(0, 10);
     }
-    var best = -1;
-    Object.keys(ST_CITIES).forEach(function (c) {
-      var i = t.search(new RegExp('\\b' + c.replace(/ /g, '\\s*') + '\\b', 'i'));
-      if (i > -1 && (best < 0 || i < best)) { best = i; out.name = c === 'Danang' ? 'Da Nang' : c; out.country = ST_CITIES[c]; }
-    });
-    if (!out.country) Object.keys(ST_COUNTRIES).forEach(function (k) {
-      var base = k.replace(/ \(.*\)$/, ''), i = t.search(new RegExp('\\b' + base + '\\b', 'i'));
-      if (i > -1 && (best < 0 || i < best)) { best = i; out.country = k; }
-    });
+    var pl = stPlaceIn(t);
+    if (pl.name) out.name = pl.name;
+    if (pl.country) out.country = pl.country;
     return out;
   }
   function stGlean() {
@@ -6530,14 +6566,19 @@ function startApp(DATA) {
       try { text += '\n' + decodeURIComponent(escape(atob(st.file.data))); } catch (e) { }
     } else if (st.file && st.file.text) text += '\n' + st.file.text;
     // the phone's own date, not UTC (before 8am Singapore time, UTC is still yesterday; code review, 7 Dec 2026)
-    var g = stGleanText(text, todayIso()), got = [];
+    var g = stGleanText(text, localDay()), got = [];
     ['name', 'country', 'start', 'end'].forEach(function (k) { if (g[k] && !st[k]) { st[k] = g[k]; got.push(k); } });
-    st.gleaned = got.length ? 'We filled in what we found in your plan. Check it and change anything that\'s off.' :
-      st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' : '';
+    if (got.indexOf('country') > -1) st.countryAuto = true;
+    st.gleaned = got.length ? 'We filled in what you told us. Check it and change anything that\'s off.' :
+      st.file && !String(st.plan || '').trim() ? 'We couldn\'t spot where and when in your file. Add them here and we read the rest when we write the draft.' :
+      String(st.plan || '').trim() ? 'Add where and when here. The rest of what you wrote goes to the draft.' : '';
   }
-  var ST_LIKES = ['Food', 'Temples and shrines', 'Museums', 'Nature', 'Shopping', 'Nightlife', 'Theme parks', 'Hot springs', 'Kids', 'Photo spots'];
-  // Which screen each step shows (JY 27 Nov 2026: I already have a plan starts with the plan, then the trip details filled in from it)
-  var ST_FLOW = { blank: ['trip', 'people', 'groups', 'access'], plan: ['trip', 'people', 'groups', 'access', 'brief'], upload: ['upload', 'trip', 'people', 'groups', 'access'] };
+  // Tap to add a line to Tell us about your trip: what helps the draft most, as prompts rather than a form
+  var ST_PROMPTS = [['When', 'When: '], ['Who\'s coming', 'Who\'s coming: '], ['Pace', 'Pace (relaxed, balanced or packed): '], ['Must-dos', 'Must-dos: '], ['Food', 'Food: '], ['Already booked', 'Already booked: ']];
+  // Which screen each step shows. One way in when drafts are on (JY 10 Dec 2026): Tell us about your trip, in their own words
+  // and/or a file, then the details filled in from it. A line gets a whole plan; a full plan is kept and its gaps filled.
+  // It replaced Plan it for me (a brief form) and I already have a plan (upload); the backend mode is still 'upload'.
+  var ST_FLOW = { blank: ['trip', 'people', 'groups', 'access'], upload: ['upload', 'trip', 'people', 'groups', 'access'] };
   // Welcome back (task 43 part 2): a step right after The trip when the person has saves for that city or country
   function stFlow() {
     var f = (ST_FLOW[st && st.door] || ST_FLOW.blank).slice();
@@ -6551,6 +6592,18 @@ function startApp(DATA) {
   function stPeople() { return st.people.filter(function (p) { return p.name; }); }
   function stGroupOf(p) { var g = st.groups[p.g]; return g && g.name ? g.name : ''; }
   function stCountry() { return ST_COUNTRIES[st.country] || null; }
+  function stCurText(c) { return 'Money in ' + c[0] + ', times in ' + esc(c[1].split('/').pop().replace(/_/g, ' ')) + ' time.'; }
+  function stLenText() {
+    if (!st.start || !st.end || st.end < st.start) return '';
+    var n = Math.round((Date.parse(st.end) - Date.parse(st.start)) / 86400000) + 1;
+    return n === 1 ? '1 day.' : n + ' days, ' + fmtRange(st.start, st.end) + '.';
+  }
+  // the country for what's typed in Where to, when it's a city or country we know (JY 10 Dec 2026: Tokyo means Japan)
+  function stAutoCountry() {
+    var g = stPlaceIn(st.name);
+    if (g.country && (!st.country || st.countryAuto)) { st.country = g.country; st.countryAuto = true; return true; }
+    return false;
+  }
   function stCheck() {
     if (stV() === 'trip') {
       if (!st.name) return 'Where are you going? A city or region is enough.';
@@ -6575,7 +6628,7 @@ function startApp(DATA) {
       });
       if (bad) return bad;
     }
-    if (stV() === 'upload' && !st.file && !String(st.plan || '').trim()) return 'Add a file or paste your plan.';
+    if (stV() === 'upload' && !st.file && String(st.plan || '').trim().length < 3) return 'Tell us where you\'re going, or add your plan.';
     if (stV() === 'access' && st.access === 'pin') {
       if (!/^\d{4}$/.test(st.pin)) return 'The trip PIN needs 4 digits.';
       if (stWeakPin(st.pin)) return 'That PIN is easy to guess. Try another.';
@@ -6598,35 +6651,37 @@ function startApp(DATA) {
   }
   function stDraw() {
     var r = st.r, h = '', c = stCountry();
-    var back = st.step ? '<button type="button" class="linkbtn" data-st-back>‹ Back</button>' : (r.trips && r.trips.length ? '<button type="button" class="linkbtn" id="nt-back">‹ Your trips</button>' : '');
+    // drafts on: Start a trip opens on Tell us about your trip (step 0 is only the button for the blank door)
+    if (r.draft && st.step === 0) { st.door = 'upload'; st.step = 1; }
+    var top = st.step === 0 || (r.draft && st.door === 'upload' && st.step === 1);
+    var back = !top ? '<button type="button" class="linkbtn" data-st-back>‹ Back</button>' : (r.trips && r.trips.length ? '<button type="button" class="linkbtn" id="nt-back">‹ Your trips</button>' : '');
     h += back ? '<p class="gate yt-back">' + back + '</p>' : '';
+    // just signed up from a PIN trip (JY 9 Dec 2026): say so, and that the PIN trip is still on the phone
+    if (top && st.fresh) {
+      var ptn = pinTrips().filter(function (t) { return t.name; });
+      h += '<div class="okcard gate"><b>✓ You\'re signed up as ' + esc(r.email) + '.</b> You\'ll be this trip\'s organiser.' + (ptn.length === 1 ? ' ' + esc(ptn[0].name) + ' is still on this phone.' : '') + '</div>' +
+        '<ol class="st-bar gate" style="margin-top:12px"><li class="done">✓ Sign up</li><li class="on">Your trip</li><li>Details</li><li>People</li></ol>';
+    }
     if (st.step === 0) {
-      // just signed up from a PIN trip (JY 9 Dec 2026): say so, and that the PIN trip is still on the phone
-      if (st.fresh) {
-        var ptn = pinTrips().filter(function (t) { return t.name; });
-        h += '<div class="okcard gate"><b>✓ You\'re signed up as ' + esc(r.email) + '.</b> You\'ll be this trip\'s organiser.' + (ptn.length === 1 ? ' ' + esc(ptn[0].name) + ' is still on this phone.' : '') + '</div>' +
-          '<ol class="st-bar gate" style="margin-top:12px"><li class="done">✓ Sign up</li><li class="on">How to start</li><li>Details</li><li>People</li></ol>';
-      }
       h += '<section class="gate st-hero' + (st.fresh ? ' fresh' : '') + '"><div class="st-duck" aria-hidden="true">🦆</div><h2>Where are we flying?</h2>' +
         '<p class="hint">Set up the trip, its plan and the shared expenses in about a minute. Then invite the flock.</p>' +
-        (r.draft ? '<button type="button" class="btn duck" data-st-door="plan" style="justify-content:center;min-height:48px">Plan it for me</button>' +
-          '<button type="button" class="btn" data-st-door="upload" style="justify-content:center;min-height:48px">I already have a plan</button>' +
-          '<button type="button" class="linkbtn" data-st-door="blank" style="align-self:center">Set up the trip without a plan</button>' :
-          '<button type="button" class="btn duck" data-st-next style="justify-content:center;min-height:48px">Start a trip</button>') +
+        '<button type="button" class="btn duck" data-st-next style="justify-content:center;min-height:48px">Start a trip</button>' +
         '<p class="alt">Got a link or PIN from your organiser? <a href="' + esc(location.pathname + '?add=1') + '">Join a trip</a></p></section>';
       if (!(r.trips && r.trips.length)) h += '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>';
     } else {
-      h += '<form class="section gate newtrip" id="st" novalidate><p class="st-step">Step ' + st.step + ' of ' + stLast() + '</p>';
+      h += '<form class="section gate newtrip' + (top ? ' st-tell' : '') + '" id="st" novalidate>' + (top ? '' : '<p class="st-step">Step ' + st.step + ' of ' + stLast() + '</p>');
       if (stV() === 'trip') {
         h += '<h3>The trip</h3>' + (st.gleaned ? '<p class="hint">' + esc(st.gleaned) + '</p>' : '') +
-          '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="40" value="' + esc(st.name) + '">' +
+          '<label class="st-l" for="st-n">Where to</label><input id="st-n" name="name" placeholder="City or region, e.g. Tokyo" maxlength="40" autocomplete="off" value="' + esc(st.name) + '">' +
           '<label class="st-l" for="st-c">Country</label><select id="st-c" name="country"><option value="">Pick one</option>' +
           Object.keys(ST_COUNTRIES).concat(['Other']).map(function (k) { return '<option' + (k === st.country ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
           (st.country === 'Other' ? '<div class="row2"><input name="local" placeholder="Currency, e.g. JPY" maxlength="3" value="' + esc(st.local) + '" aria-label="Local currency">' +
             '<input name="tz" placeholder="Time zone, e.g. Asia/Tokyo" value="' + esc(st.tz) + '" aria-label="Time zone"></div>' :
-            c ? '<p class="hint">Money in ' + c[0] + ', times in ' + esc(c[1].split('/').pop().replace(/_/g, ' ')) + ' time.</p>' : '') +
-          '<div class="row2"><label class="st-l">First day<input name="start" type="date" value="' + esc(st.start) + '"></label>' +
-          '<label class="st-l">Last day<input name="end" type="date" value="' + esc(st.end) + '"></label></div>';
+            '<p class="hint" id="st-cur">' + (c ? stCurText(c) : '') + '</p>') +
+          // the last day can't be before the first, and its picker opens on the first day's month (JY 10 Dec 2026)
+          '<div class="row2"><label class="st-l">First day<input name="start" type="date" min="' + localDay() + '" value="' + esc(st.start) + '"></label>' +
+          '<label class="st-l">Last day<input name="end" type="date" min="' + esc(st.start || localDay()) + '" value="' + esc(st.end) + '"></label></div>' +
+          '<p class="hint" id="st-len">' + esc(stLenText()) + '</p>';
       } else if (stV() === 'people') {
         h += '<h3>Who\'s coming?</h3><p class="hint">Label: how they show on the expense sheet. Email: optional, to invite them.</p>' +
           st.people.map(function (p, i) {
@@ -6661,24 +6716,17 @@ function startApp(DATA) {
           (SM.been.length ? '<label class="st-sv"><input type="checkbox" name="svb"' + (sv.been ? ' checked' : '') + '><span><b>Favourites worth a repeat</b><small>The ' + (SM.been.length === 1 ? 'one' : SM.been.length) + ' you\'ve been to, like ' + esc(SM.been[0]) + '</small></span></label>' : '') +
           (SM.likes.length && st.door !== 'blank' ? '<label class="st-sv"><input type="checkbox" name="svl"' + (sv.likes ? ' checked' : '') + '><span><b>What you like</b><small>New picks lean to ' + esc(SM.likes.join(', ').toLowerCase()) + '</small></span></label>' : '') +
           '</div><p class="hint">' + (st.door === 'blank' ? 'These go into the trip\'s Saved lists, ready to switch into the days.' :
-            st.door === 'upload' ? 'These go into the trip\'s Saved lists. The draft builds the days around your plan and them.' : 'These go into the trip\'s Saved lists. Plan it for me then builds the days around them.') + '</p>';
-      } else if (stV() === 'brief') {
-        var B = st.brief;
-        h += '<h3>What should we plan?</h3><p class="hint">A few words is enough. We write the days, vetted food picks and placeholders for flights and hotels.</p>' +
-          '<p class="st-l">Pace</p><div class="st-chips" role="group" aria-label="Pace">' + [['relaxed', 'Relaxed'], ['balanced', 'Balanced'], ['packed', 'Packed']].map(function (o) {
-            return '<button type="button" class="st-chip' + (B.pace === o[0] ? ' on' : '') + '" data-st-pace="' + o[0] + '" aria-pressed="' + (B.pace === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
-          '<p class="st-l">You like</p><div class="st-chips" role="group" aria-label="You like">' + ST_LIKES.map(function (o) {
-            var on = B.likes.indexOf(o) > -1; return '<button type="button" class="st-chip' + (on ? ' on' : '') + '" data-st-like="' + esc(o) + '" aria-pressed="' + on + '">' + esc(o) + '</button>'; }).join('') + '</div>' +
-          '<label class="st-l" for="st-mu">Must-dos (optional)</label><textarea id="st-mu" name="musts" rows="2" maxlength="600" placeholder="e.g. teamLab, a day in Nara, one fancy dinner">' + esc(B.musts) + '</textarea>' +
-          '<p class="st-l">Food budget per person</p><div class="st-chips" role="group" aria-label="Food budget">' + ['$', '$$', '$$$', '$$$$'].map(function (o) {
-            return '<button type="button" class="st-chip' + (B.budget === o ? ' on' : '') + '" data-st-budget="' + o + '" aria-pressed="' + (B.budget === o) + '">' + o + '</button>'; }).join('') + '</div>' +
-          '<label class="st-l" for="st-fo">Food notes (optional)</label><input id="st-fo" name="food" maxlength="300" placeholder="e.g. no raw fish, one vegetarian" value="' + esc(B.food) + '">' +
-          '<label class="st-l" for="st-no">Anything else (optional)</label><textarea id="st-no" name="notes" rows="2" maxlength="600" placeholder="e.g. travelling with a toddler, no early starts">' + esc(B.notes) + '</textarea>';
+            'These go into the trip\'s Saved lists. The draft builds the days around what you told us and them.') + '</p>';
       } else if (stV() === 'upload') {
-        h += '<h3>Your plan so far</h3><p class="hint">A PDF, Word file, screenshot or notes, however rough. We keep what you planned, tag it Yours, and fill the gaps. We fill in where and when from it for you.</p>' +
-          '<label class="st-l" for="st-up">File (optional)</label><input id="st-up" name="file" type="file" accept=".pdf,.docx,.txt,image/*,application/pdf,text/plain">' +
-          (st.file ? '<p class="hint" style="margin:0">' + esc(st.file.name) + ' is ready.</p>' : '') +
-          '<label class="st-l" for="st-pl">Or paste it (optional)</label><textarea id="st-pl" name="plan" rows="7" maxlength="20000" placeholder="Day 1: land 3pm, check in near Shinjuku…">' + esc(st.plan) + '</textarea>';
+        // Tell us about your trip (JY 10 Dec 2026): one box in their own words, however much they know. Where and when
+        // are picked out on Next; everything else goes to the draft writer as it is.
+        h += '<div class="st-duck" aria-hidden="true">🦆</div><h2 class="st-h2">Where are we flying?</h2>' +
+          '<p class="hint">Tell us about the trip in your own words. A line is enough and we plan the rest. Already planned some of it? Paste it or add the file, and we keep what you planned.</p>' +
+          '<label class="sr" for="st-pl">Your trip</label><textarea id="st-pl" name="plan" rows="6" maxlength="20000" placeholder="e.g. Da Nang and Hoi An, 16 to 20 Jan. 4 of us with two kids. Relaxed, love local food, one beach day, no early starts.">' + esc(st.plan) + '</textarea>' +
+          '<div class="st-chips st-add" role="group" aria-label="Add a line about">' + ST_PROMPTS.map(function (q, i) {
+            return '<button type="button" class="st-chip" data-st-addq="' + i + '">＋ ' + esc(q[0]) + '</button>'; }).join('') + '</div>' +
+          '<label class="st-file"><input id="st-up" name="file" type="file" accept=".pdf,.docx,.txt,image/*,application/pdf,text/plain">' +
+          '<span>' + (st.file ? '📎 ' + esc(st.file.name) + ' · <u>change</u>' : '📎 Add a file: a PDF, Word file, screenshot or booking') + '</span></label>';
       } else {
         var ppl = stPeople(), inv = ppl.slice(1).filter(function (p) { return p.email; });
         var pin = st.access === 'pin', yes = '<td class="st-y" aria-label="Yes">✓</td>', no = '<td class="st-n" aria-label="No">✕</td>';
@@ -6706,7 +6754,10 @@ function startApp(DATA) {
         '<button type="submit" class="btn duck" style="justify-content:center;min-height:48px"' + (st.busy ? ' disabled' : '') + '>' +
         (st.step === stLast() ? (st.busy ? 'Getting our ducks in a row…' : st.door === 'blank' ? 'Set up the trip' : 'Set up and write the draft') : stV() === 'groups' && !st.groups.length ? 'Skip' :
           stV() === 'saves' ? 'Use my saves' : st.busy ? (stV() === 'upload' ? 'Reading your plan…' : 'Checking your saves…') : 'Next') + '</button>' +
-        (stV() === 'saves' ? '<button type="button" class="btn" data-st-fresh style="justify-content:center;min-height:48px">Start fresh</button>' : '') + '</form>';
+        (stV() === 'saves' ? '<button type="button" class="btn" data-st-fresh style="justify-content:center;min-height:48px">Start fresh</button>' : '') +
+        (top ? '<button type="button" class="linkbtn" data-st-door="blank" style="align-self:center">Just set up the trip, no plan</button>' : '') + '</form>' +
+        (top ? '<p class="alt gate">Got a link or PIN from your organiser? <a href="' + esc(location.pathname + '?add=1') + '">Join a trip</a></p>' +
+          (!(r.trips && r.trips.length) ? '<p class="alt gate yt-who">Signed in as <b>' + esc(r.email) + '</b> · <button type="button" class="linkbtn" id="yt-out">Sign out</button></p>' : '') : '');
     }
     yourtrips.innerHTML = h;
     screen('trips');
@@ -6717,7 +6768,28 @@ function startApp(DATA) {
     if (form) {
       form.addEventListener('submit', function (e) { e.preventDefault(); stNext(); });
       var cs = form.elements.country;
-      if (cs) cs.addEventListener('change', function () { stRead(); stDraw(); });
+      if (cs) cs.addEventListener('change', function () { stRead(); st.countryAuto = false; stDraw(); });
+      var wn = form.elements.name;
+      if (wn && cs) wn.addEventListener('input', function () {
+        // fill in the country as they type, without redrawing (keeps the keyboard up); a country they picked by hand stays
+        st.name = wn.value.trim();
+        var was = st.country;
+        if (stAutoCountry() && st.country !== was && st.country !== 'Other') {
+          cs.value = st.country;
+          var cu = document.getElementById('st-cur'), cc = stCountry(); if (cu && cc) cu.textContent = stCurText(cc);
+        }
+      });
+      var ds = form.elements.start, de = form.elements.end;
+      if (ds && de) {
+        var dl = function () { st.start = ds.value; st.end = de.value; var l = document.getElementById('st-len'); if (l) l.textContent = stLenText(); };
+        ds.addEventListener('change', function () {
+          // the last day starts on the first day, so its picker opens there; an end before the new start moves with it
+          de.min = ds.value || localDay();
+          if (ds.value && (!de.value || de.value < ds.value)) de.value = ds.value;
+          dl();
+        });
+        de.addEventListener('change', dl);
+      }
       var up = document.getElementById('st-up');
       if (up) up.addEventListener('change', function () {
         var f = up.files && up.files[0];
@@ -6744,6 +6816,7 @@ function startApp(DATA) {
   }
   function stNext() {
     stRead();
+    if (stV() === 'trip' && st.name && !st.country) stAutoCountry();
     if (st.step === 0) { st.step = 1; st.msg = ''; stDraw(); return; }
     var bad = stCheck();
     if (bad) { st.msg = bad; stDraw(); return; }
@@ -6798,17 +6871,20 @@ function startApp(DATA) {
   yourtrips.addEventListener('click', function (e) {
     if (!st || !document.getElementById('st') && !e.target.closest('[data-st-next],[data-st-door]')) return;
     var el;
-    if ((el = e.target.closest('[data-st-door]'))) { st.door = el.getAttribute('data-st-door'); st.step = 1; st.msg = ''; stDraw(); window.scrollTo(0, 0); return; }
+    if ((el = e.target.closest('[data-st-door]'))) {
+      stRead(); st.door = el.getAttribute('data-st-door'); st.step = 1; st.msg = '';
+      if (st.door === 'blank' && String(st.plan || '').trim()) stGlean();  // typed a line, then chose no plan: still fill in where and when
+      stDraw(); window.scrollTo(0, 0); return;
+    }
     if (e.target.closest('[data-st-next]')) { stNext(); return; }
     if (e.target.closest('[data-st-fresh]')) { stRead(); st.saves = null; st.msg = ''; st.step++; stDraw(); window.scrollTo(0, 0); return; }
-    if ((el = e.target.closest('[data-st-pace]'))) { stRead(); st.brief.pace = el.getAttribute('data-st-pace'); stDraw(); return; }
-    if ((el = e.target.closest('[data-st-budget]'))) { stRead(); st.brief.budget = el.getAttribute('data-st-budget'); stDraw(); return; }
-    if ((el = e.target.closest('[data-st-like]'))) {
-      stRead(); var lk = el.getAttribute('data-st-like'), li = st.brief.likes.indexOf(lk);
-      if (li > -1) st.brief.likes.splice(li, 1); else st.brief.likes.push(lk);
-      stDraw(); var lb = document.querySelector('[data-st-like="' + lk + '"]'); if (lb) lb.focus(); return;
+    if ((el = e.target.closest('[data-st-addq]'))) {
+      // add a prompt line to the box and put the cursor after it
+      var ta = document.getElementById('st-pl'), q = ST_PROMPTS[Number(el.getAttribute('data-st-addq'))];
+      if (ta && q) { var v = ta.value.replace(/\s+$/, ''); ta.value = (v ? v + '\n' : '') + q[1]; st.plan = ta.value; ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e2) { } }
+      return;
     }
-    if (e.target.closest('[data-st-back]')) { stRead(); st.step--; st.msg = ''; stDraw(); return; }
+    if (e.target.closest('[data-st-back]')) { stRead(); st.step--; if (st.step === 0 && st.r.draft) st.door = 'upload'; st.msg = ''; stDraw(); return; }
     if (e.target.closest('[data-st-add]')) { stRead(); st.people.push({ name: '', label: '', email: '', g: -1, auto: true }); stDraw(); return; }
     if ((el = e.target.closest('[data-st-del]'))) { stRead(); st.people.splice(Number(el.getAttribute('data-st-del')), 1); stDraw(); return; }
     if ((el = e.target.closest('[data-st-pinmode]'))) {
@@ -6839,7 +6915,16 @@ function startApp(DATA) {
   function loadTrips() {
     screen('splash');
     callServer('myTrips', [SESSION], function (json) { showTrips(JSON.parse(json), false); },
-      function (err) { if (String(err && err.message) === 'signin') { store('jf-session', null); SESSION = ''; } screen('signin'); });
+      function (err) {
+        // only a session the server no longer knows goes back to sign-in. A slow or failed call (busy, offline) used to
+        // land a signed-in person on the sign-in screen too (JY 10 Dec 2026); now it says so and offers Try again.
+        if (String(err && err.message) === 'signin') { store('jf-session', null); SESSION = ''; screen('signin'); if (boot.start) startMode(); return; }
+        yourtrips.innerHTML = '<div class="section gate"><h3>Couldn\'t load your trips</h3><p class="hint">Check your connection and try again. You\'re still signed in.' + esc(refText(err)) + '</p>' +
+          '<button type="button" class="btn duck" id="yt-retry" style="justify-content:center;min-height:48px">Try again</button></div>';
+        screen('trips');
+        document.getElementById('title').textContent = 'Your trips';
+        document.getElementById('yt-retry').addEventListener('click', loadTrips);
+      });
   }
 
   /* ---- Get help from the sign-in screens (task 17): no trip needed ---- */

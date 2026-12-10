@@ -3,9 +3,10 @@
  * plan, like Apply now (it can use the itinerary and food vetting skills, and has no 6-minute limit); it moves to the
  * API engine with task 34.
  *
- * Two doors on Start a trip, after the usual steps (the trip, who's coming, groups, how people open it):
- *   - Plan it for me: a short brief (pace, what they like, must-dos, food, notes).
- *   - I already have a plan: a file (PDF, Word, photo, text) or pasted text, saved in the new trip's folder.
+ * One way in on Start a trip since 10 Dec 2026 (JY): Tell us about your trip, their own words and/or a file (PDF, Word,
+ * photo, text), saved in the new trip's folder, mode 'upload'. A line gets a whole plan; a full plan is kept and filled in.
+ * Before that there were two doors: Plan it for me (a brief form, mode 'plan', still accepted from older pages) and
+ * I already have a plan (mode 'upload').
  * createTrip makes the trip as before, then startDraft_ marks it a private draft (Trip settings "Draft" = private),
  * holds the invites, adds a "Drafting" inbox row from the organiser (private to them, the plan file in column H),
  * logs a Runs row (DRAFT-…, 0 credits, so its cost shows on the spend page) and starts the draft task (DRAFT_FIRE_URL,
@@ -98,7 +99,11 @@ function fireDraft_(trip, id, row, draft, label, email, status) {
       'Trip: ' + trip.name + ' (key ' + trip.key + ', ' + trip.start + ' to ' + trip.end + ', time zone ' + trip.tz + (trip.place ? ', ' + trip.place : '') + '). ' +
       'Itinerary doc id: ' + trip.doc + '. Expense sheet id: ' + trip.sheet + '. Inbox spreadsheet id: ' + id + '. Drafting row: ' + row + '. ' +
       'Plan rows go in that spreadsheet\'s "' + DRAFT_TAB + '" tab (' + DRAFT_HEAD.join(' | ') + '); the app writes the doc. ' +
-      'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their plan is the file or files linked in column H of that row; keep what they planned and tag it [Yours], tag what you add [Added])'
+      // Tell us about your trip (JY 10 Dec 2026) sends every new trip through this door: their own words and/or a file.
+      // The door keeps its old name so the current draft prompt still reads it; the brackets say how to treat a short one.
+      'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their trip in their own words, a full plan or just a line or two, is the file or files linked in column H of that row; ' +
+        'keep anything specific they planned, at their times, and tag it [Yours]; plan everything they left open, following any pace, likes, must-dos and food wishes they wrote, ' +
+        'and tag what you add [Added]. If they only described the trip, read the travel profile too and plan every day)'
         : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + savesDraftText_(draft.saves) + placePassText_(trip) + 'Write the draft now, whatever the time.');
     if (!session) throw new Error('DRAFT_FIRE_URL is not set');
   } catch (err) {

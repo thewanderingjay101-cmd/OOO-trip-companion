@@ -31,5 +31,20 @@ g = ctx.glean('Flight SQ618 15/01/2027 to Osaka, return 19/01/2027', T);
 check(g.start === '2027-01-15' && g.end === '2027-01-19' && g.name === 'Osaka', 'day/month/year dates, as in booking PDFs: ' + g.start + ' to ' + g.end);
 g = ctx.glean('Booked 03/11/2026. Check in 12/24/2026, Seoul', T);
 check(g.start === '2026-12-24' && g.end === '2026-12-24', 'a date that only reads month first is read that way, and a past booking date is ignored');
+// Tell us about your trip (JY 10 Dec 2026): a line in their own words
+g = ctx.glean('Da Nang and Hoi An, 16 to 20 Jan. 4 of us, relaxed', T);
+check(g.name === 'Da Nang' && g.country === 'Vietnam' && g.start === '2027-01-16' && g.end === '2027-01-20', 'a range written once, "16 to 20 Jan": ' + g.start + ' to ' + g.end);
+g = ctx.glean('Tokyo Mar 3-8 2027, love food', T);
+check(g.start === '2027-03-03' && g.end === '2027-03-08' && g.country === 'Japan', '"Mar 3-8 2027": ' + g.start + ' to ' + g.end);
+g = ctx.glean('Seoul from 3 March, 5 days', T);
+check(g.start === '2027-03-03' && g.end === '2027-03-07', 'one date and a length in days: ' + g.start + ' to ' + g.end);
+g = ctx.glean('Bangkok 5D4N from 10 Feb 2027', T);
+check(g.start === '2027-02-10' && g.end === '2027-02-14', '5D4N: ' + g.start + ' to ' + g.end);
+g = ctx.glean('Flying from Singapore to Batam on 12 Dec', T);
+check(g.name === 'Batam' && /^Indonesia/.test(g.country), 'where they leave from does not count: ' + g.name);
+g = ctx.glean('Lunch 12 to 2 pm, Dec 12 - 14 Osaka', T);
+check(g.start === '2026-12-12' && g.end === '2026-12-14', 'times are not read as dates: ' + g.start + ' to ' + g.end);
+const pl = vm.runInContext('stPlaceIn', ctx);
+check(pl('tokyo').country === 'Japan' && pl('Hakone').country === 'Japan' && pl('Brisbane').country === 'Australia (Brisbane)' && !pl('Atlantis').country, 'a city typed in Where to gives its country');
 if (fails) { console.log(fails + ' failed'); process.exit(1); }
 console.log('all start trip checks passed');
