@@ -83,7 +83,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename')
+          # every page of the PR's files (a big PR has more than 100), so an app file on page 2 still counts
+          files=""; for pg in $(seq 1 30); do
+            f=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100&page=$pg" --jq '.[].filename')
+            [ -z "$f" ] && break; files="$files"$'\n'"$f"
+          done
           if printf '%s\n' "$files" | grep -qE '^(app/|index\.html|beta/|admin/|worker/|policies/|manifest\.webmanifest|wrangler\.jsonc|tests/beta_qa\.mjs|\.github/workflows/backend\.yml)'; then
             echo "app=yes" >> "$GITHUB_OUTPUT"
           else
