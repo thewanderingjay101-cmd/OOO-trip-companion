@@ -1,0 +1,5 @@
+{
+  "//": "Marks worker/ as ES modules so Node runs its .ts in tests without a warning. No dependencies: see the root package.json.",
+  "type": "module",
+  "private": true
+}
