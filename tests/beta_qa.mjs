@@ -49,11 +49,23 @@ async function shot(name) {
 }
 
 // one check: 'pass', 'warn' (worth a look, doesn't fail the PR) or 'fail'
-async function check(group, name, fn) {
+// retry: for checks that open a trip. The test backend shares Google's per-minute Sheets limit with everything else on
+// the same Google account (the live app included), so a trip open sometimes hangs on "Checking…" for reasons outside
+// the PR (PR 108 and PR 110, 10 Dec 2026). Such a check gets one more try after a 60 s rest; passing on the second try
+// is shown as "to look at", never as a plain pass, and failing twice fails.
+const BUSY = /Checking|Opening|Timeout \d+ms exceeded|Quota/i;
+async function check(group, name, fn, opts) {
   const r = { group, name, status: 'pass', note: '', shot: '' };
   const errsBefore = pageErrors.length;
   try {
-    const out = await fn();
+    let out;
+    try { out = await fn(); } catch (e) {
+      const msg = String(e && e.message || e);
+      if (!(opts && opts.retry) || !BUSY.test(msg)) throw e;
+      await rest(Number(process.env.QA_RETRY_REST_MS || 60000), 'retrying "' + name + '" (' + hide(msg).slice(0, 60) + ')');
+      out = await fn();
+      out = { warn: 'passed on the second try after a 60 s rest (first try: ' + hide(msg.split('\n')[0]).slice(0, 80) + ')' + (out && (out.note || out.warn) ? '; ' + (out.note || out.warn) : '') };
+    }
     if (out && out.warn) { r.status = 'warn'; r.note = out.warn; } else if (out && out.note) r.note = out.note;
   } catch (e) {
     r.status = 'fail'; r.note = hide(String(e && e.message || e).split('\n')[0]).slice(0, 300);
@@ -101,8 +113,86 @@ async function expectIn(sel, what) {
   if (!n) throw new Error(what + ' not shown');
 }
 
+// Every control on a tab does something (QA rethink, JY 10 Dec 2026): Only mine on Expenses passed Beta QA on 6 Dec
+// and did nothing for JY. On each tab this taps every control on the list below that isn't already selected, and fails
+// if the screen, its selected buttons and any open sheet all look the same afterwards, or the page throws an error.
+// Only controls that change what's shown are on the list (filters, toggles, rows that open a sheet). Never a control
+// that sends, votes, saves, applies, gifts, signs in or out, or changes a name or setting on the server.
+const SAFE_CONTROLS = [
+  '[data-day]', '[data-ovmore]', '[data-svl]', '[data-swd]',           // Plan and Saved
+  '[data-bk-show]',                                                     // Bookings: opens a booking (a read)
+  '[data-tx-mine]', '[data-tx-all]', '[data-settle]', '[data-shares]', '[data-cur]', '[data-person]', '[data-tx]', // Expenses
+  '[data-chg-all]', '[data-req]', '[data-flag]',                        // changes and requests
+  '[data-ms-f]',                                                        // Me > My saved places filters
+];
+const AREAS = ['#days', '#view'];  // the day picker sits above #view
+async function screenState() {
+  return page.evaluate(() => {
+    const v = document.getElementById('view'), sh = document.getElementById('sheet');
+    const pressed = [...document.querySelectorAll('#days [aria-pressed="true"], #view [aria-pressed="true"]')].map((b) => b.outerHTML.slice(0, 120)).join('|');
+    return { text: (v ? v.innerText : '').replace(/\s+/g, ' '), pressed, sheet: !!(sh && !sh.hidden && sh.innerHTML) };
+  });
+}
+async function closeSheet() {
+  if (await page.locator('#sheet:not([hidden]) [data-sheet-close]').count()) { await page.locator('#sheet:not([hidden]) [data-sheet-close]').last().click(); await page.waitForTimeout(200); }
+}
+async function controls(label, t) {
+  await check(label, 'Every control on ' + t[0].toUpperCase() + t.slice(1) + ' responds', async () => {
+    await tab(t);
+    await closeSheet();
+    const tapped = [], dead = [];
+    for (const sel of SAFE_CONTROLS) {
+      // one of each kind: the first that isn't selected already (tapping the selected one rightly does nothing)
+      const loc = page.locator(AREAS.map((a) => a + ' ' + sel + ':visible:not([aria-pressed="true"]):not([disabled])').join(', '));
+      if (!(await loc.count())) continue;
+      const el = loc.first();
+      const name = ((await el.getAttribute('aria-label')) || (await el.innerText().catch(() => '')) || sel).replace(/\s+/g, ' ').trim().slice(0, 40);
+      // the selected button in the same group, to put the screen back afterwards
+      const attr = sel.slice(1, -1);
+      const was = page.locator(AREAS.map((a) => a + ' [' + attr + '][aria-pressed="true"]').join(', '));
+      const wasVal = (await was.count()) ? await was.first().getAttribute(attr) : null;
+      const before = await screenState();
+      const errs = pageErrors.length;
+      await el.click();
+      await page.waitForTimeout(500);
+      const after = await screenState();
+      if (pageErrors.length > errs) throw new Error('tapping "' + name + '" threw: ' + hide(pageErrors[pageErrors.length - 1]).slice(0, 150));
+      if (after.text === before.text && after.pressed === before.pressed && after.sheet === before.sheet) dead.push(name + ' (' + sel + ')');
+      tapped.push(name);
+      await closeSheet();
+      if (wasVal != null) {
+        const back = page.locator(AREAS.map((a) => a + ' [' + attr + '="' + wasVal.replace(/"/g, '\\"') + '"]').join(', '));
+        if (await back.count()) { await back.first().click(); await page.waitForTimeout(300); }
+      }
+      if (sel === '[data-svl]' || sel === '[data-ms-f]') continue;
+      await tab(t);  // some controls move to another screen (a day, a booking): come back for the next one
+    }
+    if (dead.length) throw new Error('nothing happened when tapping: ' + dead.join(', '));
+    return tapped.length ? { note: tapped.length + ' tapped: ' + tapped.join(', ').slice(0, 160) } : { note: 'no controls on the list here' };
+  });
+}
+
+// Only mine (and other "you" views) show only once the phone knows which traveller it is. On a PIN phone that's picked
+// under Me > Who are you and kept on the phone only (the server is told only for a signed-in member with no name, which
+// a PIN phone never is). Picks the last traveller, who is the least likely to have a part in every expense.
+async function pickMe(label) {
+  await check(label, 'Pick who I am on this phone', async () => {
+    await tab('me');
+    const who = page.locator('#view .who [data-me]');
+    if (!(await who.count())) return { note: 'already picked, or no traveller list' };
+    if (await page.locator('#view [data-signout]').count()) return { note: 'signed in: left as it is' };
+    const name = ((await who.last().innerText()) || '').trim();
+    await who.last().click();
+    await page.waitForSelector('#sheet:not([hidden]) [data-me-ok]', { timeout: 5000 });
+    await page.click('#sheet [data-me-ok]');
+    await page.waitForTimeout(400);
+    return { note: 'this phone is ' + name };
+  });
+}
+
 // the screens every trip has
 async function tour(label) {
+  if (label === 'PIN trips') await pickMe(label);
   await check(label, 'Plan', async () => {
     await tab('plan');
     await page.waitForFunction(() => document.querySelectorAll('#days button, #days a').length > 0 || /No plan|nothing planned/i.test(document.getElementById('view').textContent), null, { timeout: 15000 });
@@ -126,6 +216,7 @@ async function tour(label) {
     return null;
   });
   if (await page.locator('#saved-btn[aria-pressed="true"]').count()) { await page.click('#saved-btn'); await page.waitForTimeout(300); }
+  await controls(label, 'plan');
   await check(label, 'Bookings', async () => {
     await tab('bookings');
     const t = await viewText();
@@ -188,7 +279,10 @@ async function tour(label) {
       await page.locator('.sheet-in [data-sheet-close]').last().click();
       return n ? { note: 'split table shows' } : { warn: 'the expense opened but showed no split (backend not updated, or a settle-up row)' };
     });
+    await controls(label, 'expenses');
   }
+  await controls(label, 'bookings');
+  await controls(label, 'group');
   await check(label, 'Me', async () => {
     await tab('me');
     await expectIn('#view h3', 'Me');
@@ -302,6 +396,11 @@ page.on('pageerror', (e) => { pageErrors.push(String(e && e.message || e)); });
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(hide(m.text()).slice(0, 200)); });
 
 const runs = [];
+const tripDays = {};  // trip key -> its plan's dates, read when it opens by PIN (for the test clock)
+
+// a run that starts straight after another PR's run finds Google's per-minute Sheets limit already used up, and trip
+// opens hang on "Checking…" (PR 108, 10 Dec 2026): rest first so this run starts with a fresh minute
+await rest(Number(process.env.QA_START_REST_MS || 60000), 'the previous run may have used this minute\'s Sheets reads');
 
 // 1. The demo trip: needs no PIN, so it runs on every PR
 runs.push('demo');
@@ -341,8 +440,10 @@ if (PINS.length) {
       await page.fill('#pin', p.pin);
       await page.click('#unlock');
       try { await appOpen(); } catch (e) { throw new Error((await gateMessage()) || e.message); }
+      await tab('plan');
+      tripDays[p.key] = await page.$$eval('#days [data-day]', (bs) => bs.map((b) => b.getAttribute('data-day')));
       return null;
-    });
+    }, { retry: true });
     if (ok) opened++;
     await rest(OPEN_REST_MS, 'Google Sheets read limit');
   }
@@ -351,6 +452,58 @@ if (PINS.length) {
     await tour('PIN trips');
     if (opened > 1) await switchTo('PIN trips', false);
   }
+}
+
+// 2b. The test clock (QA rethink, JY 10 Dec 2026): the same TEST trip on a phone whose clock says during and after
+// the trip. Bugs like the missing 5 Dec Batam weather only showed on some days of a trip. Only the page's clock
+// moves (Playwright's clock); the backend keeps the real date. Checks the trip opens on the right day, every tab shows
+// without a script error, and the Plan and Group controls still respond.
+const clockTrip = PINS.find((p) => (tripDays[p.key] || []).length > 1);
+if (clockTrip && process.env.QA_CLOCK !== 'off') {
+  runs.push('clock');
+  const d = tripDays[clockTrip.key];
+  const shift = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const when = [
+    // 3 dates, not 5 (JY, 10 Dec 2026: Actions minutes): 5 days before and the last day were dropped
+    ['first day', d[0], d[0]],
+    ['middle day', d[Math.floor(d.length / 2)], d[Math.floor(d.length / 2)]],
+    ['3 days after', shift(d[d.length - 1], 3), d[0]],
+  ];
+  const mainPage = page;
+  for (const [what, day, want] of when) {
+    await rest(OPEN_REST_MS, 'Google Sheets read limit');
+    const label = 'Clock: ' + what;
+    const c = await browser.newContext({ ...devices['iPhone 13'], locale: 'en-GB', timezoneId: 'Asia/Singapore' });
+    await c.clock.setFixedTime(new Date(day + 'T10:00:00+08:00'));  // timers still run; Date says 10 am that day
+    page = await c.newPage();
+    page.on('pageerror', (e) => { pageErrors.push(String(e && e.message || e)); });
+    page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(hide(m.text()).slice(0, 200)); });
+    const ok = await check(label, 'Opens ' + clockTrip.key + ' on ' + day, async () => {
+      await page.goto(URL0 + '?add=1', { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#gate:not([hidden]) #pin', { timeout: 20000 });
+      await page.fill('#pin', clockTrip.pin);
+      await page.click('#unlock');
+      try { await appOpen(); } catch (e) { throw new Error((await gateMessage()) || e.message); }
+      await tab('plan');
+      const shown = await page.getAttribute('#days [data-day][aria-pressed="true"]', 'data-day').catch(() => null);
+      if (shown !== want) throw new Error('the Plan opened on ' + shown + ', expected ' + want);
+      return { note: 'Plan opens on ' + want };
+    }, { retry: true });
+    if (ok) {
+      for (const t of ['plan', 'bookings', 'group', 'expenses', 'me']) {
+        if (!(await page.locator('#tab-' + t + ':not([hidden])').count())) continue;
+        await check(label, t[0].toUpperCase() + t.slice(1) + ' shows', async () => {
+          await tab(t);
+          if ((await viewText()).length < 40) throw new Error(t + ' is nearly empty');
+          return null;
+        });
+      }
+      await controls(label, 'plan');
+      await controls(label, 'group');
+    }
+    await c.close();
+  }
+  page = mainPage;
 }
 
 // 3. Signed in (email): Your trips, then switching trips keeps the person signed in (regression of 28 Nov 2026)
@@ -377,12 +530,13 @@ if (SESSION) {
   });
   if (ok) {
     await check('Signed in', 'Open a trip', async () => {
+      if (!(await page.locator('#yourtrips a.ytcard').count())) await page.goto(URL0 + '?trips=1&st=' + SESSION, { waitUntil: 'domcontentloaded' }).then(() => page.waitForSelector('#yourtrips a.ytcard', { timeout: OPEN_MS }));
       await Promise.all([page.waitForNavigation({ timeout: OPEN_MS }).catch(() => null), page.locator('#yourtrips a.ytcard').first().click()]);
       await appOpen();
       await tab('me');
       if (!(await page.locator('#view [data-signout]').count())) throw new Error('Me shows no Sign out');
       return null;
-    });
+    }, { retry: true });
     // since 7 Dec 2026 the sign-in stays out of a browser tab's address bar, so a copied link never shares it
     await check('Signed in', 'Sign-in kept out of the address bar', async () => {
       if (/[?&]st=/.test(page.url())) throw new Error('the address bar still carries st=');
@@ -391,7 +545,8 @@ if (SESSION) {
       if (setup && !/[?&]st=/.test(setup)) throw new Error('Set up the icon no longer carries the sign-in, so a new Home Screen icon would open signed out');
       return { note: setup ? 'Set up the icon still carries it' : 'no Set up the icon link on this page' };
     });
-    await tour('Signed in');
+    // no tab tour here (JY, 10 Dec 2026: Actions minutes): the demo and PIN trips already tour the same screens; this
+    // part keeps only what is different when signed in
     await switchTo('Signed in', true);
     await savesChecks();
   }
