@@ -5928,7 +5928,7 @@ function startApp(DATA) {
     if (e.target.closest('[data-chg-all]')) { state.chgAll = !state.chgAll; render(); return; }
     if (e.target.closest('[data-tx-all]')) { state.txAll = !state.txAll; render(); return; }
     var tm = e.target.closest('[data-tx-mine]');
-    if (tm) { state.txMine = tm.getAttribute('data-tx-mine') === '1'; store(SK + 'txmine', state.txMine ? '1' : ''); render(); return; }
+    if (tm) { return; }  // QA PROOF ONLY (PR draft): Only mine broken on purpose to show Beta QA catches it; reverted in the next commit
     if (e.target.closest('[data-cat-add]')) { catSheet(); return; }
     var tf = e.target.closest('[data-tx-fix]');
     if (tf) { txFix(Number(tf.getAttribute('data-tx-fix'))); return; }
