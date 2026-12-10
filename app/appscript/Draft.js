@@ -39,6 +39,23 @@ function setDraftSetting_(key, name, value, by) {
 }
 
 /**
+ * Welcome back picks for a first draft (JY 10 Dec 2026: they were lost). Trip setting "Draft saves" holds
+ * {"list": savesList_(...), "likes": [...]} as JSON; draftSaves_ reads it back, {list: [], likes: []} when there is none.
+ */
+function draftSavesValue_(picks) {
+  var list = savesList_(picks), likes = (picks && picks.likes) || [];
+  return list.length || likes.length ? JSON.stringify({ list: list, likes: likes }) : '';
+}
+function draftSaves_(key) {
+  var none = { list: [], likes: [] }, row = draftSetting_(key, 'Draft saves');
+  if (!row || !String(row.Value)) return none;
+  try {
+    var v = JSON.parse(String(row.Value));
+    return { list: Array.isArray(v.list) ? v.list.filter(function (s) { return s && s.name; }) : [], likes: Array.isArray(v.likes) ? v.likes : [] };
+  } catch (e) { return none; }
+}
+
+/**
  * Rough dates (JY 10 Dec 2026): the person knew the month and about how many days, not the dates. createTrip keeps
  * spec.rough as the trip setting 'Draft dates' ("rough 2027-03 5"); the draft picks the best days in that month and
  * the trip's dates then fit the plan exactly. Returns {month, days} or null.
@@ -110,10 +127,13 @@ function startDraft_(t, spec, draft, upload, email) {
   var id = inboxId_(trip, true);
   ensureAttachHead_(id);
   setDraftSetting_(t.key, 'Draft doc', docStamp_(t.doc), email);  // the setup doc, untouched (writeDraftPlan_ bins it)
+  // the picks chosen on Welcome back: the task is told them (it never opens the doc), and the new doc keeps the unplaced ones
+  var saves = draftSavesValue_(draft.saves);
+  if (saves) setDraftSetting_(t.key, 'Draft saves', saves, email);
   var label = (spec.people && spec.people[0] && spec.people[0].label) || (spec.travellers && spec.travellers[0]) || 'Organiser';
   var sv = draft.saves ? draft.saves.food.length + draft.saves.places.length : 0;
   var msg = ((draft.mode === 'upload' ? 'Write the first draft of the plan from my plan (in the trip folder), and fill the gaps.' :
-    'Write the first draft of the plan. ' + briefText_(draft.brief)) + (sv ? ' Start from my ' + sv + ' saves in the doc\'s Saved lists.' : '')).slice(0, MSG_MAX);
+    'Write the first draft of the plan. ' + briefText_(draft.brief)) + (sv ? ' Start from my ' + sv + ' saves.' : '')).slice(0, MSG_MAX);
   var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
   Sheets.Spreadsheets.Values.append({ values: [[now, label, msg, 'Drafting', '', '', '', link]] }, id, 'Inbox!A:H', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
   var rows = inboxRows_(id), row = rows.length ? rows[rows.length - 1].row : '';
@@ -123,6 +143,7 @@ function startDraft_(t, spec, draft, upload, email) {
 /** Starts the draft task for the trip's Drafting row and logs it on Runs. Never throws; returns the Runs status. */
 function fireDraft_(trip, id, row, draft, label, email, status) {
   try { ensureDraftTab_(id); } catch (e0) { logError_(e0, { fn: 'ensureDraftTab', trip: trip.key }); }
+  var saves = draftSaves_(trip.key);  // kept by startDraft_, so Try again sends them too
   var rough = null;
   try { rough = roughDates_(trip.key); } catch (e1) { /* plan the dates they typed */ }
   var ref = newRef_('DRAFT'), session = '', note = draft.mode === 'upload' ? 'First draft from an uploaded plan' : 'First draft from a brief';
@@ -136,7 +157,7 @@ function fireDraft_(trip, id, row, draft, label, email, status) {
       'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their trip in their own words, a full plan or just a line or two, is the file or files linked in column H of that row; ' +
         'keep anything specific they planned, at their times, and tag it [Yours]; plan everything they left open, following any pace, likes, must-dos and food wishes they wrote, ' +
         'and tag what you add [Added]. If they only described the trip, read the travel profile too and plan every day)'
-        : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + (rough ? roughText_(rough) : '') + savesDraftText_(draft.saves) + placePassText_(trip) + 'Write the draft now, whatever the time.');
+        : 'Plan it for me (brief: ' + briefText_(draft.brief) + ')') + '. ' + (rough ? roughText_(rough) : '') + savesDraftText_(saves.list, saves.likes) + placePassText_(trip) + 'Write the draft now, whatever the time.');
     if (!session) throw new Error('DRAFT_FIRE_URL is not set');
   } catch (err) {
     status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
@@ -454,6 +475,7 @@ function writeDraftPlan_(trip, id, rows) {
     var span = draftSpan_(res.values, trip.start, trip.end, !!rough), moved = span.start !== trip.start || span.end !== trip.end;
     var plan = draftPlanRows_(res.values, span.start, span.end);
     if (!plan.used) throw new Error('the Draft plan tab is empty');
+    plan.saved = savesUnplaced_(draftSaves_(trip.key).list, plan);  // their saves the draft didn't place stay in the Saved lists
     if (moved) {
       var was = trip.start;
       membersUpdate_('Trips', reg._row, { 'Start': span.start, 'End': span.end });

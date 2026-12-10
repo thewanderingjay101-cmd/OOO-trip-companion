@@ -1960,8 +1960,30 @@ function tripsSheet(world, withOrganiser) {
   w.ctx.DriveApp.getFolderById = () => fold;
   made = res(api('createTrip', [tok, JSON.stringify(Object.assign({}, base, { saves: { untried: true, been: true, likes: true }, draft: { mode: 'plan', brief: { pace: 'relaxed' } } }))]));
   const T = w.ctx.getTrips_(true).find(t => t.key === made.key), IB = w.files[w.ctx.inboxId_(T, false)].tabs.Inbox;
-  check(made.draft === 'Started' && /hold 2 picks from the organiser's own saves: build the days around them first/.test(fired[0]) && /Start from my 2 saves/.test(IB[IB.length - 1][2]),
-    'Plan it for me with saves: the draft task builds the days around them');
+  check(made.draft === 'Started' && /Saved picks \(the organiser's own saves, 2\): Saved Food Options: Arashiyama Tofu \(Arashiyama, Kyoto\)\. Saved Places: Fushimi Inari \(Fushimi, Kyoto, been before\)\. Build the days around them first/.test(fired[0]) &&
+    /Start from my 2 saves\.$/.test(IB[IB.length - 1][2]), 'Plan it for me with saves: the draft task is told the picks themselves (it never opens the doc)');
+  // the draft writes its rows; the new doc keeps the saves it didn't place (JY 10 Dec 2026: they were lost)
+  const docs = [];
+  w.ctx.createDocFromHtml_ = (name, h) => { docs.push(h); html = h; return 'docdraft0000000000000000'; };
+  const oldDoc = { trashed: false };
+  w.ctx.DriveApp.getFileById = () => ({ getLastUpdated: () => new Date(0), getName: () => 'Kyoto Itinerary', setName() {}, setTrashed(t) { oldDoc.trashed = t; },
+    getParents: () => ({ next: () => fold }), makeCopy: () => ({ getId: () => 'sx' }) });
+  const DP = w.files[w.ctx.inboxId_(T, false)].tabs['Draft plan'];
+  DP.push(['2027-10-11', '1230', 'Lunch', 'Arashiyama Tofu [Yours]', 'Google: 4.3'], ['2027-10-11', '1500', 'Activity', 'Bamboo Grove [Added]']);
+  const row = IB[IB.length - 1];
+  row[3] = 'Plan ready'; row[4] = 'We planned 5 days.';
+  const S2 = 's:' + tok;
+  res(api('getInbox', [made.key, S2]));
+  check(docs.length === 1 && row[3] === 'Done' && /<h2>Saved Places<\/h2><p><b>Fushimi Inari<\/b><\/p><p><i>Area: Fushimi, Kyoto<\/i><\/p><p><i>From: Your saves \(Trip One, Nov 2026\), been before<\/i><\/p>/.test(html),
+    'the draft\'s new doc keeps the saves it didn\'t place in the Saved lists');
+  check(!/Saved Food Options/.test(html) && /Arashiyama Tofu \[Yours\]/.test(html), 'a save placed in the days is taken off its list');
+  const un = w.ctx.savesUnplaced_([{ kind: 'Food', name: 'Nishiki Market' }, { kind: 'Food', name: 'Café Bibliotic Hello!' }, { kind: 'Food', name: 'Tofu' }],
+    { days: { '2027-10-11': [{ name: 'Lunch at Nishiki Market - TO BOOK' }, { name: 'Cafe Bibliotic Hello [Yours]' }, { name: 'Lunch' }] }, backups: [] });
+  check(un.length === 1 && un[0].name === 'Tofu', 'placed means named in a row, accents, case and tags ignored; a short row name places nothing');
+  // Try again tells the task the picks again
+  row[3] = 'Drafting'; row[4] = 'Couldn\'t start writing the draft. Tap Try again.';
+  res(api('retryDraft', [made.key, S2]));
+  check(/Saved Places: Fushimi Inari/.test(fired[fired.length - 1]), 'Try again sends the picks too');
 }
 
 // 22. Start a trip, I already have a plan: readPlan turns an uploaded file into text so where and when fill in (JY 5 Dec 2026)

@@ -320,29 +320,67 @@ function savesForNewTrip_(email, spec, pick) {
   return { food: food, places: places, likes: pick.likes ? m.likes : [], where: m.where };
 }
 
-/** The new doc's Saved lists, in the layout Parser.js reads (a bold name, italic Area and From lines, a Maps link). */
-function savedSectionsHtml_(picks) {
-  if (!picks || !(picks.food.length || picks.places.length)) return '';
+/**
+ * The picks as the plain list a draft carries (JY 10 Dec 2026: picks chosen on Welcome back were lost by a first draft):
+ * [{kind: 'Food'|'Place', name, area, maps, from}]. Start a trip keeps it as the trip setting "Draft saves" (Draft.js),
+ * so the draft task is told the picks themselves and the new doc keeps the ones the draft didn't place.
+ */
+function savesList_(picks) {
+  if (!picks) return [];
   function when(s) {
     var d = s.tripStart ? MONTHS_LONG[Number(s.tripStart.slice(5, 7)) - 1].slice(0, 3) + ' ' + s.tripStart.slice(0, 4) : '';
     return 'Your saves (' + [s.tripName, d].filter(Boolean).join(', ') + ')' + (s.status === 'Been' ? ', been before' : ', not tried yet');
   }
-  function list(title, items) {
+  function one(kind) { return function (s) { return { kind: kind, name: String(s.name || ''), area: String(s.area || ''), maps: String(s.maps || ''), from: when(s) }; }; }
+  return (picks.food || []).map(one('Food')).concat((picks.places || []).map(one('Place')));
+}
+
+/** The doc's Saved lists from a savesList_ list, in the layout Parser.js reads (a bold name, italic Area and From lines, a Maps link). */
+function savedListHtml_(list) {
+  list = list || [];
+  function section(title, items) {
     if (!items.length) return '';
     return '<h2>' + title + '</h2>' + items.map(function (s) {
-      return '<p><b>' + esc_(s.name) + '</b></p>' + (s.area ? '<p><i>Area: ' + esc_(s.area) + '</i></p>' : '') + '<p><i>From: ' + esc_(when(s)) + '</i></p>' +
+      return '<p><b>' + esc_(s.name) + '</b></p>' + (s.area ? '<p><i>Area: ' + esc_(s.area) + '</i></p>' : '') + (s.from ? '<p><i>From: ' + esc_(s.from) + '</i></p>' : '') +
         (s.maps && /^https:\/\//.test(s.maps) ? '<p><a href="' + esc_(s.maps) + '">Google Maps</a></p>' : '');
     }).join('');
   }
-  return list('Saved Food Options', picks.food) + list('Saved Places', picks.places);
+  return section('Saved Food Options', list.filter(function (s) { return s.kind !== 'Place'; })) +
+    section('Saved Places', list.filter(function (s) { return s.kind === 'Place'; }));
 }
 
-/** One line for the draft task about the saves in the new doc (empty when there are none). */
-function savesDraftText_(picks) {
-  if (!picks) return '';
-  var n = picks.food.length + picks.places.length;
-  return (n ? 'The doc\'s Saved Food Options and Saved Places hold ' + n + ' picks from the organiser\'s own saves: build the days around them first ' +
-    '(place each by area and best route, food in a meal slot near that day\'s stops, tagged [Yours]) and take each one you place off its list; ' +
-    'leave the rest in the lists. ' : '') +
-    (picks.likes && picks.likes.length ? 'Their saves lean to: ' + picks.likes.join(', ').toLowerCase() + '; let new picks lean the same way. ' : '');
+/** The setup doc's Saved lists (Start a trip > Use my saves). */
+function savedSectionsHtml_(picks) { return savedListHtml_(savesList_(picks)); }
+
+/**
+ * The picks, written out for the draft task (empty when there are none). The task never opens the doc, so it is given
+ * the picks themselves: it builds the days around them, and the app keeps the rest in the new doc's Saved lists.
+ */
+function savesDraftText_(list, likes) {
+  list = list || [];
+  function names(kind) {
+    return list.filter(function (s) { return (s.kind === 'Place') === (kind === 'Place'); }).map(function (s) {
+      var bits = [s.area, /been before/.test(s.from) ? 'been before' : ''].filter(Boolean);
+      return String(s.name).replace(/[;\n]+/g, ' ').slice(0, 80) + (bits.length ? ' (' + bits.join(', ').replace(/[;\n]+/g, ' ').slice(0, 80) + ')' : '');
+    }).join('; ');
+  }
+  var food = names('Food'), places = names('Place');
+  return (list.length ? 'Saved picks (the organiser\'s own saves, ' + list.length + '): ' + (food ? 'Saved Food Options: ' + food + '. ' : '') + (places ? 'Saved Places: ' + places + '. ' : '') +
+    'Build the days around them first: place each by area and best route, food in a meal slot near that day\'s stops, written with the name exactly as given and tagged [Yours]. ' +
+    'Vet them like any food stop. Don\'t write rows for the ones you don\'t place: the app keeps them in the new doc\'s Saved lists. ' : '') +
+    (likes && likes.length ? 'Their saves lean to: ' + likes.join(', ').toLowerCase() + '; let new picks lean the same way. ' : '');
+}
+
+/** The picks the draft didn't place: a pick counts as placed when a plan row or backup names it (accents, case and tags ignored). */
+function savesUnplaced_(list, plan) {
+  var names = [];
+  function add(it) { names.push(' ' + svNorm_(String(it.name).replace(/\[(?:yours|added)\]/ig, ' ').replace(/\s-\s*(?:to book|booked)\b/ig, ' ')) + ' '); }
+  Object.keys((plan && plan.days) || {}).forEach(function (d) { plan.days[d].forEach(add); });
+  ((plan && plan.backups) || []).forEach(add);
+  return (list || []).filter(function (s) {
+    var n = ' ' + svNorm_(s.name) + ' ';
+    if (!n.trim()) return false;
+    // "Lunch at Arashiyama Tofu" places Arashiyama Tofu; "Nishiki" placed as a row also places "Nishiki Market (Kyoto)" only when 8+ letters long
+    return !names.some(function (x) { return x.indexOf(n) > -1 || (x.trim().length >= 8 && n.indexOf(x) > -1); });
+  });
 }
