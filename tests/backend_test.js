@@ -2541,6 +2541,11 @@ function tripsSheet(world, withOrganiser) {
   res(api('findPlace', [tok, '["Niigata"]']));
   check(asked.length === 2, 'the same name is not looked up twice (cached)');
   check(JSON.stringify(res(api('findPlace', [tok, '["Atlantis"]']))) === '{}', 'nothing found: nothing filled');
+  const fetchOk = w.ctx.UrlFetchApp;
+  w.ctx.UrlFetchApp = { fetch() { return { getResponseCode: () => 503, getContentText: () => '' }; } };
+  check(JSON.stringify(res(api('findPlace', [tok, '["Sado"]']))) === '{}', 'Google down: nothing filled');
+  w.ctx.UrlFetchApp = fetchOk;
+  check(res(api('findPlace', [tok, '["Sado"]'])) && asked[asked.length - 1] === 'Sado', 'and a failure is not cached, so the name is asked again');
   check(api('findPlace', ['nope', '["Niigata"]']).error === 'signin', 'signed in only');
   check(w.ctx.cleanRough_({ month: 'best', days: 12 }).month === 'best' && !w.ctx.cleanRough_({ month: 'soon', days: 12 }), 'rough dates can be "best time to go"');
   check(/Dates are open: they asked when is a good time to go, for about 12 days/.test(w.ctx.roughText_({ month: 'best', days: 12 })), 'and the draft task is told to pick the dates in the next 12 months');

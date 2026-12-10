@@ -6634,13 +6634,12 @@ function startApp(DATA) {
     // no fixed dates, but a month and maybe a length ("in March, about 5 days"): Roughly
     if (!out.start) {
       // "what's a good time to go", "not sure when": the draft picks the month too (JY 10 Dec 2026)
-      if (/\b(good|best|ideal|right)\s+(time|month|season)\b|\bwhen\s+(should|is\s+(the\s+)?best|to\s+go)\b|\bnot\s+sure\s+when\b|\bany\s*time\b|\bflexible\b/i.test(t)) out.month = 'best';
       var mm = new RegExp('\\b' + M + '\\b(?:\\s+(20\\d\\d))?', 'i').exec(t);
       if (mm) {
         var mo = mon(mm[1]), yr = +mm[2] || +today.slice(0, 4);
         if (!mm[2] && yr + '-' + ('0' + mo).slice(-2) < today.slice(0, 7)) yr++;
-        if (out.month !== 'best') out.month = yr + '-' + ('0' + mo).slice(-2);
-      }
+        out.month = yr + '-' + ('0' + mo).slice(-2);
+      } else if (/\b(good|best|ideal|right)\s+(time|month|season)\b|\bwhen\s+(should|is\s+(the\s+)?best|to\s+go)\b|\bnot\s+sure\s+when\b|\bany\s*time\b|\bflexible\b/i.test(t)) out.month = 'best';  // a month they named wins
       var lm2;
       if ((lm2 = /\b(\d{1,2})\s*D\s*(\d{1,2})\s*N\b/i.exec(t))) out.days = +lm2[1];
       else if ((lm2 = /\b(?:\d{1,2}[ \t]*(?:-|–|to)[ \t]*)?(\d{1,2})[ \t-]*days?\b/i.exec(t))) out.days = +lm2[1];

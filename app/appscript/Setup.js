@@ -347,7 +347,9 @@ function findPlace(token, namesJson) {
     if (hit === null) {
       try { rateLimit_('findplace-' + emailHash_(canonEmail_(s.email) || s.email), FIND_PLACE_DAILY, 86400, 'toomany'); } catch (e) { return JSON.stringify({}); }
       if (!findPlaceCount_(props)) return JSON.stringify({});
-      hit = JSON.stringify(findPlaceLookup_(names[i], key));
+      var got = findPlaceLookup_(names[i], key);
+      if (!got) return JSON.stringify({});  // Google failed: answer nothing, and don't cache it
+      hit = JSON.stringify(got);
       cache.put(ck, hit, 21600);
     }
     var p = JSON.parse(hit || '{}');
@@ -369,7 +371,7 @@ function findPlaceCount_(props) {
   } catch (e) { return false; } finally { if (lock) lock.releaseLock(); }
 }
 
-/** One Text Search: the first result that is a place (a city, region, island…), not a business. {} when none or on any failure. */
+/** One Text Search: the first result that is a place (a city, region, island…), not a business. {} when none, null when Google failed. */
 function findPlaceLookup_(name, key) {
   try {
     var res = UrlFetchApp.fetch('https://places.googleapis.com/v1/places:searchText', {
@@ -377,7 +379,7 @@ function findPlaceLookup_(name, key) {
       payload: JSON.stringify({ textQuery: name, maxResultCount: 3, languageCode: 'en' }),
       headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.displayName,places.types,places.addressComponents,places.location' }
     });
-    if (res.getResponseCode() !== 200) { console.error('findPlace ' + res.getResponseCode()); return {}; }
+    if (res.getResponseCode() !== 200) { console.error('findPlace ' + res.getResponseCode()); return null; }
     var pl = ((JSON.parse(res.getContentText()) || {}).places || []).filter(function (p) {
       return (p.types || []).some(function (t) { return FIND_PLACE_TYPES.indexOf(t) > -1; });
     })[0];
@@ -386,5 +388,5 @@ function findPlaceLookup_(name, key) {
     var loc = pl.location || {};
     return { name: String(pl.displayName && pl.displayName.text || name).slice(0, 60), country: part('country').slice(0, 60),
       admin: part('administrative_area_level_1').slice(0, 60), lat: Number(loc.latitude) || 0, lng: Number(loc.longitude) || 0 };
-  } catch (e) { console.error('findPlace: ' + e.message); return {}; }
+  } catch (e) { console.error('findPlace: ' + e.message); return null; }
 }

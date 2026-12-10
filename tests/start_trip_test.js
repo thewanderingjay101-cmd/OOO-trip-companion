@@ -63,6 +63,8 @@ check(JSON.stringify(names('Flying from Singapore to Hakuba Valley with the kids
 check(JSON.stringify(names('We want Japan, maybe Shirakawa-go and Gokayama')) === '["Shirakawa-go","Gokayama"]', 'country names are left out, the rest in order: ' + JSON.stringify(names('We want Japan, maybe Shirakawa-go and Gokayama')));
 g = ctx.glean('Tokyo in May, about a week', T);
 check(g.month === '2027-05' && g.days === 7, 'a month named still wins: ' + g.month);
+g = ctx.glean('Japan in March, dates flexible, about 7 days', T);
+check(g.month === '2027-03' && g.days === 7, 'a month they named wins over "flexible": ' + g.month);
 const pl = vm.runInContext('stPlaceIn', ctx);
 check(pl('tokyo').country === 'Japan' && pl('Hakone').country === 'Japan' && pl('Brisbane').country === 'Australia (Brisbane)' && !pl('Atlantis').country, 'a city typed in Where to gives its country');
 g = ctx.glean('Siem Reap 3 days then Bangkok, Hoi An after', T);
