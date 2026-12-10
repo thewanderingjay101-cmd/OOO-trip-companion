@@ -113,10 +113,11 @@ const SAFE_CONTROLS = [
   '[data-chg-all]', '[data-req]', '[data-flag]',                        // changes and requests
   '[data-ms-f]',                                                        // Me > My saved places filters
 ];
+const AREAS = ['#days', '#view'];  // the day picker sits above #view
 async function screenState() {
   return page.evaluate(() => {
     const v = document.getElementById('view'), sh = document.getElementById('sheet');
-    const pressed = [...document.querySelectorAll('#view [aria-pressed="true"]')].map((b) => b.outerHTML.slice(0, 120)).join('|');
+    const pressed = [...document.querySelectorAll('#days [aria-pressed="true"], #view [aria-pressed="true"]')].map((b) => b.outerHTML.slice(0, 120)).join('|');
     return { text: (v ? v.innerText : '').replace(/\s+/g, ' '), pressed, sheet: !!(sh && !sh.hidden && sh.innerHTML) };
   });
 }
@@ -130,13 +131,13 @@ async function controls(label, t) {
     const tapped = [], dead = [];
     for (const sel of SAFE_CONTROLS) {
       // one of each kind: the first that isn't selected already (tapping the selected one rightly does nothing)
-      const loc = page.locator('#view ' + sel + ':visible:not([aria-pressed="true"]):not([disabled])');
+      const loc = page.locator(AREAS.map((a) => a + ' ' + sel + ':visible:not([aria-pressed="true"]):not([disabled])').join(', '));
       if (!(await loc.count())) continue;
       const el = loc.first();
       const name = ((await el.getAttribute('aria-label')) || (await el.innerText().catch(() => '')) || sel).replace(/\s+/g, ' ').trim().slice(0, 40);
       // the selected button in the same group, to put the screen back afterwards
       const attr = sel.slice(1, -1);
-      const was = page.locator('#view [' + attr + '][aria-pressed="true"]');
+      const was = page.locator(AREAS.map((a) => a + ' [' + attr + '][aria-pressed="true"]').join(', '));
       const wasVal = (await was.count()) ? await was.first().getAttribute(attr) : null;
       const before = await screenState();
       const errs = pageErrors.length;
@@ -148,7 +149,7 @@ async function controls(label, t) {
       tapped.push(name);
       await closeSheet();
       if (wasVal != null) {
-        const back = page.locator('#view [' + attr + '="' + wasVal.replace(/"/g, '\\"') + '"]');
+        const back = page.locator(AREAS.map((a) => a + ' [' + attr + '="' + wasVal.replace(/"/g, '\\"') + '"]').join(', '));
         if (await back.count()) { await back.first().click(); await page.waitForTimeout(300); }
       }
       if (sel === '[data-svl]' || sel === '[data-ms-f]') continue;
@@ -159,8 +160,27 @@ async function controls(label, t) {
   });
 }
 
+// Only mine (and other "you" views) show only once the phone knows which traveller it is. On a PIN phone that's picked
+// under Me > Who are you and kept on the phone only (the server is told only for a signed-in member with no name, which
+// a PIN phone never is). Picks the last traveller, who is the least likely to have a part in every expense.
+async function pickMe(label) {
+  await check(label, 'Pick who I am on this phone', async () => {
+    await tab('me');
+    const who = page.locator('#view .who [data-me]');
+    if (!(await who.count())) return { note: 'already picked, or no traveller list' };
+    if (await page.locator('#view [data-signout]').count()) return { note: 'signed in: left as it is' };
+    const name = ((await who.last().innerText()) || '').trim();
+    await who.last().click();
+    await page.waitForSelector('#sheet:not([hidden]) [data-me-ok]', { timeout: 5000 });
+    await page.click('#sheet [data-me-ok]');
+    await page.waitForTimeout(400);
+    return { note: 'this phone is ' + name };
+  });
+}
+
 // the screens every trip has
 async function tour(label) {
+  if (label === 'PIN trips') await pickMe(label);
   await check(label, 'Plan', async () => {
     await tab('plan');
     await page.waitForFunction(() => document.querySelectorAll('#days button, #days a').length > 0 || /No plan|nothing planned/i.test(document.getElementById('view').textContent), null, { timeout: 15000 });
