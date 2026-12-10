@@ -321,3 +321,72 @@ function setupDemo() {
   CacheService.getScriptCache().remove('trips-list');
   Logger.log('Demo trip registered as %s. Open the app with ?demo=1 to check it.', key);
 }
+
+/**
+ * API, signed in (trip creators): the first of up to 3 names that Google knows as a place (a city, region, island or
+ * park), for Start a trip's Where to (JY 10 Dec 2026: "Niigata and its surrounds" came up empty because the page only
+ * knew a short list). names is a JSON list from the page's stPlaceNames. Uses PLACES_API_KEY (Places API Text Search);
+ * answers {} when it isn't set, over the caps or nothing matches, and never throws for those. Each name is cached for
+ * 6 hours; at most FIND_PLACE_DAILY lookups per person and PLACES_FIND_MAX (default 200) across everyone per day.
+ * Returns {name, country, admin, lat, lng}.
+ */
+var FIND_PLACE_DAILY = 40, FIND_PLACE_TYPES = ['political', 'natural_feature', 'colloquial_area', 'archipelago', 'national_park'];
+function findPlace(token, namesJson) {
+  var s = checkSession_(token);
+  if (!s) throw new Error('signin');
+  if (!canCreateTrips_(s.email)) throw new Error('notallowed');
+  var names = [];
+  try { names = JSON.parse(String(namesJson || '[]')); } catch (e) { names = []; }
+  names = (Array.isArray(names) ? names : []).map(function (n) { return String(n == null ? '' : n).replace(/[\u0000-\u001f<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); })
+    .filter(function (n) { return n.length >= 2; }).slice(0, 3);
+  var props = PropertiesService.getScriptProperties(), key = String(props.getProperty('PLACES_API_KEY') || '').trim();
+  if (!names.length || !key) return JSON.stringify({});
+  var cache = CacheService.getScriptCache();
+  for (var i = 0; i < names.length; i++) {
+    var ck = 'findplace-' + names[i].toLowerCase().replace(/[^a-z0-9À-ɏ]+/g, '-').slice(0, 80), hit = cache.get(ck);
+    if (hit === null) {
+      try { rateLimit_('findplace-' + emailHash_(canonEmail_(s.email) || s.email), FIND_PLACE_DAILY, 86400, 'toomany'); } catch (e) { return JSON.stringify({}); }
+      if (!findPlaceCount_(props)) return JSON.stringify({});
+      var got = findPlaceLookup_(names[i], key);
+      if (!got) return JSON.stringify({});  // Google failed: answer nothing, and don't cache it
+      hit = JSON.stringify(got);
+      cache.put(ck, hit, 21600);
+    }
+    var p = JSON.parse(hit || '{}');
+    if (p && p.name) return JSON.stringify(p);
+  }
+  return JSON.stringify({});
+}
+
+/** Counts one lookup against PLACES_FIND_MAX for today (UTC); false when the day's cap is reached. */
+function findPlaceCount_(props) {
+  var lock = null;
+  try {
+    lock = scriptLock_(5000);
+    var day = Utilities.formatDate(new Date(), 'Etc/UTC', 'yyyy-MM-dd'), c = String(props.getProperty('PLACES_FIND_COUNT') || '').split('|');
+    var n = c[0] === day ? Number(c[1]) || 0 : 0, max = Number(props.getProperty('PLACES_FIND_MAX')) || 200;
+    if (n >= max) return false;
+    props.setProperty('PLACES_FIND_COUNT', day + '|' + (n + 1));
+    return true;
+  } catch (e) { return false; } finally { if (lock) lock.releaseLock(); }
+}
+
+/** One Text Search: the first result that is a place (a city, region, island…), not a business. {} when none, null when Google failed. */
+function findPlaceLookup_(name, key) {
+  try {
+    var res = UrlFetchApp.fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ textQuery: name, maxResultCount: 3, languageCode: 'en' }),
+      headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.displayName,places.types,places.addressComponents,places.location' }
+    });
+    if (res.getResponseCode() !== 200) { console.error('findPlace ' + res.getResponseCode()); return null; }
+    var pl = ((JSON.parse(res.getContentText()) || {}).places || []).filter(function (p) {
+      return (p.types || []).some(function (t) { return FIND_PLACE_TYPES.indexOf(t) > -1; });
+    })[0];
+    if (!pl) return {};
+    function part(type) { var c = (pl.addressComponents || []).filter(function (a) { return (a.types || []).indexOf(type) > -1; })[0]; return c ? String(c.longText || '') : ''; }
+    var loc = pl.location || {};
+    return { name: String(pl.displayName && pl.displayName.text || name).slice(0, 60), country: part('country').slice(0, 60),
+      admin: part('administrative_area_level_1').slice(0, 60), lat: Number(loc.latitude) || 0, lng: Number(loc.longitude) || 0 };
+  } catch (e) { console.error('findPlace: ' + e.message); return null; }
+}

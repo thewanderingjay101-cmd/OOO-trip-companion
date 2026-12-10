@@ -320,6 +320,8 @@ var API_FNS = {
   // Help me choose (Suggest.js): three places from a Claude task; suggestResult is the task posting its answer
   suggestPlaces: function (a) { return suggestPlaces(a[0], a[1], a[2], a[3]); },
   getSuggestions: function (a) { return getSuggestions(a[0], a[1]); },
+  // Where to from any place name (Setup.js): Google Places when the page's own list doesn't know it
+  findPlace: function (a) { return findPlace(a[0], a[1]); },
   suggestResult: function (a) { return suggestResult(a[0], a[1]); },
   // credits, the wallet and Apply now (Credits.js, tasks 19 to 21)
   getWallet: function (a) { return getWallet(a[0], a[1]); },
