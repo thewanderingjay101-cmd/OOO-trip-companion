@@ -79,14 +79,11 @@ function tripDocHtml_(spec, plan) {
     else h += row('TBC', 'Check-out', '') + row('TBC', 'Departure from ' + esc_(spec.place || spec.name) + '<br><i>Flight: TBC</i>', '');
     h += '</table>';
   });
-  if (plan && plan.backups && plan.backups.length) {
-    h += '<h2>Back-up Food List</h2>' + plan.backups.map(draftBackupHtml_).join('') + '</body></html>';
-    return h;
-  }
-  h += '<h2>Back-up Food List</h2><p><i>Back-up places go here: the name in bold, then italic lines starting with "For: ' +
-    esc_(first.short) + ' lunch" and any opening hours, ratings and booking notes.</i></p>' +
-    savedSectionsHtml_(spec.savedPicks) + '</body></html>';  // the organiser's own saves they chose to start from (Saves.js)
-  return h;
+  if (plan && plan.backups && plan.backups.length) h += '<h2>Back-up Food List</h2>' + plan.backups.map(draftBackupHtml_).join('');
+  else h += '<h2>Back-up Food List</h2><p><i>Back-up places go here: the name in bold, then italic lines starting with "For: ' +
+    esc_(first.short) + ' lunch" and any opening hours, ratings and booking notes.</i></p>';
+  // the organiser's own saves they chose to start from (Saves.js); a first draft keeps the ones it didn't place (plan.saved)
+  return h + (plan ? savedListHtml_(plan.saved) : savedSectionsHtml_(spec.savedPicks)) + '</body></html>';
 }
 
 /** Creates a Google Doc from HTML in a folder (Drive converts it). Returns the doc id. */
