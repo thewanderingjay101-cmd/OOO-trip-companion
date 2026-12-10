@@ -39,24 +39,21 @@ export async function apiRoute(request: Request, env: Env, stage: Stage): Promis
   if (stage === 'live' && !liveHost(env, host)) return answer({ ok: false, error: 'nolive' }, 403);
   const len = Number(request.headers.get('Content-Length') || 0);
   if (len > API_MAX_BYTES) return answer({ ok: false, error: 'big' }, 413);
-  const text = await request.text();
-  if (text.length > API_MAX_BYTES) return answer({ ok: false, error: 'big' }, 413);
+  // Kept as bytes: a photo upload (about 7 MB) is passed on without being decoded or parsed, which would cost more
+  // CPU time than a request may use. Only the call's name is read, from the start of the body.
+  const body = await request.arrayBuffer();
+  if (body.byteLength > API_MAX_BYTES) return answer({ ok: false, error: 'big' }, 413);
+  const fn = callName(body);
+  if (fn === null) return answer({ ok: false, error: 'badcall' }, 400);
 
-  let req: ApiRequest;
-  try {
-    const j: unknown = JSON.parse(text || '{}');
-    if (!j || typeof j !== 'object' || typeof (j as ApiRequest).fn !== 'string') throw new Error('shape');
-    const args = (j as ApiRequest).args;
-    req = { fn: (j as ApiRequest).fn, args: Array.isArray(args) ? args : [] };
-  } catch {
-    return answer({ ok: false, error: 'badcall' }, 400);
-  }
-
-  if (isWorkerCall(req.fn)) {
+  if (isWorkerCall(fn)) {
+    // a moved call: small, so it is read in full
+    let req: ApiRequest;
+    try { req = parseCall(new TextDecoder().decode(body)); } catch { return answer({ ok: false, error: 'badcall' }, 400); }
     const db = stage === 'live' ? env.DB : env.DB_TEST;
     try {
-      // calls.ts checks each call's own arguments; apiHealth has none
-      const result = await handlers[req.fn]({ env, stage, db });
+      // calls.ts checks each call's own arguments (req.args); apiHealth has none
+      const result = await handlers[fn]({ env, stage, db });
       return answer({ ok: true, result: JSON.stringify(result) });
     } catch (err) {
       const ref = 'JF-' + crypto.randomUUID().slice(0, 6).toUpperCase();
@@ -64,14 +61,36 @@ export async function apiRoute(request: Request, env: Env, stage: Stage): Promis
       return answer({ ok: false, error: 'error', ref });
     }
   }
-  return passToAppsScript(stage === 'live' ? env.LIVE_API : env.TEST_API, text);
+  return passToAppsScript(stage === 'live' ? env.LIVE_API : env.TEST_API, body);
+}
+
+/** Largest body read in full just to find the call's name, when it isn't at the start. */
+const PEEK_FULL_MAX = 256 * 1024;
+
+/**
+ * The call's name. The page always sends JSON.stringify({fn, args}), so "fn" comes first and the first bytes are
+ * enough. Anything else that is small is parsed in full; a big body without "fn" first, or no call at all, is null.
+ */
+export function callName(body: ArrayBuffer): string | null {
+  const head = new TextDecoder().decode(body.slice(0, 200));
+  const m = /^\s*\{\s*"fn"\s*:\s*"([A-Za-z0-9_]{1,64})"/.exec(head);
+  if (m) return m[1]!;
+  if (body.byteLength > PEEK_FULL_MAX) return null;
+  try { return parseCall(new TextDecoder().decode(body)).fn; } catch { return null; }
+}
+
+function parseCall(text: string): ApiRequest {
+  const j: unknown = JSON.parse(text || '{}');
+  if (!j || typeof j !== 'object' || typeof (j as ApiRequest).fn !== 'string') throw new Error('shape');
+  const args = (j as ApiRequest).args;
+  return { fn: (j as ApiRequest).fn, args: Array.isArray(args) ? args : [] };
 }
 
 /**
  * Sends the call to Apps Script exactly as the page would have, and hands back what it says. Apps Script answers a
  * POST with a redirect to googleusercontent.com; fetch follows it (as a GET, which is what Apps Script expects).
  */
-export async function passToAppsScript(api: string, body: string): Promise<Response> {
+export async function passToAppsScript(api: string, body: ArrayBuffer | string): Promise<Response> {
   if (!api) return answer({ ok: false, error: 'noserver' }, 503);
   let res: Response;
   try {

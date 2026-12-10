@@ -37,7 +37,9 @@ export async function migrationCount(db: D1Database): Promise<number> {
   try {
     const row = await db.prepare('SELECT COUNT(*) AS n FROM d1_migrations').first<{ n: number }>();
     return row ? Number(row.n) : 0;
-  } catch {
-    return 0;  // no d1_migrations table: wrangler hasn't applied any yet
+  } catch (err) {
+    // no d1_migrations table: wrangler hasn't applied any yet. Any other error (D1 down, no binding) is a real fault.
+    if (/no such table/i.test(err instanceof Error ? err.message : String(err))) return 0;
+    throw err;
   }
 }

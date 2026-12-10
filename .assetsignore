@@ -4,6 +4,7 @@
 .assetsignore
 wrangler.jsonc
 wrangler.toml
+wrangler.preview.jsonc
 node_modules
 .wrangler
 app

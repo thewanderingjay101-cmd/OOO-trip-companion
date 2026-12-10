@@ -17,6 +17,7 @@ type Handlers = {
 
 export const handlers: Handlers = {
   async apiHealth(ctx) {
+    // throws (an error answer with a JF- reference) if D1 can't be reached
     const migrations = await migrationCount(ctx.db);
     return { stage: ctx.stage, db: true, migrations };
   }

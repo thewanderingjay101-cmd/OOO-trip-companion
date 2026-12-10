@@ -40,7 +40,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           ALIAS: pr-${{ github.event.pull_request.number }}
         run: |
-          npx -y wrangler@4 versions upload --preview-alias "$ALIAS" --message "PR $ALIAS ${GITHUB_SHA:0:7}" | tee upload.log
+          # previews get a config with no live database or live link at all (worker/preview-config.mjs, task 60)
+          node worker/preview-config.mjs wrangler.jsonc wrangler.preview.jsonc
+          npx -y wrangler@4 versions upload --config wrangler.preview.jsonc --preview-alias "$ALIAS" --message "PR $ALIAS ${GITHUB_SHA:0:7}" | tee upload.log
           url=$(grep -o "https://$ALIAS-[A-Za-z0-9.-]*workers\.dev" upload.log | head -1)
           echo "url=$url" >> "$GITHUB_OUTPUT"
       - name: Post the link on the PR

@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 app/appscript/.clasp.json
 node_modules/
+wrangler.preview.jsonc

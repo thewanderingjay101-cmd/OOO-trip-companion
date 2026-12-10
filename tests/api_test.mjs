@@ -63,7 +63,7 @@ check(apiStage('/beta/') === null && apiStage('/api/x') === null && apiStage('/a
   const res = await call('pr-60-justfollow.jaywhyleeong.workers.dev', '/beta/api', body);
   const j = await res.json();
   check(sent.length === 1 && sent[0].url === TEST, 'beta: an unmoved call goes to the TEST Apps Script');
-  check(sent[0] && sent[0].init.body === body && sent[0].init.method === 'POST' && sent[0].init.redirect === 'follow', 'beta: the call is sent exactly as the page sent it');
+  check(sent[0] && new TextDecoder().decode(sent[0].init.body) === body && sent[0].init.method === 'POST' && sent[0].init.redirect === 'follow', 'beta: the call is sent exactly as the page sent it');
   check(sent[0] && /text\/plain/.test(sent[0].init.headers['Content-Type']), 'beta: sent as text/plain, like the page');
   check(res.status === 200 && j.ok === true && j.result === '{"from":"apps script"}', 'beta: Apps Script\'s answer comes back unchanged');
   check(res.headers.get('Cache-Control') === 'no-store', 'answers are never cached');
@@ -113,6 +113,14 @@ check(apiStage('/beta/') === null && apiStage('/api/x') === null && apiStage('/a
   check(big.status === 413 && sent.length === 0, 'a body over ' + (API_MAX_BYTES >> 20) + ' MB is refused');
   const upload = await call('justfollow.app', '/beta/api', JSON.stringify({ fn: 'uploadFile', args: ['x'.repeat(7 * 1024 * 1024)] }));
   check(upload.status === 200 && sent.length === 1, 'a 5 MB photo upload (about 7 MB as base64) still goes through');
+  check(sent[0] && new TextDecoder().decode(sent[0].init.body).length === 7 * 1024 * 1024 + 31, 'the upload is passed on byte for byte');
+  sent.length = 0;
+  const later = await call('justfollow.app', '/beta/api', JSON.stringify({ args: [1], fn: 'getInbox' }));
+  check(later.status === 200 && sent.length === 1, 'a small call with "fn" not first is still read');
+  const bigLater = await call('justfollow.app', '/beta/api', JSON.stringify({ args: ['x'.repeat(300 * 1024)], fn: 'getInbox' }));
+  check(bigLater.status === 400 && sent.length === 1, 'a big body without "fn" first is refused, not parsed');
+  const multi = await call('justfollow.app', '/beta/api', JSON.stringify({ fn: 'postInbox', args: ['日本語'.repeat(1000)] }));
+  check(multi.status === 200 && new TextDecoder().decode(sent[1].init.body).includes('日本語'), 'non-English text is passed on unchanged');
 }
 
 // 5. a moved call is answered from the right D1 database
@@ -130,7 +138,7 @@ check(apiStage('/beta/') === null && apiStage('/api/x') === null && apiStage('/a
   const origErr = console.error; console.error = () => {};
   j = await (await call('justfollow.app', '/beta/api', { fn: 'apiHealth', args: [] }, { env: broken })).json();
   console.error = origErr;
-  check(j.ok === true && JSON.parse(j.result).migrations === 0, 'apiHealth with no migrations table says 0, not an error');
+  check(j.ok === false && j.error === 'error' && /^JF-[0-9A-F]{6}$/.test(j.ref), 'apiHealth with D1 down is an error with a JF- reference, not "0 migrations"');
 }
 
 // 6. locks with an expiry (migration 0001)
@@ -167,6 +175,20 @@ check(apiStage('/beta/') === null && apiStage('/api/x') === null && apiStage('/a
   const hosts = String(cfg.vars.LIVE_HOSTS).split(',');
   check(hosts.includes('justfollow.app') && hosts.every((h) => !/^pr-|\*/.test(h)), 'LIVE_HOSTS lists justfollow.app and no preview pattern');
   check(cfg.main === 'worker/src/index.ts', 'wrangler.jsonc runs the TypeScript Worker');
+}
+
+// 9. PR previews are uploaded with a config that has no live database or live link (worker/preview-config.mjs)
+{
+  const { previewConfig } = await import('../worker/preview-config.mjs');
+  const text = readFileSync(new URL('wrangler.jsonc', root), 'utf8');
+  const live = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
+  const liveId = live.d1_databases.find((d) => d.binding === 'DB').database_id;
+  const p = previewConfig(text);
+  const ids = p.d1_databases.map((d) => d.database_id);
+  check(!JSON.stringify(p).includes(liveId), 'preview config: the live database id appears nowhere');
+  check(p.d1_databases.find((d) => d.binding === 'DB').database_name === 'justfollow-test' && ids.length === 2, 'preview config: DB is bound to justfollow-test');
+  check(p.vars.LIVE_API === live.vars.TEST_API && p.vars.LIVE_HOSTS === '' && !JSON.stringify(p).includes(live.vars.LIVE_API), 'preview config: no live Apps Script link, live /api answers nowhere');
+  check(p.name === live.name && p.main === live.main && p.assets.directory === live.assets.directory, 'preview config: same Worker, code and files');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
