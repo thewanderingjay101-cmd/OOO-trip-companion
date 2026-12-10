@@ -303,6 +303,19 @@ page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(hide(m.
 
 const runs = [];
 
+// 0. The Worker API (task 60): /beta/api answers from the test D1 database, with its tables in place. Every call the
+// tour below makes goes through the same /beta/api on to the TEST Apps Script, so the tour checks that half.
+await check('Worker API', 'Answers from the test D1', async () => {
+  const res = await ctx.request.post(URL0 + 'api', { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, data: JSON.stringify({ fn: 'apiHealth', args: [] }) });
+  if (!res.ok()) throw new Error('/beta/api answered ' + res.status());
+  const j = await res.json();
+  if (!j.ok) throw new Error('apiHealth failed: ' + j.error);
+  const h = JSON.parse(j.result);
+  if (h.stage !== 'test') throw new Error('/beta/api used the ' + h.stage + ' database');
+  if (!(h.migrations >= 1)) throw new Error('the test D1 has no tables yet (migrations not applied)');
+  return { note: h.migrations + ' migration(s) applied' };
+});
+
 // 1. The demo trip: needs no PIN, so it runs on every PR
 runs.push('demo');
 if (await check('Demo trip', 'Opens', async () => {

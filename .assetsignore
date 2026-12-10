@@ -8,7 +8,11 @@ node_modules
 .wrangler
 app
 worker
+shared
 tests
+package.json
+package-lock.json
+tsconfig.json
 README.md
 *.py
 *.md

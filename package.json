@@ -1,0 +1,12 @@
+{
+  "name": "justfollow",
+  "private": true,
+  "description": "Just Follow: dev tools only (TypeScript type checks for the Worker). The pages and the Apps Script backend need no npm install.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "typescript": "^5.9.3"
+  }
+}

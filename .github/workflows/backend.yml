@@ -38,6 +38,12 @@ jobs:
           node-version: 22
       - name: Smoke test (build matches, scripts parse, beta storage kept apart)
         run: python3 -I tests/smoke_test.py
+      - name: Install the TypeScript tools (package-lock.json)
+        run: npm ci --no-audit --no-fund
+      - name: TypeScript type check (the Worker, task 60)
+        run: npm run typecheck
+      - name: Worker API test (/beta/api and /api, D1 with the real migrations, task 60)
+        run: node tests/api_test.mjs
       - name: Backend test (in-memory fakes, no real files)
         run: node tests/backend_test.js
       - name: Parser parity (Parser.js and build_data.py agree on a made-up doc)
@@ -236,6 +242,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # D1 tables first (task 60): the new Worker may read a table its migration adds. Migrations only add, never
+      # drop, so the Worker still running until the deploy below keeps working with them.
+      - name: Apply D1 migrations to the live database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx -y wrangler@4 d1 migrations apply DB --remote
       - name: Publish the page to justfollow.app
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

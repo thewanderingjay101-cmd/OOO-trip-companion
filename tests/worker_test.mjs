@@ -1,6 +1,8 @@
-// Tests for the Email Worker (worker/index.mjs, task 41): reading a forwarded booking and posting it to the backend.
+// Tests for the Email Worker (worker/src/email.ts and passkey.ts, task 41): reading a forwarded booking and posting it to the backend.
 // Run: node tests/worker_test.mjs
-import worker, { parseEmail, authOk, decodeWords, checkPasskey, derToRaw } from '../worker/index.mjs';
+import worker from '../worker/src/index.ts';
+import { parseEmail, authOk, decodeWords } from '../worker/src/email.ts';
+import { checkPasskey, derToRaw } from '../worker/src/passkey.ts';
 
 let fails = 0;
 function check(ok, what) { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) fails++; }

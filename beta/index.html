@@ -1166,7 +1166,7 @@ window.TRIPICON = (function () {
 })();
 </script>
 <script id="trip-data" type="application/json">null</script>
-<script id="trip-boot" type="application/json">{"api": "https://script.google.com/macros/s/AKfycbx0ifhSG872hbwZx6LCywqBltZxBHUBo4_t3dX8XKC72q-GtEXiSejPa1C23vnvr04IAg/exec"}</script>
+<script id="trip-boot" type="application/json">{"api": "/beta/api"}</script>
 <script>
 /* Mascot ducks (Just Follow brand): small inline drawings for the app's own moments only, never on itinerary cards.
    DUCKS(kind, height): 'row' = mother + three ducklings, 'pair' = mother + one duckling, 'one' = a single duckling. */
@@ -6049,7 +6049,9 @@ function startApp(DATA) {
       if (m) ksMap[m[1]] = m[2];
     });
     var here = location.origin + location.pathname;
-    window.__api = boot.api;
+    // the beta page's API is on its own site ("/beta/api", the Worker, task 60); a beta Home Screen icon still on the
+    // old github.io address has no Worker, so it calls justfollow.app's (the Worker answers any site, like Apps Script)
+    window.__api = boot.api.charAt(0) === '/' && /\.github\.io$/.test(location.hostname) ? 'https://justfollow.app' + boot.api : boot.api;
     boot = { api: boot.api, pages: true, url: here, launcher: here, any: true,
       trip: /^[A-Za-z0-9_.-]{1,64}$/.test(q.get('trip') || '') ? q.get('trip') : null,
       k: /^[A-Za-z0-9_-]{16,64}$/.test(q.get('k') || '') ? q.get('k') : null,

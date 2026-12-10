@@ -5976,7 +5976,9 @@ function startApp(DATA) {
       if (m) ksMap[m[1]] = m[2];
     });
     var here = location.origin + location.pathname;
-    window.__api = boot.api;
+    // the beta page's API is on its own site ("/beta/api", the Worker, task 60); a beta Home Screen icon still on the
+    // old github.io address has no Worker, so it calls justfollow.app's (the Worker answers any site, like Apps Script)
+    window.__api = boot.api.charAt(0) === '/' && /\.github\.io$/.test(location.hostname) ? 'https://justfollow.app' + boot.api : boot.api;
     boot = { api: boot.api, pages: true, url: here, launcher: here, any: true,
       trip: /^[A-Za-z0-9_.-]{1,64}$/.test(q.get('trip') || '') ? q.get('trip') : null,
       k: /^[A-Za-z0-9_-]{16,64}$/.test(q.get('k') || '') ? q.get('k') : null,

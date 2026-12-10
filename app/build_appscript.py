@@ -3,7 +3,7 @@
 
 Writes:
   index.html                        the live front end (GitHub Pages), calls the live Apps Script /exec link
-  beta/index.html                   the beta front end, calls the TEST Apps Script /exec link in app/beta.json
+  beta/index.html                   the beta front end, calls the Worker API /beta/api (which uses the TEST /exec link in app/beta.json)
   admin/index.html, beta/admin/index.html  the Claude spend page (app/admin.html) against the live / test backend
   app/appscript/Index.html          the Apps Script page (paste into the editor as "Index")
   app/appscript/project-import.json all four Apps Script files in one JSON (not committed)
@@ -25,6 +25,10 @@ APP_URL = 'https://script.google.com/macros/s/AKfycbwpoGwMWlE_InveJ3rCfw1H_9yewj
 BETA_URL = json.load(open(os.path.join(here, 'beta.json'))).get('api', '').strip()
 if '--beta-api' in sys.argv:  # smoke test only: build the beta page against a stand-in link
     BETA_URL = sys.argv[sys.argv.index('--beta-api') + 1]
+# Since task 60 (10 Dec 2026) the beta pages call the Worker API on their own site, not Apps Script: /beta/api answers
+# the calls moved to D1 and passes the rest to the TEST /exec link above (wrangler.jsonc TEST_API, which must match).
+# The live pages still call Apps Script directly until the live switch.
+BETA_PAGE_API = '/beta/api' if BETA_URL else ''
 
 
 def write(rel, text):
@@ -164,7 +168,7 @@ BETA_SHIM = '''<script>
 <style>#jf-beta{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:9999;background:#B23E1C;color:#fff;font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;padding:4px 8px;border-radius:999px;pointer-events:none;opacity:.9}</style>
 '''
 if BETA_URL:
-    beta = pages(BETA_URL)
+    beta = pages(BETA_PAGE_API)
     beta = beta.replace('localStorage', '__jfls')  # every storage call goes through the prefixed shim below
     beta = beta.replace('<meta name="apple-mobile-web-app-title" content="Just Follow">',
                         '<meta name="apple-mobile-web-app-title" content="JF Beta">')
@@ -190,6 +194,6 @@ def admin(api, skey, home):
     return (adm.replace("/*__API__*/''", json.dumps(api)).replace("/*__SKEY__*/'jf-session'", json.dumps(skey))
             .replace("/*__APP__*/'/'", json.dumps(home)))
 write('admin/index.html', admin(APP_URL, 'jf-session', '/'))
-write('beta/admin/index.html', admin(BETA_URL, 'jfbeta:jf-session', '/beta/'))
+write('beta/admin/index.html', admin(BETA_PAGE_API, 'jfbeta:jf-session', '/beta/'))
 print('ok', [(f['name'], len(f['source'])) for f in files], ('index.html', len(live)),
       ('beta/index.html', len(beta), 'test backend' if BETA_URL else 'placeholder'))

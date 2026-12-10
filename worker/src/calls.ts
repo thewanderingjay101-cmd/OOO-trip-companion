@@ -1,0 +1,27 @@
+// The calls the Worker answers itself, from D1 (task 60). Every other call goes to Apps Script (api.ts).
+// Each handler must match its entry in shared/calls.ts: tsc fails the build if the arguments or answer differ.
+
+import type { WorkerCalls, WorkerCallName } from '../../shared/calls.ts';
+import type { Env, Stage } from './env.ts';
+import { migrationCount } from './db.ts';
+
+export interface CallContext {
+  env: Env;
+  stage: Stage;
+  db: D1Database;
+}
+
+type Handlers = {
+  [K in WorkerCallName]: (ctx: CallContext, ...args: WorkerCalls[K]['args']) => Promise<WorkerCalls[K]['result']>;
+};
+
+export const handlers: Handlers = {
+  async apiHealth(ctx) {
+    const migrations = await migrationCount(ctx.db);
+    return { stage: ctx.stage, db: true, migrations };
+  }
+};
+
+export function isWorkerCall(fn: string): fn is WorkerCallName {
+  return Object.prototype.hasOwnProperty.call(handlers, fn);
+}
