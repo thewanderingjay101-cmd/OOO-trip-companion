@@ -3264,11 +3264,16 @@ function startApp(DATA) {
     var chips = '<div class="dw-gaps">' + gaps.slice(0, 6).map(function (l) { return '<span>' + gapIcon(l) + esc(l) + '</span>'; }).join('') + (more ? '<span>+' + more + ' more</span>' : '') + '</div>';
     if (!draftDetailed(items)) {
       // a trip from a line or two: a lighter welcome, what we planned and what's still open (JY 10 Dec 2026)
-      var food = items.filter(function (it) { return it.kind === 'Meal' || it.kind === 'Snack'; }).length;
+      // everything we planned, not just the food (JY 10 Dec 2026); food is called out as vetted, since that's checked
+      var n = function (f) { return items.filter(f).length; }, B = function (k, one, many) { return k ? '<b>' + k + ' ' + (k === 1 ? one : many) + '</b>' : ''; };
+      var food = n(function (it) { return it.kind === 'Meal' || it.kind === 'Snack'; });
+      var hotels = Object.keys(items.reduce(function (o, it) { if (it.kind === 'Hotel') o[String(it.name || '').toLowerCase()] = 1; return o; }, {})).length;
+      var parts = [B(n(function (it) { return it.kind === 'Activity' || it.kind === 'Shopping'; }), 'thing to do', 'things to do'), B(food, 'food pick', 'food picks'), B(hotels, 'hotel', 'hotels')].filter(Boolean);
+      var list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts.join('');
       view.innerHTML = '<section class="gate dw dw-hatch dw-light"><div class="dw-flock" aria-hidden="true">🐥</div>' +
         '<h2>Your plan is ready.</h2>' +
-        '<p class="dw-said">We planned <b>' + days.length + (days.length === 1 ? ' day' : ' days') + '</b> from your brief' +
-        (food ? ', with <b>' + food + (food === 1 ? ' food pick' : ' food picks') + '</b>, all vetted.' : '.') + ' Change anything by typing it below the plan.</p>' +
+        '<p class="dw-said">We planned <b>' + days.length + (days.length === 1 ? ' day' : ' days') + '</b> from your brief' + (list ? ': ' + list : '') + '.' +
+        (food ? ' Every food pick is vetted on Google and local reviews.' : '') + ' Change anything by typing it below the plan.</p>' +
         (gaps.length ? '<p class="dw-wy" style="text-align:left">Still open</p>' + chips : '') +
         '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">See my plan</button></section>';
       return;
