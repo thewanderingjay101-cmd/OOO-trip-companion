@@ -12,7 +12,6 @@ name: Backend
 
 on:
   pull_request:
-    paths-ignore: ['**.md']  # docs-only PRs skip CI to save Actions minutes (README "Actions minutes"); main runs everything
   push:
     branches: [main]
   workflow_dispatch:

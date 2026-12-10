@@ -147,8 +147,9 @@ Automated (chosen by JY, 21 Nov 2026), with GitHub Actions and clasp (`.github/w
 
 A private repo on GitHub's free plan gets 2,000 Actions minutes a month; past that, workflows stop until the month resets, so deploys and previews stop too. Before the switch, PR runs used about 2,300 a month (14 days from 26 Nov: about 1,075 billed minutes, two thirds of it the `test-backend` job, whose Beta QA spends about 3 of its 6 minutes resting for the Google Sheets read limit). To stay under:
 - **A newer push cancels a PR's older runs** (Backend and Preview, `cancel-in-progress` on `pull_request` only; runs on `main` are never cancelled).
-- **Docs-only PRs skip the PR runs** (`paths-ignore` for Markdown files on `pull_request`): no tests, test deploy, preview or Beta QA when a PR only changes `.md` files. `main` still runs everything on merge. The smoke test (README test list matches CI) runs on the next PR that changes code.
-- Expected: about 1,500 minutes a month, and about 1,000 once the backend move to Cloudflare drops Beta QA's Sheets rests. Check Settings > Billing and plans > Usage now and then; GitHub Pro (about US$4 a month) gives 3,000 if it gets tight.
+- **No `paths-ignore` for docs-only PRs.** It would save a little, but `test` and `test-backend` are required checks on `main` (see "Test plans and the merge gate"), and a required check that never runs leaves the PR stuck at "Expected". So every PR runs everything.
+- **Branch protection needs GitHub Pro on a private repo.** GitHub Free only offers branch protection and rulesets on public repos, so the merge gate in "Test plans and the merge gate" can only be switched on for a private repo with Pro (about US$4 a month), which also raises the minutes to 3,000.
+- Expected with cancelling alone: about 2,000 to 2,200 minutes a month, and about 1,000 to 1,500 once the backend move to Cloudflare drops Beta QA's Sheets rests. Check Settings > Billing and plans > Usage now and then.
 
 ### Deploy order: the page never goes live ahead of the backend (since 7 Dec 2026)
 
