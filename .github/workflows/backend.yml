@@ -12,6 +12,8 @@ name: Backend
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md']  # docs-only PRs skip CI to save Actions minutes (README "Actions minutes"); main runs everything
   push:
     branches: [main]
   workflow_dispatch:
@@ -26,7 +28,8 @@ permissions:
 
 concurrency:
   group: backend-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  # a newer push to a PR cancels its older run (Actions minutes, private repo on the free plan); never on main
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -66,24 +69,49 @@ jobs:
   # in the same job so no other PR can redeploy the test backend halfway through. See README "Beta QA on every PR".
   test-backend:
     needs: test
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.TEST_SCRIPT_ID != ''
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && vars.TEST_SCRIPT_ID != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
+    # One PR at a time on the shared test backend. GitHub keeps only one waiting job per group and cancels the one before
+    # it (PR 101, 7 Dec 2026); a cancelled run now shows red, so re-run it. A home-made queue was tried on 10 Dec 2026 but
+    # waiting in a job costs Actions minutes, so it went (JY, 10 Dec 2026: keep Actions within the free minutes).
     concurrency:
       group: test-backend
       cancel-in-progress: false
     steps:
+      # Beta QA runs once a PR is ready, and only if it changes the app (JY, 10 Dec 2026: Actions minutes). Draft PRs
+      # skip this whole job (see "if" above); a PR that only changes docs or other workflows passes without it.
+      - name: Does this PR change the app?
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # every page of the PR's files (a big PR has more than 100), so an app file on page 2 still counts
+          files=""; for pg in $(seq 1 30); do
+            f=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100&page=$pg" --jq '.[].filename')
+            [ -z "$f" ] && break; files="$files"$'\n'"$f"
+          done
+          if printf '%s\n' "$files" | grep -qE '^(app/|index\.html|beta/|admin/|worker/|shared/|package(-lock)?\.json|policies/|manifest\.webmanifest|wrangler\.jsonc|tests/beta_qa\.mjs|\.github/workflows/(backend|preview)\.yml)'; then
+            echo "app=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "app=no" >> "$GITHUB_OUTPUT"; echo "This PR doesn't change the app, so the test backend and Beta QA are skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/checkout@v4
+        if: steps.changed.outputs.app == 'yes'
       - uses: actions/setup-node@v4
+        if: steps.changed.outputs.app == 'yes'
         with:
           node-version: 22
       - name: Sign in clasp
+        if: steps.changed.outputs.app == 'yes'
         env:
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
         run: printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
       - name: Push and deploy to the test project
+        if: steps.changed.outputs.app == 'yes'
         working-directory: app/appscript
         env:
           SCRIPT_ID: ${{ vars.TEST_SCRIPT_ID }}
@@ -95,16 +123,19 @@ jobs:
           npx -y @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "${DESC:0:90}"
       # Beta QA: wait for preview.yml to post this commit's preview link, then check /beta/ on it
       - name: Wait for this commit's preview link
+        if: steps.changed.outputs.app == 'yes'
         id: preview
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.sha }}  # the PR's merge commit, which preview.yml names in its comment
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           for i in $(seq 1 60); do
-            # only the Preview workflow's own comment counts (posted as github-actions[bot]): the repo is public, so
-            # anyone can comment, and a look-alike comment must never send the test PINs and sign-in to another site
+            # only the Preview workflow's own comment counts (posted as github-actions[bot]): anyone who can comment
+            # could post one, and a look-alike comment must never send the test PINs and sign-in to another site
             body=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of this PR:")))] | last | .body // ""')
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)" != "$HEAD" ]; then echo "superseded=yes" >> "$GITHUB_OUTPUT"; echo "PR $PR has a newer commit; this run stops." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
             if printf '%s' "$body" | grep -q "Updated for ${SHA:0:7}"; then
               url=$(printf '%s' "$body" | grep -o "https://pr-${PR}-[A-Za-z0-9-]*\.[A-Za-z0-9-]*\.workers\.dev/beta/" | head -1)
               if [ -z "$url" ]; then echo "The preview comment has no pr-${PR} link; Beta QA skipped." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi  # the last step fails the check
@@ -145,7 +176,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       - name: Post the results on the PR
-        if: always() && steps.preview.outcome == 'success'
+        if: always() && steps.preview.outcome == 'success' && steps.preview.outputs.superseded != 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -173,8 +204,13 @@ jobs:
         if: always()
         env:
           QA: ${{ steps.qa.outcome }}
+          SUPERSEDED: ${{ steps.preview.outputs.superseded }}
+          APP: ${{ steps.changed.outputs.app }}
         run: |
           if [ "$QA" = "success" ]; then exit 0; fi
+          if [ "$APP" = "no" ]; then echo "No app change: Beta QA not needed."; exit 0; fi
+          # an old commit's run that stopped for a newer push: the newer commit's own run is the one that counts
+          if [ "$SUPERSEDED" = "yes" ]; then echo "Stopped: this PR has a newer commit, whose run carries the check."; exit 0; fi
           if [ "$QA" = "failure" ]; then echo "Beta QA found a problem: see the results comment on the PR and the screenshots."
           else echo "Beta QA did not run (step outcome: ${QA:-not reached}). A skipped Beta QA counts as a fail: fix the preview or the run, then re-run this job."; fi
           exit 1

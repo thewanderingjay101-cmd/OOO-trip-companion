@@ -46,14 +46,19 @@ function setDraftSetting_(key, name, value, by) {
 function cleanRough_(r) {
   if (!r || typeof r !== 'object') return null;
   var month = String(r.month || ''), days = Math.round(Number(r.days));
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !(days >= 1 && days <= SETUP_MAX_DAYS)) return null;
+  // 'best': they asked when is a good time to go (JY 10 Dec 2026), so the draft picks the month too
+  if (!(month === 'best' || /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) || !(days >= 1 && days <= SETUP_MAX_DAYS)) return null;
   return { month: month, days: days };
 }
 function roughDates_(key) {
-  var row = draftSetting_(key, 'Draft dates'), m = row && /^rough (\d{4}-\d{2}) (\d{1,2})$/.exec(String(row.Value || ''));
+  var row = draftSetting_(key, 'Draft dates'), m = row && /^rough (\d{4}-\d{2}|best) (\d{1,2})$/.exec(String(row.Value || ''));
   return m ? { month: m[1], days: +m[2] } : null;
 }
 function roughText_(r) {
+  if (r.month === 'best') return 'Dates are open: they asked when is a good time to go, for about ' + r.days + (r.days === 1 ? ' day' : ' days') +
+    ', and the trip\'s dates above are only a placeholder. Pick the best ' + r.days + ' days in the next 12 months (starting at least 3 weeks from today) ' +
+    'for what they wrote, weighing weather, seasonal highlights, festivals and events, crowds and flight prices, plan those dates (Day as YYYY-MM-DD), ' +
+    'and say which dates you picked and why in one "What we found" line; the app moves the trip to the dates you plan. ';
   var d = new Date(r.month + '-15T12:00:00Z');
   return 'Dates are rough: they said ' + MONTH_NAMES_[d.getUTCMonth()] + ' ' + d.getUTCFullYear() + ', about ' + r.days + (r.days === 1 ? ' day' : ' days') +
     ', and the trip\'s dates above are only a placeholder. Pick the best ' + r.days + ' days in that month (not before today) for weather, festivals and events, ' +
@@ -450,6 +455,7 @@ function writeDraftPlan_(trip, id, rows) {
     var plan = draftPlanRows_(res.values, span.start, span.end);
     if (!plan.used) throw new Error('the Draft plan tab is empty');
     if (moved) {
+      var was = trip.start;
       membersUpdate_('Trips', reg._row, { 'Start': span.start, 'End': span.end });
       trip.start = span.start; trip.end = span.end;
       try {
@@ -457,6 +463,13 @@ function writeDraftPlan_(trip, id, rows) {
       } catch (e3) { logError_(e3, { fn: 'writeDraftPlan sheet dates', trip: trip.key }); }
     }
     var old = DriveApp.getFileById(trip.doc), folderId = String(reg.Folder || '') || old.getParents().next().getId();
+    // the trip folder is named "YY-MM Place" from the start: when the dates moved to another month, its name follows
+    if (moved && was && was.slice(0, 7) !== trip.start.slice(0, 7)) {
+      try {
+        var fo = DriveApp.getFolderById(folderId), fn = String(fo.getName()), pre = was.slice(2, 4) + '-' + was.slice(5, 7) + ' ';
+        if (fn.indexOf(pre) === 0) fo.setName(trip.start.slice(2, 4) + '-' + trip.start.slice(5, 7) + ' ' + fn.slice(pre.length));
+      } catch (e4) { logError_(e4, { fn: 'writeDraftPlan folder name', trip: trip.key }); }
+    }
     var spec = { name: trip.name, start: trip.start, end: trip.end, place: trip.place || trip.name };
     var newId = createDocFromHtml_(old.getName(), tripDocHtml_(spec, plan), folderId);
     membersUpdate_('Trips', reg._row, { 'Doc': newId });

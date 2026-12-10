@@ -1,6 +1,6 @@
 # Test plan check (JY, 10 Dec 2026): fails while the PR body's "## Test plan" is missing or has unticked boxes.
-# Runs again whenever the PR body is edited, so ticking the last box turns it green. Required on main by branch
-# protection, with "test" and "test-backend" (README "Test plans and the merge gate").
+# Runs again whenever the PR body is edited, so ticking the last box turns it green. Not enforced while the repo is private on
+# the free plan (no branch protection); merge only when it, "test" and "test-backend" are green (README "Test plans and the merge gate").
 name: Test plan
 
 on:
