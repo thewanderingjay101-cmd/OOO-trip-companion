@@ -558,6 +558,10 @@ details.bk-mail[open] > summary::after { transform: rotate(-135deg); margin-bott
 .bk-todo { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: baseline; width: 100%; }
 .bk-todo:first-child { border-top: 0; padding-top: 2px; }
 .bk.draft { border: 2px dashed var(--accent); margin-bottom: 12px; }
+.dr-slim { display: grid; gap: 10px; padding: 12px 14px; }
+.dr-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dr-top b { display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--ink); }
+.dr-x { border: 0; background: none; color: var(--ink-2); font-size: 22px; line-height: 1; padding: 4px 6px; cursor: pointer; min-width: 36px; min-height: 36px; }
 .bk.draft .notes { margin: 4px 0; padding-left: 18px; font-size: 14px; }
 .bk-todo-w { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); }
 .bk-todo-w:first-child { border-top: 0; }
@@ -1916,7 +1920,7 @@ function startApp(DATA) {
     else if (d.items.length) meta.push('<span class="meta ducks">' + DUCKS('kids', 13) + 'All set</span>');
     var h = '<section class="dayhead"><h2>' + esc(d.weekday) + ', ' + esc(d.label) + '</h2>' +
       '<div class="daymeta"><span class="meta">Day ' + (idx + 1) + ' of ' + days.length + '</span>' + meta.join('') + '</div></section>';
-    h = draftCard() + entryNudge() + h + changesCard(d);
+    h = draftCard('plan') + entryNudge() + h + changesCard(d);
     var vms = d.items.map(prepItem);
     // a saved pick suggested for this stop (task 43): a Switch? pill on its card
     vms.forEach(function (vm, k) { if (svSwitches(d.label, d.items[k].name).length) vm.sw = d.label; });
@@ -3190,7 +3194,7 @@ function startApp(DATA) {
       '<li><span>3</span><div><b>Share it with the group</b>Only you can see it until you tap Share. Then everyone can add expenses and vote.</div></li></ol>' +
       '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">Waddle in</button></section>';
   }
-  function draftCard() {
+  function draftCard(on) {
     if (DATA.draft !== 'private') return '';
     var r = draftRow(), h = '<section class="bk draft"><div class="bk-k"><span>Draft · only you can see it</span></div>';
     if (!r) return h + '<div class="bk-ln">Loading…</div></section>';
@@ -3199,10 +3203,12 @@ function startApp(DATA) {
       return h + '<div class="bk-nm">Writing your plan…</div><div class="bk-ln">' + esc(r.reply || 'Usually 10 to 20 minutes. It shows here when it\'s ready, and you can close the app meanwhile.') + '</div>' +
         (stuck ? '<div class="bk-acts"><button type="button" class="bk-btn" data-draft-retry>Try again</button></div>' : '') + '</section>';
     }
-    // ready: a slim bar, so the plan itself comes first (JY 10 Dec 2026); a detailed plan's summary was on Hatched
-    var tb = (DATA.trip && DATA.trip.todo || []).filter(function (x) { return (x.items || []).indexOf('To book') > -1; }).length;
-    return h + '<div class="bk-ln">' + (tb ? tb + ' still to book (Bookings has Find it). ' : '') + 'Change anything with a message below. Happy with it? Bring in the flock.</div>' +
-      '<div class="bk-acts"><button type="button" class="btn duck" data-draft-share>Share with the group</button></div></section>';
+    /* ready: just the two things that matter (JY 10 Dec 2026): only you can see it, and bring in your friends. Plan's bar
+       can be closed on this phone; Group always keeps it, so sharing is never lost. */
+    if (on === 'plan' && store(SK + 'draftbar-x')) return '';
+    return '<section class="bk draft dr-slim"><div class="dr-top"><b>' + icon('lock', 15) + 'Only you can see this trip</b>' +
+      (on === 'plan' ? '<button type="button" class="dr-x" data-draft-x aria-label="Close">\u00d7</button>' : '') + '</div>' +
+      '<button type="button" class="btn duck" data-draft-share style="justify-content:center">Bring in your friends</button></section>';
   }
   function draftClick(e) {
     var el;
@@ -3220,6 +3226,7 @@ function startApp(DATA) {
     }
     if (e.target.closest('[data-dw-back]')) { state.dwPeek = false; state.tab = 'plan'; render(); window.scrollTo(0, 0); return true; }
     if (e.target.closest('[data-dw-in]')) { store(SK + 'hatched', '1'); store('jf-tour', '1'); state.tab = 'plan'; state.saved = false; render(); window.scrollTo(0, 0); return true; }
+    if (e.target.closest('[data-draft-x]')) { store(SK + 'draftbar-x', '1'); state.toast = 'Hidden. You can bring friends in any time from Group.'; render(); return true; }
     el = e.target.closest('[data-draft-share]');
     if (el) {
       el.disabled = true;
@@ -5182,7 +5189,7 @@ function startApp(DATA) {
       function (err) { var c = String(err && err.message || err); state.toast = /closed/.test(c) ? 'That vote has closed.' : /taken/.test(c) ? TAKEN_MSG : "Couldn't save your vote. Try again." + refT(err); votesLoading = false; loadVotes(); drawChat(); });
   }
   function renderGroup() {
-    var h = votesSection() + overviewHtml(DATA.trip), names = travellers();
+    var h = draftCard('group') + votesSection() + overviewHtml(DATA.trip), names = travellers();
     // a PIN guest whose trip is on its last day or over: the next one could be theirs (JY 9 Dec 2026)
     var tt = thisTrip();
     if (pinGuest() && tt && tt.end && todayIso() >= tt.end && store('jf-nexttrip-hide-' + META.key) !== '1') h = ownTripCard('over') + h;
