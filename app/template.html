@@ -3157,8 +3157,8 @@ function startApp(DATA) {
   }
   /* How much of the plan was theirs (JY 10 Dec 2026: "Fresh out of the egg" was overkill for a trip started from a couple of
      sentences). A draft that kept DRAFT_DETAILED or more of their stops (tagged Yours) came from a detailed plan: the
-     full Hatched screen shows once, with what we kept and what's over to them. Anything less (a trip from a line or two)
-     gets a lighter welcome once: what we planned, what's still open, and into the plan (JY 10 Dec 2026). */
+     Hatched sentence says what we kept. Anything less (a trip from a line or two) gets the same page, with a sentence on
+     what we planned instead (JY 10 Dec 2026). Hatched shows once per trip either way. */
   var DRAFT_DETAILED = 5;
   function draftDetailed(items) { return (items || []).filter(function (it) { return (it.tags || []).indexOf('YOURS') > -1; }).length >= DRAFT_DETAILED; }
   /* the task's reply as one sentence on what it kept and short gap labels (Hatched, layout C, JY 10 Dec 2026). New replies:
@@ -3166,10 +3166,17 @@ function startApp(DATA) {
      become sentences. */
   function draftSummary(reply) {
     var L = String(reply || '').split(/\n+/).map(function (x) { return x.replace(/^[-•*]\s*/, '').trim(); }).filter(Boolean);
-    var g = -1; L.forEach(function (x, i) { if (g < 0 && /^(to fill in|over to you|gaps)\s*:?$/i.test(x)) g = i; });
-    var said = (g < 0 ? L : L.slice(0, g)).filter(function (x) { return !/^(what we found|we kept|summary)\s*:?$/i.test(x); })
+    // the app's own notes (writeDraftPlan_ adds them after the task's lines): part of the sentence, never a gap
+    var NOTE = /^the trip now runs |outside the trip dates/i, notes = L.filter(function (x) { return NOTE.test(x); });
+    L = L.filter(function (x) { return !NOTE.test(x); });
+    var g = -1, inline = [];
+    L.forEach(function (x, i) {
+      var m = g < 0 && /^(to fill in|over to you|gaps)\s*:?\s*(.*)$/i.exec(x);
+      if (m && (m[2] === '' || /:/.test(x))) { g = i; inline = m[2] ? m[2].split(/\s*[,;]\s*/).filter(Boolean) : []; }
+    });
+    var said = (g < 0 ? L : L.slice(0, g)).filter(function (x) { return !/^(what we found|we kept|summary)\s*:?$/i.test(x); }).concat(notes)
       .map(function (x) { return /[.!?]$/.test(x) ? x : x + '.'; }).join(' ');
-    var gaps = g < 0 ? [] : L.slice(g + 1).map(function (x) { return x.length > 32 ? x.slice(0, 30).trim() + '…' : x; });
+    var gaps = (g < 0 ? [] : inline.concat(L.slice(g + 1))).map(function (x) { return x.length > 32 ? x.slice(0, 30).trim() + '…' : x; });
     return { said: said.length > 280 ? said.slice(0, 277).trim() + '…' : said, gaps: gaps };
   }
   // HTML: the kept count in bold, then the task's sentence (its own "We kept your" becomes "including your")
@@ -3204,11 +3211,13 @@ function startApp(DATA) {
       // a trip from a line or two: the same page, but the sentence says what we planned (JY 10 Dec 2026: everything, not
       // just the food, and no "vetted" claim that makes the rest sound unchecked)
       var n = function (f) { return items.filter(f).length; }, B = function (k, one, many) { return k ? '<b>' + k + ' ' + (k === 1 ? one : many) + '</b>' : ''; };
-      var hotels = Object.keys(items.reduce(function (o, it) { if (it.kind === 'Hotel') o[String(it.name || '').toLowerCase()] = 1; return o; }, {})).length;
+      var hotels = ((DATA.trip && DATA.trip.hotels) || []).length; // as the overview counts them (check-out rows are Hotel too)
       var parts = [B(n(function (it) { return it.kind === 'Activity' || it.kind === 'Shopping'; }), 'thing to do', 'things to do'),
         B(n(function (it) { return it.kind === 'Meal' || it.kind === 'Snack'; }), 'food pick', 'food picks'), B(hotels, 'hotel', 'hotels')].filter(Boolean);
       var list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts.join('');
       said = 'We planned <b>' + days.length + (days.length === 1 ? ' day' : ' days') + '</b> from your brief' + (list ? ': ' + list : '') + '.';
+      if (kept) said += ' We kept <b>' + kept + ' of your stop' + (kept === 1 ? '' : 's') + '</b>.';
+      if (sm.notes.length) said += ' ' + esc(sm.notes.map(function (x) { return /[.!?]$/.test(x) ? x : x + '.'; }).join(' '));
     }
     // one sentence on what we kept, then the gaps as move 1 (layout C, JY 10 Dec 2026: the most succinct)
     var first = gaps.length ? '<li><span>1</span><div><b>Fill the ' + (gaps.length === 1 ? 'gap' : gaps.length + ' gaps') + '</b>Still open in your plan:' +
@@ -3224,6 +3233,7 @@ function startApp(DATA) {
   }
   function draftCard(on) {
     if (DATA.draft !== 'private') return '';
+    if (on === 'group' && !(draftRow() && rowStatus(draftRow()) !== 'drafting')) return ''; // Group: only the ready bar
     var r = draftRow(), h = '<section class="bk draft"><div class="bk-k"><span>Draft · only you can see it</span></div>';
     if (!r) return h + '<div class="bk-ln">Loading…</div></section>';
     if (rowStatus(r) === 'drafting') {
