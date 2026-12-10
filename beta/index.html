@@ -959,11 +959,6 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .dw-hatch h2 { font-size: 28px; }
 .dw-hatch > .hint { margin: 0; }
 .dw-flock { font-size: 36px; letter-spacing: 4px; }
-.dw-light { margin-top: 12vh; }
-.dw-how { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); text-align: left; background: var(--chip); border-radius: 12px; padding: 10px 12px; }
-.dw-light .dw-flock { font-size: 30px; }
-.dw-light h2 { font-size: 24px; }
-.dw-light .dw-gaps { margin-top: -6px; }
 .dw-back { position: fixed; left: 0; right: 0; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); margin: 0; display: flex; justify-content: center; z-index: 30; pointer-events: none; }
 .dw-back .btn { pointer-events: auto; min-height: 48px; box-shadow: 0 6px 18px rgba(27, 35, 64, .18); }
 .st-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -3279,20 +3274,14 @@ function startApp(DATA) {
     dwChrome('Draft · only you can see it');
     var chips = '<div class="dw-gaps">' + gaps.slice(0, 6).map(function (l) { return '<span>' + gapIcon(l) + esc(l) + '</span>'; }).join('') + (more ? '<span>+' + more + ' more</span>' : '') + '</div>';
     if (!draftDetailed(items)) {
-      // a trip from a line or two: a lighter welcome, what we planned and what's still open (JY 10 Dec 2026)
-      // everything we planned, not just the food (JY 10 Dec 2026); food is called out as vetted, since that's checked
+      // a trip from a line or two: the same page, but the sentence says what we planned (JY 10 Dec 2026: everything, not
+      // just the food, and no "vetted" claim that makes the rest sound unchecked)
       var n = function (f) { return items.filter(f).length; }, B = function (k, one, many) { return k ? '<b>' + k + ' ' + (k === 1 ? one : many) + '</b>' : ''; };
-      var food = n(function (it) { return it.kind === 'Meal' || it.kind === 'Snack'; });
       var hotels = Object.keys(items.reduce(function (o, it) { if (it.kind === 'Hotel') o[String(it.name || '').toLowerCase()] = 1; return o; }, {})).length;
-      var parts = [B(n(function (it) { return it.kind === 'Activity' || it.kind === 'Shopping'; }), 'thing to do', 'things to do'), B(food, 'food pick', 'food picks'), B(hotels, 'hotel', 'hotels')].filter(Boolean);
+      var parts = [B(n(function (it) { return it.kind === 'Activity' || it.kind === 'Shopping'; }), 'thing to do', 'things to do'),
+        B(n(function (it) { return it.kind === 'Meal' || it.kind === 'Snack'; }), 'food pick', 'food picks'), B(hotels, 'hotel', 'hotels')].filter(Boolean);
       var list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts.join('');
-      view.innerHTML = '<section class="gate dw dw-hatch dw-light"><div class="dw-flock" aria-hidden="true">🐥</div>' +
-        '<h2>Your plan is ready.</h2>' +
-        '<p class="dw-said">We planned <b>' + days.length + (days.length === 1 ? ' day' : ' days') + '</b> from your brief' + (list ? ': ' + list : '') + '.' +
-        '</p>' + (gaps.length ? '<p class="dw-wy" style="text-align:left">Still open</p>' + chips : '') +
-        '<p class="dw-how">Want to change something? Type it in the <b>Suggest a change to the trip</b> box at the bottom of your plan, like \u201cSwap ' + esc(tourDayName()) + ' lunch for something vegetarian\u201d' + (DATA.credits ? ', then tap Apply now.' : '.') + '</p>' +
-        '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">See my plan</button></section>';
-      return;
+      said = 'We planned <b>' + days.length + (days.length === 1 ? ' day' : ' days') + '</b> from your brief' + (list ? ': ' + list : '') + '.';
     }
     // one sentence on what we kept, then the gaps as move 1 (layout C, JY 10 Dec 2026: the most succinct)
     var first = gaps.length ? '<li><span>1</span><div><b>Fill the ' + (gaps.length === 1 ? 'gap' : gaps.length + ' gaps') + '</b>Still open in your plan:' +
@@ -3302,7 +3291,7 @@ function startApp(DATA) {
       '<h2>Quack! Your plan has hatched.</h2><p class="hint">' + days.length + (days.length === 1 ? ' day' : ' days') + ', sorted. All you have to do is follow.</p>' +
       '<p class="dw-said">' + said + '</p>' +
       '<p class="dw-wy" style="text-align:left">Your next three moves</p><ol class="dw-moves">' + first +
-      '<li><span>2</span><div><b>Tweak anything by typing it</b>Type it in the Suggest a change to the trip box at the bottom of your plan, like “Swap ' + esc(tourDayName()) + ' lunch for something vegetarian”' + (DATA.credits ? ', then tap Apply now.' : '.') + '</div></li>' +
+      '<li><span>2</span><div><b>Tweak anything by typing it</b>Type it in the <b style="display:inline;font-size:inherit">Suggest a change to the trip</b> box at the bottom of your plan, like “Swap ' + esc(tourDayName()) + ' lunch for something vegetarian”' + (DATA.credits ? ', then tap Apply now.' : '.') + '</div></li>' +
       '<li><span>3</span><div><b>Bring in your friends</b>Only you can see it until you share it.</div></li></ol>' +
       '<button type="button" class="btn duck" data-dw-in style="justify-content:center;min-height:48px">Waddle in</button></section>';
   }
