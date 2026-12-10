@@ -49,11 +49,23 @@ async function shot(name) {
 }
 
 // one check: 'pass', 'warn' (worth a look, doesn't fail the PR) or 'fail'
-async function check(group, name, fn) {
+// retry: for checks that open a trip. The test backend shares Google's per-minute Sheets limit with everything else on
+// the same Google account (the live app included), so a trip open sometimes hangs on "Checking…" for reasons outside
+// the PR (PR 108 and PR 110, 10 Dec 2026). Such a check gets one more try after a 60 s rest; passing on the second try
+// is shown as "to look at", never as a plain pass, and failing twice fails.
+const BUSY = /Checking|Opening|Timeout \d+ms exceeded|Quota/i;
+async function check(group, name, fn, opts) {
   const r = { group, name, status: 'pass', note: '', shot: '' };
   const errsBefore = pageErrors.length;
   try {
-    const out = await fn();
+    let out;
+    try { out = await fn(); } catch (e) {
+      const msg = String(e && e.message || e);
+      if (!(opts && opts.retry) || !BUSY.test(msg)) throw e;
+      await rest(Number(process.env.QA_RETRY_REST_MS || 60000), 'retrying "' + name + '" (' + hide(msg).slice(0, 60) + ')');
+      out = await fn();
+      out = { warn: 'passed on the second try after a 60 s rest (first try: ' + hide(msg.split('\n')[0]).slice(0, 80) + ')' + (out && (out.note || out.warn) ? '; ' + (out.note || out.warn) : '') };
+    }
     if (out && out.warn) { r.status = 'warn'; r.note = out.warn; } else if (out && out.note) r.note = out.note;
   } catch (e) {
     r.status = 'fail'; r.note = hide(String(e && e.message || e).split('\n')[0]).slice(0, 300);
@@ -431,7 +443,7 @@ if (PINS.length) {
       await tab('plan');
       tripDays[p.key] = await page.$$eval('#days [data-day]', (bs) => bs.map((b) => b.getAttribute('data-day')));
       return null;
-    });
+    }, { retry: true });
     if (ok) opened++;
     await rest(OPEN_REST_MS, 'Google Sheets read limit');
   }
@@ -476,7 +488,7 @@ if (clockTrip && process.env.QA_CLOCK !== 'off') {
       const shown = await page.getAttribute('#days [data-day][aria-pressed="true"]', 'data-day').catch(() => null);
       if (shown !== want) throw new Error('the Plan opened on ' + shown + ', expected ' + want);
       return { note: 'Plan opens on ' + want };
-    });
+    }, { retry: true });
     if (ok) {
       for (const t of ['plan', 'bookings', 'group', 'expenses', 'me']) {
         if (!(await page.locator('#tab-' + t + ':not([hidden])').count())) continue;
@@ -518,12 +530,13 @@ if (SESSION) {
   });
   if (ok) {
     await check('Signed in', 'Open a trip', async () => {
+      if (!(await page.locator('#yourtrips a.ytcard').count())) await page.goto(URL0 + '?trips=1&st=' + SESSION, { waitUntil: 'domcontentloaded' }).then(() => page.waitForSelector('#yourtrips a.ytcard', { timeout: OPEN_MS }));
       await Promise.all([page.waitForNavigation({ timeout: OPEN_MS }).catch(() => null), page.locator('#yourtrips a.ytcard').first().click()]);
       await appOpen();
       await tab('me');
       if (!(await page.locator('#view [data-signout]').count())) throw new Error('Me shows no Sign out');
       return null;
-    });
+    }, { retry: true });
     // since 7 Dec 2026 the sign-in stays out of a browser tab's address bar, so a copied link never shares it
     await check('Signed in', 'Sign-in kept out of the address bar', async () => {
       if (/[?&]st=/.test(page.url())) throw new Error('the address bar still carries st=');
