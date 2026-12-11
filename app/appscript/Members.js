@@ -354,7 +354,15 @@ function pruneSessions_() {
       return r['Token hash'] && isFinite(t) && t < cutoff;
     }).map(function (r) { return r._row; }).slice(0, SESSION_PRUNE_MAX);
     if (!rows.length) return 0;
-    if (d1Tab_('Sessions')) { membersMemoClear_('Sessions'); return d1Remove_('Sessions', rows); }
+    if (d1Tab_('Sessions')) {
+      membersMemoClear_('Sessions');
+      // sign-in codes nobody typed (D1 keeps them; the cache used to drop them after 10 minutes)
+      try {
+        var old = d1Rows_('Codes').filter(function (c) { return !(Number(c.Expires) > Date.now()); }).map(function (c) { return c._row; });
+        if (old.length) d1Remove_('Codes', old);
+      } catch (err) { console.error('prune codes: ' + err.message); }
+      return d1Remove_('Sessions', rows);
+    }
     var id = membersId_(true);
     var tab = (Sheets.Spreadsheets.get(id, { fields: 'sheets.properties' }).sheets || [])
       .filter(function (s) { return s.properties.title === 'Sessions'; })[0];

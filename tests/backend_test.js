@@ -2676,6 +2676,13 @@ function tripsSheet(world, withOrganiser) {
   TS.push(['t-three', 'Trip Three', '2027-01-16', '2027-01-20', 'docid222222222222222222', 'sheetid22222222222222222', '3333', '', '', '', '']);
   trips = w.ctx.getTrips_(true);
   check(trips.some(t => t.key === 't-three') && bridge.sql("SELECT COUNT(*) AS n FROM trips WHERE trip_key = 't-three'")[0].n === 1, 'a trip JY adds to the Trips sheet reaches D1');
+  // a key on two rows: the one the app can open wins, as before (a draft row with no PIN, then the real one)
+  TS.push(['t-four', 'Draft', '2027-02-01', '2027-02-03', 'docid333333333333333333', 'sheetid33333333333333333', '', '', '', '', '']);
+  TS.push(['t-four', 'Trip Four', '2027-02-01', '2027-02-03', 'docid333333333333333333', 'sheetid33333333333333333', '4444', '', '', '', '']);
+  check((w.ctx.getTrips_(true).find(t => t.key === 't-four') || {}).pin === '4444', 'a key on two rows: the row with a PIN opens, as before');
+  check(w.ctx.checkD1Copy() === true, 'and checkD1Copy agrees with it');
+  threw = null; try { w.ctx.copyToD1Again(); } catch (e) { threw = e; }
+  check(threw && /only before DATA_STORE/.test(threw.message), 'once on D1, the copy can\'t be redone over it');
   // the Trips sheet can't be read: the trips already in D1 still open
   const tsId = w.props.TRIPS_SHEET; w.props.TRIPS_SHEET = 'gone';
   check(w.ctx.getTrips_(true).some(t => t.key === 't-three'), 'Trips sheet unreadable: the trips in D1 are used');
@@ -2711,8 +2718,19 @@ function tripsSheet(world, withOrganiser) {
 
   // sign out ends the session in D1; old sessions are pruned
   check(api('signOut', [v.token]).ok && !w.ctx.checkSession_(v.token), 'sign out ends the session');
-  check(w.ctx.pruneSessions_() === 1 && bridge.sql('SELECT COUNT(*) AS n FROM sessions')[0].n === 232 && !bridge.sql("SELECT * FROM sessions WHERE token_hash = 'oldhash'").length, 'sessions that ended over a week ago are deleted');
+  api('requestCode', ['nobody-types@example.com', 'x']);
+  bridge.sql("UPDATE codes SET expires = 1");
+  check(w.ctx.pruneSessions_() === 1 && !bridge.sql('SELECT * FROM codes').length && bridge.sql('SELECT COUNT(*) AS n FROM sessions')[0].n === 232 && !bridge.sql("SELECT * FROM sessions WHERE token_hash = 'oldhash'").length, 'sessions that ended over a week ago and codes nobody typed are deleted');
   check(sheetsNow() === before, 'with DATA_STORE = d1 the moved sheet tabs are left as they were (a read-only backup)');
+  // a write is sent once: if the answer is lost it may already be in D1, so it is never sent again
+  let calls = 0;
+  const realFetch = w.ctx.UrlFetchApp.fetch;
+  w.ctx.UrlFetchApp = { fetch(url, o) { calls++; throw new Error('timeout'); } };
+  threw = null; try { w.ctx.d1Append_('People', [{ Email: 'twice@example.com' }]); } catch (e) { threw = e; }
+  check(threw && calls === 1, 'a write that fails is not sent twice');
+  calls = 0; threw = null; try { w.ctx.d1Rows_('People'); } catch (e) { threw = e; }
+  check(threw && calls === 2, 'a read is tried once more');
+  w.ctx.UrlFetchApp = { fetch: realFetch };
   w.props.BRIDGE_SECRET = 'x'.repeat(48);
   r = api('myTrips', [ev.token]);
   check(!r.ok && r.error === 'error' && r.ref, 'D1 unreachable or refusing: an error with a reference, never the old sheet data');

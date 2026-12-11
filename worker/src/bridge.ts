@@ -185,6 +185,18 @@ function isPinSetting(setting: unknown): boolean {
 
 /* ---------- rows ---------- */
 
+/** A header as the Trips sheet reader matches it: lower case, letters only ('Time zone' → 'timezone'). */
+function norm(h: string): string { return h.toLowerCase().replace(/[^a-z]/g, ''); }
+
+/** The column for a header: exact, else (trips only, whose sheet headers are typed by hand) ignoring case and punctuation. */
+function colFor(s: TabSpec, h: string): string | undefined {
+  const c = s.cols[h];
+  if (c || !s.source) return c;
+  const n = norm(h);
+  for (const [k, v] of Object.entries(s.cols)) if (norm(k) === n) return v;
+  return undefined;
+}
+
 function spec(tab: unknown): TabSpec {
   const s = typeof tab === 'string' && Object.prototype.hasOwnProperty.call(TABS, tab) ? TABS[tab] : undefined;
   if (!s) throw new BridgeError('badtab');
@@ -216,7 +228,7 @@ async function toColumns(s: TabSpec, row: Row, pinKey: string | undefined, extra
   try { extra = extraBefore ? JSON.parse(extraBefore) as Record<string, Cell> : {}; } catch { extra = {}; }
   let extraTouched = false;
   for (const [h, v] of Object.entries(row)) {
-    const c = s.cols[h];
+    const c = colFor(s, h);
     if (!c) { extra[h] = v; extraTouched = true; continue; }
     if (c === 'pin') {
       const pin = String(v).trim();
@@ -271,18 +283,22 @@ async function readRows(db: D1Database, s: TabSpec, pinKey: string | undefined, 
   return out;
 }
 
-function insertStatement(db: D1Database, s: TabSpec, cols: Record<string, Cell>): D1PreparedStatement {
+function insertStatement(db: D1Database, s: TabSpec, cols: Record<string, Cell>, orNothing = false): D1PreparedStatement {
   const all: Record<string, Cell> = { ...cols };
   if (s.source) { all.source = s.source; all.updated_at = Date.now(); }
   const names = Object.keys(all);
   if (!names.length) return db.prepare('INSERT INTO ' + s.table + ' DEFAULT VALUES RETURNING id');
-  return db.prepare('INSERT INTO ' + s.table + ' (' + names.join(', ') + ') VALUES (' + names.map((_, i) => '?' + (i + 1)).join(', ') + ') RETURNING id')
+  return db.prepare('INSERT INTO ' + s.table + ' (' + names.join(', ') + ') VALUES (' + names.map((_, i) => '?' + (i + 1)).join(', ') + ')' +
+    (orNothing ? ' ON CONFLICT DO NOTHING' : '') + ' RETURNING id')
     .bind(...names.map((n) => all[n]!));
 }
 
-function rowsArg(v: unknown): Row[] {
+/** Most rows a sync may carry: JY's whole Trips sheet, past trips included, in one call. */
+const MAX_SYNC_ROWS = 5000;
+
+function rowsArg(v: unknown, max = MAX_ROWS): Row[] {
   if (!Array.isArray(v)) throw new BridgeError('badrows');
-  if (v.length > MAX_ROWS) throw new BridgeError('toomanyrows');
+  if (v.length > max) throw new BridgeError('toomanyrows');
   return v.map(rowObject);
 }
 
@@ -335,7 +351,12 @@ export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage
       const cur = await db.prepare('SELECT * FROM ' + s.table + cond).bind(...condArgs).first<Record<string, unknown>>();
       if (!cur) throw new BridgeError('norow');
       // a Trip settings value is sealed when the row's Setting (new or as it was) is PIN
-      if (s.table === 'trip_settings' && !('Setting' in values) && isPinSetting(cur.setting)) values['Setting'] = String(cur.setting);
+      if (s.table === 'trip_settings') {
+        const wasPin = isPinSetting(cur.setting), willPin = 'Setting' in values ? isPinSetting(values['Setting']) : wasPin;
+        if (!('Setting' in values) && wasPin) values['Setting'] = String(cur.setting);
+        // the setting stops or starts being the PIN without a new value: the value is opened or sealed to match
+        if (!('Value' in values) && wasPin !== willPin) values['Value'] = wasPin && String(cur.value ?? '').startsWith('v1:') ? await pinOpen(pinKey, cur.value) : cell(cur.value);
+      }
       const cols = await toColumns(s, values, pinKey, String(cur.extra ?? ''));
       if (s.source) cols.updated_at = Date.now();
       const names = Object.keys(cols);
@@ -366,8 +387,9 @@ export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage
       if (body.first === true) {
         const n = await countRows(db, s);
         if (n > 0 && body.replace !== true) throw new BridgeError('notempty', 409);
-        // replacing what is already there is for dry runs on the test database only
-        if (n > 0 && stage !== 'test') throw new BridgeError('notempty', 409);
+        // on live, replacing what is there (a copy that stopped halfway, before the switch) needs the copy's own confirm;
+        // Apps Script sends it only while that project's DATA_STORE isn't d1 yet (copyToD1Again in Store.js)
+        if (n > 0 && stage !== 'test' && body.confirm !== 'replace before switch') throw new BridgeError('notempty', 409);
         if (n > 0) await db.prepare('DELETE FROM ' + s.table + (s.source ? ' WHERE source = ?1' : '')).bind(...(s.source ? [s.source] : [])).run();
       }
       return { ids: await insertRows(db, s, rows, pinKey) };
@@ -377,23 +399,27 @@ export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage
       // added, changed rows updated, and a key no longer on the sheet is marked Removed (kept, never deleted).
       const s = spec(body.tab);
       if (s.source !== 'sheet') throw new BridgeError('badtab');
-      const rows = rowsArg(body.rows);
+      const rows = rowsArg(body.rows, MAX_SYNC_ROWS);
       const have = new Map<string, Record<string, unknown>>();
       const cur = await db.prepare('SELECT * FROM trips WHERE source = ?1').bind('sheet').all<Record<string, unknown>>();
       for (const r of cur.results || []) have.set(String(r.trip_key), r);
+      // Apps Script sends one row per key (the one getTrips_ would use); if a key still comes twice, the last one wins
+      const byKey = new Map<string, Row>();
+      for (const row of rows) {
+        const key = String(row['Key'] ?? '').trim();
+        if (key) { row['Key'] = key; byKey.set(key, row); }
+      }
       const seen = new Set<string>();
       const stmts: D1PreparedStatement[] = [];
       let added = 0, changed = 0, removed = 0;
-      for (const row of rows) {
-        const key = String(row['Key'] ?? '').trim();
-        if (!key || seen.has(key)) continue;  // the first row with a key wins, as in getTrips_
+      for (const [key, row] of byKey) {
         seen.add(key);
-        row['Key'] = key;
         const old = have.get(key);
         const cols = await toColumns(s, row, pinKey);
         if (!('extra' in cols)) cols.extra = '';
         for (const c of SYNC_COLS) if (!(c in cols) && c !== 'extra') cols[c] = '';
-        if (!old) { stmts.push(insertStatement(db, s, { ...cols, status: '' })); added++; continue; }
+        // two syncs at the same moment may both add a new trip: the second one's insert does nothing
+        if (!old) { stmts.push(insertStatement(db, s, { ...cols, status: '' }, true)); added++; continue; }
         const diff = SYNC_COLS.filter((c) => String(cols[c] ?? '') !== String(old[c] ?? ''));
         // the PIN box is new each time it is sealed, so the PIN is compared by its hash and only re-sealed on change
         if (!diff.includes('pin_hash')) delete cols.pin_box;

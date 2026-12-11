@@ -49,17 +49,19 @@ function bridge_(op, body) {
   var secret = String(PropertiesService.getScriptProperties().getProperty('BRIDGE_SECRET') || '');
   if (secret.length < 32) throw new Error('d1 nosecret');
   var url = bridgeUrl_(), payload = JSON.stringify(Object.assign({ op: op }, body || {}));
+  // only reads are tried again: a write that timed out may already be in D1, and sending it twice would add it twice
+  var tries = /^(rows|many|counts)$/.test(op) ? 2 : 1;
   var res = null, code = 0;
-  for (var i = 0; i < 2; i++) {
+  for (var i = 0; i < tries; i++) {
+    if (i) Utilities.sleep(300);
     try {
       res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: payload,
         headers: { Authorization: 'Bearer ' + secret }, muteHttpExceptions: true, followRedirects: false });
       code = res.getResponseCode();
       if (code < 500) break;
     } catch (err) {
-      if (i) throw new Error('d1 unreachable: ' + err.message);
+      if (i === tries - 1) throw new Error('d1 unreachable: ' + err.message);
     }
-    Utilities.sleep(300);
   }
   var j = null;
   try { j = JSON.parse(res.getContentText()); } catch (err) { j = null; }
@@ -121,22 +123,32 @@ function objectsToValues_(objs) {
  * The Trips sheet's rows as sync sends them: every row with its key filled in the way tripsFromValues_ makes one
  * (start + name) when the Key cell is blank. Rows that can't have a key are left out.
  */
+var TRIP_HEADERS_ = { key: 'Key', name: 'Name', trip: 'Name', start: 'Start', end: 'End', doc: 'Doc', itinerary: 'Doc',
+  sheet: 'Sheet', expenses: 'Sheet', pin: 'PIN', tz: 'Time zone', timezone: 'Time zone', place: 'Place',
+  organiseremail: 'Organiser email', organizeremail: 'Organiser email', organiser: 'Organiser email', organizer: 'Organiser email',
+  status: 'Status', folder: 'Folder', notes: 'Notes', created: 'Created' };
 function sheetTripRows_(values) {
-  var key = null, name = null, start = null;
-  ((values || [])[0] || []).forEach(function (h) {
-    var f = String(h || '').toLowerCase().replace(/[^a-z]/g, '');
-    if (f === 'key' && key == null) key = String(h);
-    if ((f === 'name' || f === 'trip') && name == null) name = String(h);
-    if (f === 'start' && start == null) start = String(h);
+  values = values || [];
+  var head = (values[0] || []).map(String);
+  // headers renamed to the names D1 knows, matched like tripsFromValues_ does (a "Pin" header is still the PIN, sealed)
+  var names = head.map(function (h, i) {
+    var c = TRIP_HEADERS_[h.toLowerCase().replace(/[^a-z]/g, '')];
+    return c && head.slice(0, i).every(function (x) { return TRIP_HEADERS_[x.toLowerCase().replace(/[^a-z]/g, '')] !== c; }) ? c : h;
   });
-  return valuesToObjects_(values).map(function (o) {
-    var k = String(key != null ? o[key] : '').trim(), n = String(name != null ? o[name] : '').trim(), s = cellDate_(start != null ? o[start] : '');
+  var byKey = {}, order = [];
+  values.slice(1).forEach(function (r) {
+    var o = {};
+    names.forEach(function (h, j) { if (h !== '') o[h] = r[j] == null ? '' : r[j]; });
+    var k = String(o.Key == null ? '' : o.Key).trim(), n = String(o.Name == null ? '' : o.Name).trim(), s = cellDate_(o.Start == null ? '' : o.Start);
     if (!k && n && s) k = s.slice(2, 7) + '-' + n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    if (!k) return null;
-    var out = { Key: k };
-    Object.keys(o).forEach(function (h) { if (h !== key && h !== '') out[h] = o[h]; });
-    return out;
-  }).filter(Boolean);
+    if (!k) return;
+    o.Key = k;
+    // a key on several rows: the last one the app can open wins, as when getTrips_ read the sheet itself
+    var ok = tripsFromValues_([names, names.map(function (h) { return o[h]; })], false).length > 0;
+    if (!byKey[k]) order.push(k);
+    if (!byKey[k] || ok || !byKey[k].ok) byKey[k] = { row: o, ok: ok };
+  });
+  return order.map(function (k) { return byKey[k].row; });
 }
 
 /**
@@ -223,11 +235,13 @@ function sheetTripsRowsForCopy_() {
 /**
  * Run from the editor, once per project, before setting DATA_STORE = d1: copies the Members sheet tabs that move
  * (D1_COPY_TABS) and JY's Trips sheet into D1. Only reads the sheets; never changes them. Refuses if D1 already has
- * rows for a tab (copyToD1Again replaces them, on the test project only). Then run checkD1Copy.
+ * rows for a tab: copyToD1Again replaces them (a dry run again, or a copy that stopped halfway), and only runs while
+ * DATA_STORE isn't d1. Then run checkD1Copy.
  */
 function copyToD1() { return copyToD1_(false); }
 function copyToD1Again() {
-  if (!isTest_()) throw new Error('copyToD1Again replaces what is in D1: test project only');
+  // replaces what D1 has for these tabs: a dry run again on test, or a copy that stopped halfway before the live switch
+  if (d1On_()) throw new Error('copyToD1Again replaces what is in D1: only before DATA_STORE = d1 (delete it first, and only if nothing has been written to D1 since)');
   return copyToD1_(true);
 }
 function copyToD1_(replace) {
@@ -240,7 +254,7 @@ function copyToD1_(replace) {
     // chunks of at most D1_CHUNK rows and about 1 MB (Trip settings holds trip pictures of up to 45,000 characters)
     var chunk = [], size = 0, first = true;
     var send = function () {
-      bridge_('import', { tab: tab, rows: chunk, first: first, replace: replace });
+      bridge_('import', { tab: tab, rows: chunk, first: first, replace: replace, confirm: replace ? 'replace before switch' : '' });
       first = false; chunk = []; size = 0;
     };
     rows.forEach(function (o) {
@@ -253,7 +267,7 @@ function copyToD1_(replace) {
   });
   var trips = sheetTripsRowsForCopy_();
   // a dry run again: the sheet trips are replaced first, then synced as usual
-  if (replace) bridge_('import', { tab: 'Trips sheet', rows: [], first: true, replace: true });
+  if (replace) bridge_('import', { tab: 'Trips sheet', rows: [], first: true, replace: true, confirm: 'replace before switch' });
   var s = bridge_('sync', { tab: 'Trips sheet', rows: trips });
   done['Trips sheet'] = trips.length + ' (' + s.added + ' added, ' + s.changed + ' changed)';
   Logger.log('Copied to D1: %s', JSON.stringify(done));
@@ -281,8 +295,7 @@ function checkD1Copy() {
     if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
     compare(tab, rows, d1Rows_(tab));
   });
-  var trips = sheetTripsRowsForCopy_(), seen = {};
-  trips = trips.filter(function (o) { if (seen[o.Key]) return false; seen[o.Key] = 1; return true; });
+  var trips = sheetTripsRowsForCopy_();
   var d1trips = d1Rows_('Trips sheet').filter(function (r) { return String(r.Status || '') !== 'Removed'; });
   var byKey = {};
   d1trips.forEach(function (r) { byKey[r.Key] = r; });

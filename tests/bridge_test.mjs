@@ -77,6 +77,12 @@ const raw = (sql, db = env.DB_TEST) => db.raw.prepare(sql).all();
   await call({ op: 'update', tab: 'Trip settings', row: st[0]._row, values: { Value: '5550' } });
   check(!JSON.stringify(raw('SELECT * FROM trip_settings')).includes('5550') &&
     (await call({ op: 'rows', tab: 'Trip settings', where: { Setting: 'PIN' } })).rows[0].Value === '5550', 'an updated PIN setting stays sealed');
+  await call({ op: 'update', tab: 'Trip settings', row: st[0]._row, values: { Setting: 'Note' } });
+  const moved = (await call({ op: 'rows', tab: 'Trip settings' })).rows[0];
+  check(moved.Setting === 'Note' && moved.Value === '5550', 'a setting that stops being the PIN keeps a readable value');
+  await call({ op: 'update', tab: 'Trip settings', row: st[0]._row, values: { Setting: 'PIN' } });
+  check(!JSON.stringify(raw('SELECT * FROM trip_settings')).includes('5550') &&
+    (await call({ op: 'rows', tab: 'Trip settings' })).rows[0].Value === '5550', 'and one that becomes the PIN is sealed');
   const saved = env.PIN_KEY_TEST; env.PIN_KEY_TEST = '';
   check((await call({ op: 'append', tab: 'Trips', rows: [{ Key: 'x', PIN: '1' }] })).error === 'nopinkey', 'no PIN key: a PIN is never stored');
   env.PIN_KEY_TEST = saved;
@@ -106,6 +112,14 @@ const raw = (sql, db = env.DB_TEST) => db.raw.prepare(sql).all();
   r = await call({ op: 'sync', tab: 'Trips sheet', rows: sheet('3333') });
   check(r.changed === 1 && (await call({ op: 'rows', tab: 'Trips sheet' })).rows.find((x) => x.Key === 'danang').Status === '', 'a row put back comes back');
   check((await call({ op: 'rows', tab: 'Trips' })).rows.every((x) => x.Key !== 'kansai'), 'app trips and sheet trips stay apart');
+  r = await call({ op: 'sync', tab: 'Trips sheet', rows: [{ Key: 'pinhead', Name: 'P', Pin: '6060' }] .concat(sheet('3333')) });
+  check(!JSON.stringify(raw("SELECT * FROM trips WHERE trip_key = 'pinhead'")).includes('6060') &&
+    (await call({ op: 'rows', tab: 'Trips sheet' })).rows.find((x) => x.Key === 'pinhead').PIN === '6060', 'a "Pin" header is still the PIN, sealed');
+  r = await call({ op: 'sync', tab: 'Trips sheet', rows: [{ Key: 'dup', Name: 'first', PIN: '1' }, { Key: 'dup', Name: 'last', PIN: '2' }].concat(sheet('3333')) });
+  check((await call({ op: 'rows', tab: 'Trips sheet' })).rows.find((x) => x.Key === 'dup').Name === 'last', 'a key sent twice: the last row wins');
+  const both = await Promise.all([1, 2].map(() => call({ op: 'sync', tab: 'Trips sheet', rows: [{ Key: 'race', Name: 'R', PIN: '9' }].concat(sheet('3333')) })));
+  check(both.every((x) => x.ok) && raw("SELECT COUNT(*) AS n FROM trips WHERE trip_key = 'race'")[0].n === 1, 'two syncs adding the same trip at once both answer, one row kept');
+  check((await call({ op: 'sync', tab: 'Trips sheet', rows: Array.from({ length: 600 }, (_, i) => ({ Key: 'k' + i, Name: 'n' })) })).ok, 'a Trips sheet of 600 rows syncs in one call');
 }
 
 // 5. the one-time copy
@@ -119,7 +133,9 @@ const raw = (sql, db = env.DB_TEST) => db.raw.prepare(sql).all();
   check(r.ok && (await call({ op: 'rows', tab: 'People' })).rows.length === 1, 'on test, a dry run can be redone (replace)');
   await call({ op: 'import', tab: 'People', rows: ppl, first: true }, { path: '/api/bridge', secret: SECRET_L });
   r = await call({ op: 'import', tab: 'People', rows: ppl, first: true, replace: true }, { path: '/api/bridge', secret: SECRET_L });
-  check(r.error === 'notempty' && raw('SELECT COUNT(*) AS n FROM people', env.DB)[0].n === 2, 'on live, replace never clears a table');
+  check(r.error === 'notempty' && raw('SELECT COUNT(*) AS n FROM people', env.DB)[0].n === 2, 'on live, replace needs the copy\'s confirm');
+  r = await call({ op: 'import', tab: 'People', rows: ppl.slice(0, 1), first: true, replace: true, confirm: 'replace before switch' }, { path: '/api/bridge', secret: SECRET_L });
+  check(r.ok && raw('SELECT COUNT(*) AS n FROM people', env.DB)[0].n === 1, 'a live copy that stopped halfway can be redone before the switch');
   check(raw('SELECT COUNT(*) AS n FROM people', env.DB_TEST)[0].n === 1, 'live and test databases never mix');
   check((await call({ op: 'import', tab: 'People', rows: Array.from({ length: 501 }, () => ({})), first: false })).error === 'toomanyrows', 'chunks are capped at 500 rows');
 }
