@@ -3,15 +3,17 @@
 // fetch: the site is static files (wrangler.jsonc "assets"); Cloudflare serves them before this code runs, so a request
 //        only reaches here when no file matches. Then:
 //          POST /api, /beta/api  the Worker API (api.ts): calls moved to D1 are answered here, the rest go to Apps Script
+//          POST /api/bridge, /beta/api/bridge  the D1 bridge Apps Script uses for sign-in, trips and members (bridge.ts)
 //          POST /passkey/check   the passkey signature check (passkey.ts)
 //          anything else         handed back to the assets (the same 404 as before)
 // email: booking emails (email.ts).
 //
 // Settings: wrangler.jsonc (vars, D1 bindings) and the dashboard (Workers > justfollow > Settings > Variables and
-// Secrets: BOOKING_SECRET). See README "Worker API and D1".
+// Secrets: BOOKING_SECRET, and for the D1 bridge BRIDGE_SECRET_TEST/_LIVE and PIN_KEY_TEST/_LIVE). See README "Worker API and D1".
 
 import type { Env } from './env.ts';
 import { apiRoute, apiStage } from './api.ts';
+import { bridgeRoute, bridgeStage } from './bridge.ts';
 import { bookingEmail } from './email.ts';
 import { passkeyRoute } from './passkey.ts';
 
@@ -20,6 +22,8 @@ export default {
     const url = new URL(request.url);
     const stage = apiStage(url.pathname);
     if (stage) return apiRoute(request, env, stage);
+    const bridge = bridgeStage(url.pathname);
+    if (bridge) return bridgeRoute(request, env, bridge);
     if (url.pathname === '/passkey/check') return passkeyRoute(request);
     return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
   },

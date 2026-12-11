@@ -104,7 +104,11 @@ function sheetTrips_(sheetId, own) {
   // open-ended: every row, however many trips there are (it was capped at 299 trips before 6 Dec 2026)
   var res = Sheets.Spreadsheets.Values.get(sheetId, 'Trips!A1:Z',
     { valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
-  var rows = res.values || [];
+  return tripsFromValues_(res.values || [], own);
+}
+
+/** Trips from sheet-like values (header row first): a Trips sheet, or the same rows read from D1 (Store.js). */
+function tripsFromValues_(rows, own) {
   if (!rows.length) return [];
   var alias = { key: 'key', name: 'name', trip: 'name', start: 'start', end: 'end', doc: 'doc', itinerary: 'doc',
     sheet: 'sheet', expenses: 'sheet', pin: 'pin', tz: 'tz', timezone: 'tz', place: 'place',
@@ -155,28 +159,28 @@ function getTrips_(fresh) {
   var sheetId = props.TRIPS_SHEET || TRIPS_SHEET_ID;
   var sheetOk = true;
   if (!sheetId) console.error('No Trips sheet: set script property TRIPS_SHEET');
-  if (sheetId) {
+  // DATA_STORE = d1 (task 61): the same three sources, from D1 (JY's Trips sheet is copied in first, Store.js)
+  var d1 = d1On_() ? d1TripSources_(sheetId) : null;
+  if (d1) {
+    sheetOk = d1.sheetOk;
+    tripsFromValues_(d1.sheet, false).forEach(function (t) { byKey[t.key] = t; });
+    tripsFromValues_(d1.app, true).forEach(function (t) { if (!byKey[t.key]) byKey[t.key] = t; });
+    tripSettingsInto_(byKey, d1.settings.map(function (r) { return [r.Trip, r.Setting, r.Value]; }));
+  }
+  if (sheetId && !d1) {
     try { sheetTrips_(sheetId).forEach(function (t) { byKey[t.key] = t; }); }
     catch (err) { sheetOk = false; console.error('Trips sheet unreadable: ' + err.message); }
   }
   // trips set up in the app live in the app's own data sheet ("Trips" tab), never in the private Trips sheet;
   // a key that is in both keeps the private sheet's row
-  var mid = props.MEMBERS_SHEET;
+  var mid = d1 ? '' : props.MEMBERS_SHEET;
   if (mid) {
     try { sheetTrips_(mid, true).forEach(function (t) { if (!byKey[t.key]) byKey[t.key] = t; }); }
     catch (err) { if (!/Unable to parse range/i.test(err.message)) { sheetOk = false; console.error('App Trips tab unreadable: ' + err.message); } }
     // per-trip settings: Access = signin moves a PIN trip to sign-in only (task 8)
     try {
       // open-ended: a capped read would silently drop "Access = signin" and "Draft = private" for later trips
-      var st = (Sheets.Spreadsheets.Values.get(mid, "'Trip settings'!A1:C").values || []).slice(1);
-      st.forEach(function (r) {
-        var t = byKey[String(r[0] || '')];
-        if (t && String(r[1] || '').trim().toLowerCase() === 'access') t.access = String(r[2] || '').trim().toLowerCase();
-        // a PIN the organiser changed in Manage people (setTripPin) wins over the one the trip was set up with
-        if (t && String(r[1] || '').trim().toLowerCase() === 'pin' && /^\d{4}$/.test(String(r[2] || '').trim())) t.pin = String(r[2]).trim();
-        // a trip started with a first draft (Draft.js): 'private' until its organiser shares it
-        if (t && String(r[1] || '').trim().toLowerCase() === 'draft') t.draft = String(r[2] || '').trim().toLowerCase();
-      });
+      tripSettingsInto_(byKey, (Sheets.Spreadsheets.Values.get(mid, "'Trip settings'!A1:C").values || []).slice(1));
     } catch (err) { console.error('Trip settings unreadable: ' + err.message); }
   }
   var trips = Object.keys(byKey).map(function (k) { return byKey[k]; });
@@ -185,6 +189,18 @@ function getTrips_(fresh) {
   if (sheetOk) { try { cache.put('trips-list', JSON.stringify(trips), TRIPS_CACHE_SECONDS); } catch (err) { /* optional */ } }
   if (sheetOk) sweepSnaps_(trips, props, cache);
   return trips;
+}
+
+/** Applies the Trip settings rows ([trip, setting, value]) that change how a trip opens. */
+function tripSettingsInto_(byKey, st) {
+  st.forEach(function (r) {
+    var t = byKey[String(r[0] || '')];
+    if (t && String(r[1] || '').trim().toLowerCase() === 'access') t.access = String(r[2] || '').trim().toLowerCase();
+    // a PIN the organiser changed in Manage people (setTripPin) wins over the one the trip was set up with
+    if (t && String(r[1] || '').trim().toLowerCase() === 'pin' && /^\d{4}$/.test(String(r[2] || '').trim())) t.pin = String(r[2]).trim();
+    // a trip started with a first draft (Draft.js): 'private' until its organiser shares it
+    if (t && String(r[1] || '').trim().toLowerCase() === 'draft') t.draft = String(r[2] || '').trim().toLowerCase();
+  });
 }
 
 /**

@@ -2608,5 +2608,116 @@ function tripsSheet(world, withOrganiser) {
   check(/Dates are open: they asked when is a good time to go, for about 12 days/.test(w.ctx.roughText_({ month: 'best', days: 12 })), 'and the draft task is told to pick the dates in the next 12 months');
 }
 
+// 16. Backend move 2 (task 61, Store.js): sign-in, trips, members and people in D1 through the Worker's bridge.
+// The bridge is the real Worker on Node's SQLite (tests/helpers/d1_bridge_sync.cjs); the sheets are the fakes above.
+{
+  const { syncBridge } = require('./helpers/d1_bridge_sync.cjs');
+  const SECRET = 's'.repeat(48);
+  const bridge = syncBridge({ BRIDGE_SECRET_TEST: SECRET, PIN_KEY_TEST: 'p'.repeat(64), LIVE_HOSTS: 'justfollow.app' });
+  const w = makeWorld({ APP_ENV: 'test' });
+  const urls = [];
+  const plainFetch = w.ctx.UrlFetchApp.fetch;
+  w.ctx.UrlFetchApp = { fetch(url, o) { if (/\/api\/bridge$/.test(url)) { urls.push(url); return bridge.fetch(url, o); } return plainFetch(url, o); } };
+  tripsSheet(w, true);  // t-one (PIN 1111, organiser@example.com) and t-two (PIN 2222)
+  w.ctx.setupMembers();
+  const mid = w.props.MEMBERS_SHEET, M = w.files[mid].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [{ name: 'KA' }, { name: 'MW' }, { name: 'JY' }] } });
+  // what the sheets hold before the copy: an older session, a person, an app trip with a PIN, a PIN changed in Manage
+  const H = t => M[t][0], put = (t, o) => M[t].push(H(t).map(h => (h in o ? o[h] : '')));
+  put('People', { Email: 'mei@example.com', Created: '2026-11-30 09:00:00', Status: 'Active' });
+  put('Members', { Trip: 't-two', Email: 'mei@example.com', Role: 'Can edit', Name: 'MW', Status: 'Active' });
+  put('Sessions', { 'Token hash': 'oldhash', Email: 'mei@example.com', Created: '2026-11-01', Expires: '2026-11-02T00:00:00.000Z' });
+  put('Trips', { Key: 'app-trip', Name: 'App trip', Start: '2027-03-01', End: '2027-03-05', Doc: 'docapp00000000000000000', Sheet: 'sheetapp000000000000000', PIN: '0427', 'Time zone': 'Asia/Seoul', Status: '' });
+  put('Trip settings', { Trip: 't-two', Setting: 'PIN', Value: '5150', Updated: '2026-12-01' });
+  // enough rows for several chunks, and trip pictures near their 45,000-character cap (chunks stay about 1 MB)
+  for (let i = 0; i < 230; i++) put('Sessions', { 'Token hash': 'h' + i, Email: 'x' + i + '@example.com', Created: '2026-12-01', Expires: '2027-01-30T00:00:00.000Z' });
+  for (let i = 0; i < 30; i++) put('Trip settings', { Trip: 'app-' + i, Setting: 'Icon', Value: 'data:image/jpeg;base64,' + 'A'.repeat(44000) });
+  const sheetRowsBefore = JSON.stringify(M);
+
+  // the copy, then its check
+  let threw = null;
+  w.props.BRIDGE_SECRET = 'short';
+  try { w.ctx.copyToD1(); } catch (e) { threw = e; }
+  check(threw && /nosecret/.test(threw.message) && !urls.length, 'no bridge secret: nothing is sent');
+  w.props.BRIDGE_SECRET = SECRET;
+  w.props.BRIDGE_URL = 'https://evil.example.com/api/bridge';
+  threw = null; try { w.ctx.copyToD1(); } catch (e) { threw = e; }
+  check(threw && threw.message === 'bridgeurl' && !urls.length, 'the secret is only ever sent to the Worker\'s own addresses');
+  w.props.BRIDGE_URL = 'https://pr-123-justfollow.jaywhyleeong.workers.dev/beta/api/bridge';
+  const done = w.ctx.copyToD1();
+  check(urls[0] === w.props.BRIDGE_URL, 'BRIDGE_URL can point the test project at a PR preview');
+  delete w.props.BRIDGE_URL;
+  check(done.Members === 2 && done.People === 2 && done.Sessions === 231 && done['Trip settings'] === 31 && done.Trips === 1 && /^2 /.test(done['Trips sheet']), 'copyToD1 copies each tab and the Trips sheet');
+  check(JSON.stringify(M) === sheetRowsBefore, 'the copy never changes the sheets');
+  threw = null; try { w.ctx.copyToD1(); } catch (e) { threw = e; }
+  check(threw && /notempty/.test(threw.message), 'a second copy is refused');
+  check(w.ctx.copyToD1Again().Members === 2, 'on the test project a dry run can be redone');
+  check(w.ctx.checkD1Copy() === true, 'checkD1Copy: D1 matches the sheets');
+  check(urls.slice(-1)[0] === 'https://justfollow.app/beta/api/bridge', 'the test project uses the beta bridge by default');
+  const stored = JSON.stringify(bridge.sql('SELECT * FROM trips') ) + JSON.stringify(bridge.sql('SELECT * FROM trip_settings'));
+  check(!/[":](1111|2222|0427|5150)[",]/.test(stored), 'no PIN is in D1 in plain text');
+  M.Members.push(H('Members').map(h => (h === 'Trip' ? 't-one' : h === 'Email' ? 'late@example.com' : '')));
+  threw = null; try { w.ctx.checkD1Copy(); } catch (e) { threw = e; }
+  check(threw && /1 difference/.test(threw.message), 'checkD1Copy finds a row added after the copy');
+  M.Members.pop();
+
+  // switched over: DATA_STORE = d1
+  w.props.DATA_STORE = 'd1';
+  const sheetsNow = () => JSON.stringify(['People', 'Members', 'Sessions', 'Trip settings', 'Join requests', 'Trips', 'Passkeys'].map(t => M[t]));
+  const before = sheetsNow();
+  let trips = w.ctx.getTrips_(true);
+  check(trips.length === 3 && trips.find(t => t.key === 't-one').pin === '1111' && trips.find(t => t.key === 'app-trip').pin === '0427', 'trips come from D1, PINs opened for the backend');
+  check(trips.find(t => t.key === 't-two').pin === '5150', 'a PIN changed in Manage still wins');
+  check(JSON.parse(api('openTrip', ['t-one', '1111', {}, false]).result).deviceKey, 'PIN entry works from D1');
+  check(api('openTrip', ['t-one', '9999', {}, false]).error === 'wrong', 'a wrong PIN is still refused');
+  // JY adds a trip to the Trips sheet by hand: it is copied into D1 with the next read
+  const TS = w.files[w.props.TRIPS_SHEET].tabs.Trips;
+  TS.push(['t-three', 'Trip Three', '2027-01-16', '2027-01-20', 'docid222222222222222222', 'sheetid22222222222222222', '3333', '', '', '', '']);
+  trips = w.ctx.getTrips_(true);
+  check(trips.some(t => t.key === 't-three') && bridge.sql("SELECT COUNT(*) AS n FROM trips WHERE trip_key = 't-three'")[0].n === 1, 'a trip JY adds to the Trips sheet reaches D1');
+  // the Trips sheet can't be read: the trips already in D1 still open
+  const tsId = w.props.TRIPS_SHEET; w.props.TRIPS_SHEET = 'gone';
+  check(w.ctx.getTrips_(true).some(t => t.key === 't-three'), 'Trips sheet unreadable: the trips in D1 are used');
+  w.props.TRIPS_SHEET = tsId;
+
+  // sign-in: the code is kept in D1, the session too
+  let r = api('requestCode', ['Organiser@Example.com', 'test']);
+  check(r.ok && JSON.parse(r.result).sent === true && bridge.sql('SELECT * FROM codes').length === 1, 'the sign-in code is kept in D1 (hashed)');
+  const code = /(\d{6}) is your Just Follow code/.exec(M['Email log'][M['Email log'].length - 1][8])[1];
+  check(!JSON.stringify(bridge.sql('SELECT * FROM codes')).includes(code), 'never the code itself');
+  r = api('verifyCode', ['organiser@example.com', code === '000000' ? '111111' : '000000', 'x']);
+  check(r.error === 'badcode' && bridge.sql('SELECT tries FROM codes')[0].tries === 1, 'a wrong code uses a try');
+  r = api('verifyCode', ['organiser@example.com', code, 'iPhone']);
+  const v = JSON.parse(r.result);
+  check(r.ok && v.trips.length === 1 && v.trips[0].key === 't-one' && v.trips[0].role === 'Organiser', 'the right code signs in and lists Your trips from D1');
+  check(bridge.sql('SELECT * FROM codes').length === 0 && !api('verifyCode', ['organiser@example.com', code, 'x']).ok, 'a code works once');
+  check(bridge.sql("SELECT * FROM sessions WHERE email = 'organiser@example.com'").length === 1, 'the session is in D1');
+  const S = 's:' + v.token;
+  for (const k of Object.keys(w.cacheStore)) if (/^(sess|mem)-/.test(k)) delete w.cacheStore[k];
+  check(JSON.parse(api('openTrip', ['', S, {}, false]).result).me.role === 'Organiser', 'a session opens the trip (checked in D1)');
+  check(JSON.parse(api('myTrips', [v.token]).result).trips.length === 1, 'Your trips');
+
+  // Manage people: invite, join, and the people list
+  r = api('invitePeople', ['t-one', S, 'ev@example.com']);
+  check(r.ok && JSON.parse(r.result).sent === 1 && bridge.sql("SELECT * FROM members WHERE email = 'ev@example.com'")[0].status === 'Invited', 'an invite is a Members row in D1');
+  api('requestCode', ['ev@example.com', 'x']);
+  const evCode = /(\d{6})/.exec(M['Email log'][M['Email log'].length - 1][8])[1];
+  const ev = JSON.parse(api('verifyCode', ['ev@example.com', evCode, 'x']).result);
+  check(ev.trips.length === 1 && bridge.sql("SELECT * FROM members WHERE email = 'ev@example.com'")[0].status === 'Active' &&
+    bridge.sql("SELECT * FROM people WHERE email = 'ev@example.com'").length === 1, 'an invited person joins on first sign-in (Members and People in D1)');
+  const P = JSON.parse(api('getPeople', ['t-one', S]).result);
+  check(P.people.some(p => p.email === 'ev@example.com' && p.status === 'Active'), 'Manage people reads D1');
+
+  // sign out ends the session in D1; old sessions are pruned
+  check(api('signOut', [v.token]).ok && !w.ctx.checkSession_(v.token), 'sign out ends the session');
+  check(w.ctx.pruneSessions_() === 1 && bridge.sql('SELECT COUNT(*) AS n FROM sessions')[0].n === 232 && !bridge.sql("SELECT * FROM sessions WHERE token_hash = 'oldhash'").length, 'sessions that ended over a week ago are deleted');
+  check(sheetsNow() === before, 'with DATA_STORE = d1 the moved sheet tabs are left as they were (a read-only backup)');
+  w.props.BRIDGE_SECRET = 'x'.repeat(48);
+  r = api('myTrips', [ev.token]);
+  check(!r.ok && r.error === 'error' && r.ref, 'D1 unreachable or refusing: an error with a reference, never the old sheet data');
+  bridge.close();
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

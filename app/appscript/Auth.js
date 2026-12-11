@@ -173,7 +173,7 @@ function requestCode(email, device) {
   // new sign-ups get their own daily share of codes, so a burst of them can't use up the day's emails for members
   if (!member) rateLimit_('code-rate-new', NEW_CODES_PER_DAY, 86400, 'signupbusy');
   var code = sixDigits_();
-  CacheService.getScriptCache().put(codeKey_(email), JSON.stringify({ h: codeHash_(email, code), tries: 0, exp: Date.now() + CODE_SECONDS * 1000 }), CODE_SECONDS);
+  codePut_(email, { h: codeHash_(email, code), tries: 0, exp: Date.now() + CODE_SECONDS * 1000 });
   sendEmail_({ to: email, kind: 'code', subject: code + ' is your Just Follow code',
     text: code + ' is your Just Follow sign-in code. It works for 10 minutes.\n\nIf you didn\'t ask for it, you can ignore this email. Nobody can sign in without the code.' });
   return JSON.stringify({ sent: true });
@@ -183,19 +183,19 @@ function requestCode(email, device) {
 function verifyCode(email, code, device) {
   email = normEmail_(email);
   if (!email) throw new Error('bademail');
-  var cache = CacheService.getScriptCache(), ck = codeKey_(email);
   // each try is counted before the code is checked, under the script lock, so guesses sent at the same moment can't
   // all get in before the count reaches CODE_TRIES (code review, JY 7 Dec 2026)
   var c = null, lock = scriptLock_(10000);
   try {
-    try { c = JSON.parse(cache.get(ck) || 'null'); } catch (err) { c = null; }
-    if (!c || !(c.exp > Date.now())) throw new Error('codeexpired');
-    if (c.tries >= CODE_TRIES) { cache.remove(ck); throw new Error('toomany'); }
+    // the code is in D1 (Codes) with DATA_STORE = d1, else in the script cache (Store.js)
+    c = codeGet_(email);
+    if (!c || !(c.exp > Date.now())) { if (c) codeDrop_(email); throw new Error('codeexpired'); }
+    if (c.tries >= CODE_TRIES) { codeDrop_(email); throw new Error('toomany'); }
     var right = codeHash_(email, code) === c.h;
     c.tries++;
     // a right code is used up at once; a wrong one uses a try, and the last wrong try throws the code away
-    if (right || c.tries >= CODE_TRIES) cache.remove(ck);
-    else cache.put(ck, JSON.stringify(c), Math.max(1, Math.floor((c.exp - Date.now()) / 1000)));
+    if (right || c.tries >= CODE_TRIES) codeDrop_(email);
+    else codeTried_(email, c);
   } finally { lock.releaseLock(); }
   if (!right) {
     Utilities.sleep(500);

@@ -23,6 +23,7 @@ var VOTE_KEEP_MS = 2 * 864e5;  // closed votes stay on Group for 2 days
 
 /** Adds missing columns at the end of a Members tab's header row. Never moves or renames a column. */
 function membersEnsureCols_(tab, cols) {
+  if (d1Tab_(tab)) return;  // D1 tables have every column already (worker/migrations/0003_signin.sql)
   var cache = CacheService.getScriptCache(), ck = 'cols-' + tab + '-' + cols.join('|');
   if (cache.get(ck)) return;
   var id = membersId_(true);

@@ -14,6 +14,15 @@ export interface Env {
   LIVE_HOSTS: string;
   /** Shared secret for booking emails (a Worker secret, the same value as the script property). */
   BOOKING_SECRET?: string;
+  /**
+   * The D1 bridge for Apps Script (task 61, bridge.ts): Worker secrets, each the same value as the script property
+   * BRIDGE_SECRET on that stage's Apps Script project. Unset (or under 32 characters) turns that stage's bridge off.
+   */
+  BRIDGE_SECRET_TEST?: string;
+  BRIDGE_SECRET_LIVE?: string;
+  /** The keys PINs are sealed and hashed with in D1 (task 61), one per stage; Worker secrets, set once and never changed. */
+  PIN_KEY_TEST?: string;
+  PIN_KEY_LIVE?: string;
 }
 
 /** Which backend a request belongs to: live (/api) or test (/beta/api). */
