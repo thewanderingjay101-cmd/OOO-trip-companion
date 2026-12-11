@@ -1,0 +1,308 @@
+/**
+ * Where sign-in, trips, members and people are kept (backend move 2, task 61, 11 Dec 2026).
+ *
+ * With script property DATA_STORE = d1, the Members sheet tabs in D1_TABS and the trip list are read and written in
+ * Cloudflare D1, through the Worker's bridge (worker/src/bridge.ts), instead of the sheets. Everything else in this
+ * backend is unchanged: membersRows_, membersAppendRows_ and membersUpdate_ (Members.js) send those tabs here, with
+ * the same row objects (header names, _row), so sign-in, openTrip, Manage, people and passkeys don't know the
+ * difference. Without DATA_STORE = d1 nothing here runs and the sheets are used as before.
+ *
+ * Script properties (set by hand, per project):
+ *   DATA_STORE     d1 to use D1 (only after copyToD1 and checkD1Copy have run on that project)
+ *   BRIDGE_SECRET  the same value as the Worker secret BRIDGE_SECRET_TEST (test project) or BRIDGE_SECRET_LIVE (live)
+ *   BRIDGE_URL     optional: another bridge address, e.g. a PR's preview (https://pr-<n>-justfollow…/beta/api/bridge)
+ *
+ * JY's private Trips sheet stays where JY adds and edits trips by hand: each time the trip list is read (at most once a
+ * minute) its rows are copied into D1 (sync), and the trips are then read from D1. PINs are stored in D1 sealed, never
+ * in plain text. The sheets themselves are left as they were, as a read-only backup.
+ */
+var D1_TABS = ['People', 'Members', 'Sessions', 'Trip settings', 'Join requests', 'Trips', 'Passkeys', 'Codes'];
+var D1_COPY_TABS = ['People', 'Members', 'Sessions', 'Trip settings', 'Join requests', 'Trips', 'Passkeys'];
+var D1_CHUNK = 200;
+var D1_CHUNK_BYTES = 1000000;
+var D1_ON_ = null;
+
+/** Whether this project keeps sign-in, trips and members in D1 (DATA_STORE = d1). Read once per request. */
+function d1On_() {
+  if (D1_ON_ === null) D1_ON_ = String(PropertiesService.getScriptProperties().getProperty('DATA_STORE') || '').trim().toLowerCase() === 'd1';
+  return D1_ON_;
+}
+
+/** Whether a Members sheet tab lives in D1 on this project. */
+function d1Tab_(tab) {
+  return d1On_() && D1_TABS.indexOf(tab) > -1;
+}
+
+/** The bridge address: BRIDGE_URL if set (only justfollow.app or the Worker's own workers.dev addresses), else the stage's own. */
+function bridgeUrl_() {
+  var u = String(PropertiesService.getScriptProperties().getProperty('BRIDGE_URL') || '').trim();
+  if (u) {
+    // the secret goes with every call, so it is only ever sent to the Worker
+    if (!/^https:\/\/(justfollow\.app|(pr-\d+-)?justfollow\.jaywhyleeong\.workers\.dev)\/(beta\/)?api\/bridge$/.test(u)) throw new Error('bridgeurl');
+    return u;
+  }
+  return 'https://justfollow.app/' + (isTest_() ? 'beta/' : '') + 'api/bridge';
+}
+
+/** One bridge call: {op, ...body} → the answer's fields. Throws 'd1 <error>' when D1 says no; one retry if it can't be reached. */
+function bridge_(op, body) {
+  var secret = String(PropertiesService.getScriptProperties().getProperty('BRIDGE_SECRET') || '');
+  if (secret.length < 32) throw new Error('d1 nosecret');
+  var url = bridgeUrl_(), payload = JSON.stringify(Object.assign({ op: op }, body || {}));
+  // only reads are tried again: a write that timed out may already be in D1, and sending it twice would add it twice
+  var tries = /^(rows|many|counts)$/.test(op) ? 2 : 1;
+  var res = null, code = 0;
+  for (var i = 0; i < tries; i++) {
+    if (i) Utilities.sleep(300);
+    try {
+      res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: payload,
+        headers: { Authorization: 'Bearer ' + secret }, muteHttpExceptions: true, followRedirects: false });
+      code = res.getResponseCode();
+      if (code < 500) break;
+    } catch (err) {
+      if (i === tries - 1) throw new Error('d1 unreachable: ' + err.message);
+    }
+  }
+  var j = null;
+  try { j = JSON.parse(res.getContentText()); } catch (err) { j = null; }
+  if (!j || j.ok !== true) throw new Error('d1 ' + (j && j.error || ('http ' + code)) + (j && j.ref ? ' ' + j.ref : ''));
+  return j;
+}
+
+/** Rows of a D1 tab, shaped like membersRows_ gives them. where: {Header: value} to read only matching rows. */
+function d1Rows_(tab, where) {
+  return bridge_('rows', where ? { tab: tab, where: where } : { tab: tab }).rows || [];
+}
+
+/** {tab: rows} for several D1 tabs in one call. */
+function d1Many_(tabs) {
+  return tabs.length ? bridge_('many', { tabs: tabs }).tabs || {} : {};
+}
+
+function d1Append_(tab, objs) {
+  return objs.length ? bridge_('append', { tab: tab, rows: objs }).ids || [] : [];
+}
+
+function d1Update_(tab, rowId, obj) {
+  bridge_('update', { tab: tab, row: rowId, values: obj });
+}
+
+/** Deletes rows of a removable tab (Sessions, Codes) by their _row. */
+function d1Remove_(tab, rowIds) {
+  var n = 0;
+  for (var i = 0; i < rowIds.length; i += 500) n += bridge_('remove', { tab: tab, rows: rowIds.slice(i, i + 500) }).removed || 0;
+  return n;
+}
+
+/**
+ * Rows of tab whose columns equal where's values: in D1 only those rows are read; on the sheet, the whole tab is read
+ * and filtered (as before). Used where one row is wanted from a tab that grows, like Sessions.
+ */
+function membersFind_(tab, where) {
+  if (d1Tab_(tab)) return d1Rows_(tab, where);
+  return membersRows_(tab).filter(function (r) {
+    return Object.keys(where).every(function (k) { return String(r[k]) === String(where[k]); });
+  });
+}
+
+/* ---------- the trip list ---------- */
+
+/** Sheet values (header row first) → one object per row keyed by header, as the bridge takes them. */
+function valuesToObjects_(values) {
+  return rowsFromValues_(values).map(function (o) { delete o._row; return o; });
+}
+
+/** Objects keyed by header → sheet-like values (header row first), so tripsFromValues_ reads them like a sheet. */
+function objectsToValues_(objs) {
+  var head = [];
+  objs.forEach(function (o) { Object.keys(o).forEach(function (k) { if (k !== '_row' && head.indexOf(k) < 0) head.push(k); }); });
+  return [head].concat(objs.map(function (o) { return head.map(function (h) { return o[h] == null ? '' : o[h]; }); }));
+}
+
+/**
+ * The Trips sheet's rows as sync sends them: every row with its key filled in the way tripsFromValues_ makes one
+ * (start + name) when the Key cell is blank. Rows that can't have a key are left out.
+ */
+var TRIP_HEADERS_ = { key: 'Key', name: 'Name', trip: 'Name', start: 'Start', end: 'End', doc: 'Doc', itinerary: 'Doc',
+  sheet: 'Sheet', expenses: 'Sheet', pin: 'PIN', tz: 'Time zone', timezone: 'Time zone', place: 'Place',
+  organiseremail: 'Organiser email', organizeremail: 'Organiser email', organiser: 'Organiser email', organizer: 'Organiser email',
+  status: 'Status', folder: 'Folder', notes: 'Notes', created: 'Created' };
+function sheetTripRows_(values) {
+  values = values || [];
+  var head = (values[0] || []).map(String);
+  // headers renamed to the names D1 knows, matched like tripsFromValues_ does (a "Pin" header is still the PIN, sealed)
+  var names = head.map(function (h, i) {
+    var c = TRIP_HEADERS_[h.toLowerCase().replace(/[^a-z]/g, '')];
+    return c && head.slice(0, i).every(function (x) { return TRIP_HEADERS_[x.toLowerCase().replace(/[^a-z]/g, '')] !== c; }) ? c : h;
+  });
+  var byKey = {}, order = [];
+  values.slice(1).forEach(function (r) {
+    var o = {};
+    names.forEach(function (h, j) { if (h !== '') o[h] = r[j] == null ? '' : r[j]; });
+    var k = String(o.Key == null ? '' : o.Key).trim(), n = String(o.Name == null ? '' : o.Name).trim(), s = cellDate_(o.Start == null ? '' : o.Start);
+    if (!k && n && s) k = s.slice(2, 7) + '-' + n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!k) return;
+    o.Key = k;
+    // a key on several rows: the last one the app can open wins, as when getTrips_ read the sheet itself
+    var ok = tripsFromValues_([names, names.map(function (h) { return o[h]; })], false).length > 0;
+    if (!byKey[k]) order.push(k);
+    if (!byKey[k] || ok || !byKey[k].ok) byKey[k] = { row: o, ok: ok };
+  });
+  return order.map(function (k) { return byKey[k].row; });
+}
+
+/**
+ * The trip list from D1 (getTrips_ with DATA_STORE = d1): JY's Trips sheet is read and copied in first (sync), then
+ * the sheet trips, the app's own trips and the Trip settings come from D1. {sheet: values, app: values, settings: rows,
+ * sheetOk}. If the sheet can't be read, the trips already in D1 are used.
+ */
+function d1TripSources_(sheetId) {
+  var sheetOk = true;
+  if (sheetId) {
+    try {
+      var res = Sheets.Spreadsheets.Values.get(sheetId, 'Trips!A1:Z', { valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
+      bridge_('sync', { tab: 'Trips sheet', rows: sheetTripRows_(res.values || []) });
+    } catch (err) {
+      if (/^d1 /.test(err.message)) throw err;
+      sheetOk = false;
+      console.error('Trips sheet unreadable (using the trips already in D1): ' + err.message);
+    }
+  }
+  var got = d1Many_(['Trips sheet', 'Trips', 'Trip settings']);
+  var sheetRows = (got['Trips sheet'] || []).filter(function (r) { return String(r.Status || '') !== 'Removed'; })
+    .map(function (r) { var o = Object.assign({}, r); delete o.Status; return o; });
+  return { sheet: objectsToValues_(sheetRows), app: objectsToValues_(got['Trips'] || []), settings: got['Trip settings'] || [], sheetOk: sheetOk };
+}
+
+/* ---------- sign-in codes ---------- */
+
+/** The email's code {h, tries, exp, row} or null (D1 Codes tab, or the script cache without D1). */
+function codeGet_(email) {
+  if (!d1On_()) {
+    try { return JSON.parse(CacheService.getScriptCache().get(codeKey_(email)) || 'null'); } catch (err) { return null; }
+  }
+  var rows = d1Rows_('Codes', { 'Email hash': emailHash_(email) });
+  var r = rows[rows.length - 1];
+  return r ? { h: String(r['Code hash']), tries: Number(r.Tries) || 0, exp: Number(r.Expires) || 0, row: r._row } : null;
+}
+
+/** Saves a new code for the email (any earlier one goes). */
+function codePut_(email, c) {
+  if (!d1On_()) {
+    CacheService.getScriptCache().put(codeKey_(email), JSON.stringify({ h: c.h, tries: c.tries, exp: c.exp }), Math.max(1, Math.floor((c.exp - Date.now()) / 1000)));
+    return;
+  }
+  var old = d1Rows_('Codes', { 'Email hash': emailHash_(email) }).map(function (r) { return r._row; });
+  d1Append_('Codes', [{ 'Email hash': emailHash_(email), 'Code hash': c.h, 'Tries': c.tries, 'Expires': c.exp }]);
+  if (old.length) d1Remove_('Codes', old);
+}
+
+/** Records one more try on the code. */
+function codeTried_(email, c) {
+  if (!d1On_()) { codePut_(email, c); return; }
+  d1Update_('Codes', c.row, { 'Tries': c.tries });
+}
+
+/** Throws the email's code away (used, expired or out of tries). */
+function codeDrop_(email) {
+  if (!d1On_()) { CacheService.getScriptCache().remove(codeKey_(email)); return; }
+  var old = d1Rows_('Codes', { 'Email hash': emailHash_(email) }).map(function (r) { return r._row; });
+  if (old.length) d1Remove_('Codes', old);
+}
+
+/* ---------- the one-time copy (run from the editor) ---------- */
+
+/** Rows of a Members sheet tab read from the sheet itself, whatever DATA_STORE says (for the copy and its check). */
+function sheetTabRows_(tab) {
+  var id = membersId_(false);
+  if (!id) return [];
+  try {
+    return rowsFromValues_(Sheets.Spreadsheets.Values.get(id, "'" + tab + "'!A1:Z", { valueRenderOption: 'UNFORMATTED_VALUE' }).values);
+  } catch (err) {
+    if (/Unable to parse range/i.test(err.message)) return [];  // the tab was never made
+    throw err;
+  }
+}
+
+/** JY's Trips sheet rows, as sync sends them. */
+function sheetTripsRowsForCopy_() {
+  var sheetId = PropertiesService.getScriptProperties().getProperty('TRIPS_SHEET') || TRIPS_SHEET_ID;
+  if (!sheetId) return [];
+  var res = Sheets.Spreadsheets.Values.get(sheetId, 'Trips!A1:Z', { valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER' });
+  return sheetTripRows_(res.values || []);
+}
+
+/**
+ * Run from the editor, once per project, before setting DATA_STORE = d1: copies the Members sheet tabs that move
+ * (D1_COPY_TABS) and JY's Trips sheet into D1. Only reads the sheets; never changes them. Refuses if D1 already has
+ * rows for a tab: copyToD1Again replaces them (a dry run again, or a copy that stopped halfway), and only runs while
+ * DATA_STORE isn't d1. Then run checkD1Copy.
+ */
+function copyToD1() { return copyToD1_(false); }
+function copyToD1Again() {
+  // replaces what D1 has for these tabs: a dry run again on test, or a copy that stopped halfway before the live switch
+  if (d1On_()) throw new Error('copyToD1Again replaces what is in D1: only before DATA_STORE = d1 (delete it first, and only if nothing has been written to D1 since)');
+  return copyToD1_(true);
+}
+function copyToD1_(replace) {
+  var done = {};
+  D1_COPY_TABS.forEach(function (tab) {
+    var rows = sheetTabRows_(tab).map(function (r) { var o = Object.assign({}, r); delete o._row; delete o['']; return o; });
+    // a blank row in the sheet (every cell empty) isn't copied
+    rows = rows.filter(function (o) { return Object.keys(o).some(function (k) { return String(o[k]) !== ''; }); });
+    if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
+    // chunks of at most D1_CHUNK rows and about 1 MB (Trip settings holds trip pictures of up to 45,000 characters)
+    var chunk = [], size = 0, first = true;
+    var send = function () {
+      bridge_('import', { tab: tab, rows: chunk, first: first, replace: replace, confirm: replace ? 'replace before switch' : '' });
+      first = false; chunk = []; size = 0;
+    };
+    rows.forEach(function (o) {
+      var n = JSON.stringify(o).length;
+      if (chunk.length && (chunk.length >= D1_CHUNK || size + n > D1_CHUNK_BYTES)) send();
+      chunk.push(o); size += n;
+    });
+    if (chunk.length || first) send();
+    done[tab] = rows.length;
+  });
+  var trips = sheetTripsRowsForCopy_();
+  // a dry run again: the sheet trips are replaced first, then synced as usual
+  if (replace) bridge_('import', { tab: 'Trips sheet', rows: [], first: true, replace: true, confirm: 'replace before switch' });
+  var s = bridge_('sync', { tab: 'Trips sheet', rows: trips });
+  done['Trips sheet'] = trips.length + ' (' + s.added + ' added, ' + s.changed + ' changed)';
+  Logger.log('Copied to D1: %s', JSON.stringify(done));
+  return done;
+}
+
+/**
+ * Run from the editor after copyToD1: reads every tab back from D1 and compares it, row by row and cell by cell, with
+ * the sheet (and JY's Trips sheet). Logs each difference; throws if any. Safe to run any time: it only reads.
+ */
+function checkD1Copy() {
+  var problems = [];
+  function same(a, b) { return String(a == null ? '' : a) === String(b == null ? '' : b); }
+  function compare(tab, sheetRows, d1rows) {
+    if (sheetRows.length !== d1rows.length) problems.push(tab + ': ' + sheetRows.length + ' rows on the sheet, ' + d1rows.length + ' in D1');
+    sheetRows.slice(0, d1rows.length).forEach(function (r, i) {
+      Object.keys(r).forEach(function (h) {
+        if (h === '_row' || h === '') return;
+        if (!same(r[h], d1rows[i][h])) problems.push(tab + ' row ' + (i + 2) + ' ' + h + ': sheet "' + String(r[h]).slice(0, 40) + '", D1 "' + String(d1rows[i][h]).slice(0, 40) + '"');
+      });
+    });
+  }
+  D1_COPY_TABS.forEach(function (tab) {
+    var rows = sheetTabRows_(tab).filter(function (o) { return Object.keys(o).some(function (k) { return k !== '_row' && String(o[k]) !== ''; }); });
+    if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
+    compare(tab, rows, d1Rows_(tab));
+  });
+  var trips = sheetTripsRowsForCopy_();
+  var d1trips = d1Rows_('Trips sheet').filter(function (r) { return String(r.Status || '') !== 'Removed'; });
+  var byKey = {};
+  d1trips.forEach(function (r) { byKey[r.Key] = r; });
+  compare('Trips sheet', trips, trips.map(function (o) { return byKey[o.Key] || {}; }));
+  if (d1trips.length !== trips.length) problems.push('Trips sheet: ' + trips.length + ' trips on the sheet, ' + d1trips.length + ' in D1');
+  problems.slice(0, 50).forEach(function (p) { Logger.log('DIFFERENT %s', p); });
+  Logger.log(problems.length ? '%s difference(s): fix them before DATA_STORE = d1' : 'D1 matches the sheets (%s)', problems.length || JSON.stringify(bridge_('counts').counts));
+  if (problems.length) throw new Error('checkD1Copy: ' + problems.length + ' difference(s)');
+  return true;
+}

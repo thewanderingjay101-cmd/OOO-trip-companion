@@ -47,6 +47,8 @@ jobs:
         run: npm run typecheck
       - name: Worker API test (/beta/api and /api, D1 with the real migrations, task 60)
         run: node tests/api_test.mjs
+      - name: D1 bridge test (sign-in, trips and members in D1, PINs sealed, task 61)
+        run: node tests/bridge_test.mjs
       - name: Ops portal writes test (owners, closing, replies, fixes, Audit on D1, task 67)
         run: node tests/ops_test.mjs
       - name: Sign-in self-fix parity (SelfFix.js matches shared/selffix.ts, task 67)

@@ -113,7 +113,7 @@ function membersReady_(id) {
  */
 var MEMBERS_MEMO_ = {};
 function membersMemoClear_(tab) {
-  if (tab) delete MEMBERS_MEMO_[tab]; else MEMBERS_MEMO_ = {};
+  if (tab) delete MEMBERS_MEMO_[tab]; else { MEMBERS_MEMO_ = {}; D1_ON_ = null; }
 }
 
 /** Values from the sheet (header row first) as objects keyed by header name, each with its sheet row number in _row. */
@@ -134,6 +134,8 @@ function memoRows_(tab) {
 
 /** Rows of a tab as objects keyed by header name, each with its sheet row number in _row. */
 function membersRows_(tab) {
+  // sign-in, trips, members and people: in D1 when DATA_STORE = d1 (Store.js)
+  if (!MEMBERS_MEMO_.hasOwnProperty(tab) && d1Tab_(tab)) MEMBERS_MEMO_[tab] = d1Rows_(tab);
   if (!MEMBERS_MEMO_.hasOwnProperty(tab)) {
     var id = membersId_(true);
     membersReady_(id);
@@ -149,6 +151,12 @@ function membersRows_(tab) {
  */
 function membersRowsMany_(tabs) {
   var need = tabs.filter(function (t) { return !MEMBERS_MEMO_.hasOwnProperty(t); });
+  var inD1 = need.filter(d1Tab_);
+  if (inD1.length) {
+    var got = d1Many_(inD1);
+    inD1.forEach(function (t) { MEMBERS_MEMO_[t] = got[t] || []; });
+    need = need.filter(function (t) { return inD1.indexOf(t) < 0; });
+  }
   if (need.length) {
     var id = membersId_(true);
     membersReady_(id);
@@ -180,6 +188,7 @@ function membersAppend_(tab, obj) {
 /** Appends several rows to a tab in one call, placing values by header name. */
 function membersAppendRows_(tab, objs) {
   if (!objs.length) return;
+  if (d1Tab_(tab)) { membersMemoClear_(tab); d1Append_(tab, objs); return; }
   var id = membersId_(true);
   membersReady_(id);
   var head = membersHead_(id, tab);
@@ -190,6 +199,7 @@ function membersAppendRows_(tab, objs) {
 
 /** Writes some named cells of one existing row (only those cells). */
 function membersUpdate_(tab, rowNum, obj) {
+  if (d1Tab_(tab)) { membersMemoClear_(tab); d1Update_(tab, rowNum, obj); return; }
   var id = membersId_(true);
   var head = membersHead_(id, tab);
   membersMemoClear_(tab);
@@ -283,7 +293,7 @@ function checkSession_(token) {
   if (hit === 'none') return null;
   if (hit) { try { s = JSON.parse(hit); } catch (err) { s = null; } }
   if (!s) {
-    var row = membersRows_('Sessions').filter(function (r) { return r['Token hash'] === h; })[0];
+    var row = membersFind_('Sessions', { 'Token hash': h })[0];
     s = row ? { email: normEmail_(row.Email), expires: String(row.Expires) } : null;
     cache.put('sess-' + h, s ? JSON.stringify(s) : 'none', SESSION_CACHE_SECONDS);
   }
@@ -295,8 +305,8 @@ function checkSession_(token) {
 function endSession_(token) {
   var h = tokenHash_(token);
   withScriptLock_(function () {
-    membersRows_('Sessions').forEach(function (r) {
-      if (r['Token hash'] === h) membersUpdate_('Sessions', r._row, { 'Expires': new Date().toISOString() });
+    membersFind_('Sessions', { 'Token hash': h }).forEach(function (r) {
+      membersUpdate_('Sessions', r._row, { 'Expires': new Date().toISOString() });
     });
   });
   CacheService.getScriptCache().put('sess-' + h, 'none', SESSION_CACHE_SECONDS);
@@ -344,6 +354,15 @@ function pruneSessions_() {
       return r['Token hash'] && isFinite(t) && t < cutoff;
     }).map(function (r) { return r._row; }).slice(0, SESSION_PRUNE_MAX);
     if (!rows.length) return 0;
+    if (d1Tab_('Sessions')) {
+      membersMemoClear_('Sessions');
+      // sign-in codes nobody typed (D1 keeps them; the cache used to drop them after 10 minutes)
+      try {
+        var old = d1Rows_('Codes').filter(function (c) { return !(Number(c.Expires) > Date.now()); }).map(function (c) { return c._row; });
+        if (old.length) d1Remove_('Codes', old);
+      } catch (err) { console.error('prune codes: ' + err.message); }
+      return d1Remove_('Sessions', rows);
+    }
     var id = membersId_(true);
     var tab = (Sheets.Spreadsheets.get(id, { fields: 'sheets.properties' }).sheets || [])
       .filter(function (s) { return s.properties.title === 'Sessions'; })[0];
