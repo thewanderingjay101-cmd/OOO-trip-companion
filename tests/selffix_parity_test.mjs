@@ -32,6 +32,8 @@ Object.assign(gs, {
   membersRows_: (tab) => tab === 'Members' ? [{ Trip: 'a', Email: 'mei.tan@company.com' }, { Trip: 'b', Email: 'sam.lee@company.com' }, { Trip: 'b', Email: 'gone@company.com', Status: 'Removed' }] : [],
   CacheService: { getScriptCache: () => ({ get: (k) => cache[k] || null }) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null }) },
+  // Store.js: the pause as kept before task 62's switch (a LOCK_<key> script property)
+  lockoutUntil_: (k) => { const u = Number(props['LOCK_' + k] || 0); return u > Date.now() ? u : 0; },
 });
 const help = (e, t) => JSON.parse(gs.signinHelp(e, t));
 check(help('mei.t@company.com', 'a').near === 'mei.…@company.com', 'invite hint for the trip named');

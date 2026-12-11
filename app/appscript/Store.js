@@ -1,5 +1,6 @@
 /**
- * Where sign-in, trips, members and people are kept (backend move 2, task 61, 11 Dec 2026).
+ * Where sign-in, trips, members and people are kept (backend move 2, task 61, 11 Dec 2026), and since backend move 3
+ * (task 62, 11 Dec 2026) credits, questions, votes, saves, feedback and the PIN lockouts.
  *
  * With script property DATA_STORE = d1, the Members sheet tabs in D1_TABS and the trip list are read and written in
  * Cloudflare D1, through the Worker's bridge (worker/src/bridge.ts), instead of the sheets. Everything else in this
@@ -9,6 +10,8 @@
  *
  * Script properties (set by hand, per project):
  *   DATA_STORE     d1 to use D1 (only after copyToD1 and checkD1Copy have run on that project)
+ *   DATA_STORE_CREDITS  d1 to keep the D1_CREDIT_TABS in D1 too (task 62; only with DATA_STORE = d1, and only after
+ *                  copyToD1 and checkD1Copy have run for them)
  *   BRIDGE_SECRET  the same value as the Worker secret BRIDGE_SECRET_TEST (test project) or BRIDGE_SECRET_LIVE (live)
  *   BRIDGE_URL     optional: another bridge address, e.g. a PR's preview (https://pr-<n>-justfollow…/beta/api/bridge)
  *
@@ -18,9 +21,13 @@
  */
 var D1_TABS = ['People', 'Members', 'Sessions', 'Trip settings', 'Join requests', 'Trips', 'Passkeys', 'Codes'];
 var D1_COPY_TABS = ['People', 'Members', 'Sessions', 'Trip settings', 'Join requests', 'Trips', 'Passkeys'];
+// task 62 (backend move 3): credits, questions, votes, saves, feedback and the PIN lockouts, behind DATA_STORE_CREDITS
+var D1_CREDIT_TABS = ['Credit log', 'Prices', 'Runs', 'Questions', 'Feedback', 'Votes', 'Ballots', 'Saves', 'Profiles', 'Lockouts'];
+var D1_CREDIT_COPY_TABS = ['Credit log', 'Prices', 'Runs', 'Questions', 'Feedback', 'Votes', 'Ballots', 'Saves', 'Profiles'];
 var D1_CHUNK = 200;
 var D1_CHUNK_BYTES = 1000000;
 var D1_ON_ = null;
+var D1_CREDITS_ON_ = null;
 
 /** Whether this project keeps sign-in, trips and members in D1 (DATA_STORE = d1). Read once per request. */
 function d1On_() {
@@ -28,9 +35,29 @@ function d1On_() {
   return D1_ON_;
 }
 
+/**
+ * Whether this project also keeps credits, questions, votes, saves, feedback and the PIN lockouts in D1 (task 62):
+ * DATA_STORE_CREDITS = d1, and only together with DATA_STORE = d1 (the sign-in move comes first). Read once per request.
+ */
+function d1CreditsOn_() {
+  if (D1_CREDITS_ON_ === null) D1_CREDITS_ON_ = d1On_() && String(PropertiesService.getScriptProperties().getProperty('DATA_STORE_CREDITS') || '').trim().toLowerCase() === 'd1';
+  return D1_CREDITS_ON_;
+}
+
+/**
+ * The moves, in order: which switch turns each on, which tabs then live in D1, and which of them the one-time copy
+ * takes from the Members sheet. copyToD1, copyToD1Again and checkD1Copy work on the moves not switched on yet.
+ */
+function d1Moves_() {
+  return [
+    { name: 'sign-in', prop: 'DATA_STORE', on: d1On_(), copy: D1_COPY_TABS, tripsSheet: true },
+    { name: 'credits', prop: 'DATA_STORE_CREDITS', on: d1CreditsOn_(), copy: D1_CREDIT_COPY_TABS, lockouts: true }
+  ];
+}
+
 /** Whether a Members sheet tab lives in D1 on this project. */
 function d1Tab_(tab) {
-  return d1On_() && D1_TABS.indexOf(tab) > -1;
+  return (d1On_() && D1_TABS.indexOf(tab) > -1) || (d1CreditsOn_() && D1_CREDIT_TABS.indexOf(tab) > -1);
 }
 
 /** The bridge address: BRIDGE_URL if set (only justfollow.app or the Worker's own workers.dev addresses), else the stage's own. */
@@ -233,50 +260,68 @@ function sheetTripsRowsForCopy_() {
 }
 
 /**
- * Run from the editor, once per project, before setting DATA_STORE = d1: copies the Members sheet tabs that move
- * (D1_COPY_TABS) and JY's Trips sheet into D1. Only reads the sheets; never changes them. Refuses if D1 already has
- * rows for a tab: copyToD1Again replaces them (a dry run again, or a copy that stopped halfway), and only runs while
- * DATA_STORE isn't d1. Then run checkD1Copy.
+ * Run from the editor, once per project, before switching a move on: copies the Members sheet tabs of every move that
+ * isn't switched on yet (d1Moves_: the sign-in tabs and JY's Trips sheet before DATA_STORE = d1, the credit tabs and
+ * any PIN-entry pause before DATA_STORE_CREDITS = d1) into D1. Only reads the sheets; never changes them. Refuses if D1
+ * already has rows for a tab: copyToD1Again replaces them (a dry run again, or a copy that stopped halfway), and only
+ * for moves not switched on yet. Then run checkD1Copy.
  */
 function copyToD1() { return copyToD1_(false); }
 function copyToD1Again() {
   // replaces what D1 has for these tabs: a dry run again on test, or a copy that stopped halfway before the live switch
-  if (d1On_()) throw new Error('copyToD1Again replaces what is in D1: only before DATA_STORE = d1 (delete it first, and only if nothing has been written to D1 since)');
+  if (!d1Moves_().some(function (m) { return !m.on; })) throw new Error('copyToD1Again replaces what is in D1: only before DATA_STORE = d1 / DATA_STORE_CREDITS = d1 (delete it first, and only if nothing has been written to D1 since)');
   return copyToD1_(true);
 }
 function copyToD1_(replace) {
+  var moves = d1Moves_().filter(function (m) { return !m.on; });
+  if (!moves.length) throw new Error('copyToD1: every move is already switched on (DATA_STORE and DATA_STORE_CREDITS are d1); nothing to copy');
   var done = {};
-  D1_COPY_TABS.forEach(function (tab) {
-    var rows = sheetTabRows_(tab).map(function (r) { var o = Object.assign({}, r); delete o._row; delete o['']; return o; });
-    // a blank row in the sheet (every cell empty) isn't copied
-    rows = rows.filter(function (o) { return Object.keys(o).some(function (k) { return String(o[k]) !== ''; }); });
-    if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
-    // chunks of at most D1_CHUNK rows and about 1 MB (Trip settings holds trip pictures of up to 45,000 characters)
-    var chunk = [], size = 0, first = true;
-    var send = function () {
-      bridge_('import', { tab: tab, rows: chunk, first: first, replace: replace, confirm: replace ? 'replace before switch' : '' });
-      first = false; chunk = []; size = 0;
-    };
-    rows.forEach(function (o) {
-      var n = JSON.stringify(o).length;
-      if (chunk.length && (chunk.length >= D1_CHUNK || size + n > D1_CHUNK_BYTES)) send();
-      chunk.push(o); size += n;
+  moves.forEach(function (m) {
+    m.copy.forEach(function (tab) {
+      var rows = sheetTabRows_(tab).map(function (r) { var o = Object.assign({}, r); delete o._row; delete o['']; return o; });
+      // a blank row in the sheet (every cell empty) isn't copied
+      rows = rows.filter(function (o) { return Object.keys(o).some(function (k) { return String(o[k]) !== ''; }); });
+      if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
+      d1Import_(tab, rows, replace);
+      done[tab] = rows.length;
     });
-    if (chunk.length || first) send();
-    done[tab] = rows.length;
+    if (m.tripsSheet) {
+      var trips = sheetTripsRowsForCopy_();
+      // a dry run again: the sheet trips are replaced first, then synced as usual
+      if (replace) bridge_('import', { tab: 'Trips sheet', rows: [], first: true, replace: true, confirm: 'replace before switch' });
+      var s = bridge_('sync', { tab: 'Trips sheet', rows: trips });
+      done['Trips sheet'] = trips.length + ' (' + s.added + ' added, ' + s.changed + ' changed)';
+    }
+    if (m.lockouts) {
+      // PIN-entry pauses running now (LOCK_<key> script properties) carry over, so a pause doesn't end at the switch
+      var locks = propLockouts_().map(function (l) { return { 'Key': l.key, 'Until': l.until, 'Created': nowText_() }; });
+      d1Import_('Lockouts', locks, replace);
+      done.Lockouts = locks.length;
+    }
   });
-  var trips = sheetTripsRowsForCopy_();
-  // a dry run again: the sheet trips are replaced first, then synced as usual
-  if (replace) bridge_('import', { tab: 'Trips sheet', rows: [], first: true, replace: true, confirm: 'replace before switch' });
-  var s = bridge_('sync', { tab: 'Trips sheet', rows: trips });
-  done['Trips sheet'] = trips.length + ' (' + s.added + ' added, ' + s.changed + ' changed)';
   Logger.log('Copied to D1: %s', JSON.stringify(done));
   return done;
 }
 
+/** Sends one tab's rows to D1 in chunks of at most D1_CHUNK rows and about 1 MB (Trip settings holds trip pictures). */
+function d1Import_(tab, rows, replace) {
+  var chunk = [], size = 0, first = true;
+  var send = function () {
+    bridge_('import', { tab: tab, rows: chunk, first: first, replace: replace, confirm: replace ? 'replace before switch' : '' });
+    first = false; chunk = []; size = 0;
+  };
+  rows.forEach(function (o) {
+    var n = JSON.stringify(o).length;
+    if (chunk.length && (chunk.length >= D1_CHUNK || size + n > D1_CHUNK_BYTES)) send();
+    chunk.push(o); size += n;
+  });
+  if (chunk.length || first) send();
+}
+
 /**
- * Run from the editor after copyToD1: reads every tab back from D1 and compares it, row by row and cell by cell, with
- * the sheet (and JY's Trips sheet). Logs each difference; throws if any. Safe to run any time: it only reads.
+ * Run from the editor after copyToD1: reads every tab of the moves not switched on yet back from D1 and compares it,
+ * row by row and cell by cell, with the sheet; JY's Trips sheet is always compared (it is kept in step by sync). Logs
+ * each difference; throws if any. Safe to run any time: it only reads.
  */
 function checkD1Copy() {
   var problems = [];
@@ -290,10 +335,17 @@ function checkD1Copy() {
       });
     });
   }
-  D1_COPY_TABS.forEach(function (tab) {
-    var rows = sheetTabRows_(tab).filter(function (o) { return Object.keys(o).some(function (k) { return k !== '_row' && String(o[k]) !== ''; }); });
-    if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
-    compare(tab, rows, d1Rows_(tab));
+  d1Moves_().filter(function (m) { return !m.on; }).forEach(function (m) {
+    m.copy.forEach(function (tab) {
+      var rows = sheetTabRows_(tab).filter(function (o) { return Object.keys(o).some(function (k) { return k !== '_row' && String(o[k]) !== ''; }); });
+      if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
+      compare(tab, rows, d1Rows_(tab));
+    });
+    if (m.lockouts) {
+      var have = {};
+      d1Rows_('Lockouts').forEach(function (r) { have[String(r.Key)] = Number(r.Until) || 0; });
+      propLockouts_().forEach(function (l) { if (have[l.key] !== l.until) problems.push('Lockouts: ' + l.key + ' is paused until ' + l.until + ', D1 has ' + (have[l.key] || 'nothing')); });
+    }
   });
   var trips = sheetTripsRowsForCopy_();
   var d1trips = d1Rows_('Trips sheet').filter(function (r) { return String(r.Status || '') !== 'Removed'; });
@@ -302,7 +354,65 @@ function checkD1Copy() {
   compare('Trips sheet', trips, trips.map(function (o) { return byKey[o.Key] || {}; }));
   if (d1trips.length !== trips.length) problems.push('Trips sheet: ' + trips.length + ' trips on the sheet, ' + d1trips.length + ' in D1');
   problems.slice(0, 50).forEach(function (p) { Logger.log('DIFFERENT %s', p); });
-  Logger.log(problems.length ? '%s difference(s): fix them before DATA_STORE = d1' : 'D1 matches the sheets (%s)', problems.length || JSON.stringify(bridge_('counts').counts));
+  Logger.log(problems.length ? '%s difference(s): fix them before switching on' : 'D1 matches the sheets (%s)', problems.length || JSON.stringify(bridge_('counts').counts));
   if (problems.length) throw new Error('checkD1Copy: ' + problems.length + ' difference(s)');
   return true;
+}
+
+/* ---------- PIN-entry pauses (task 62) ---------- */
+
+/** The pauses kept as LOCK_<key> script properties (before DATA_STORE_CREDITS = d1) that haven't ended: [{key, until}]. */
+function propLockouts_() {
+  var props = PropertiesService.getScriptProperties().getProperties(), now = Date.now(), out = [];
+  Object.keys(props).forEach(function (k) {
+    var m = /^LOCK_(.+)$/.exec(k), until = Number(props[k]) || 0;
+    if (m && until > now) out.push({ key: m[1], until: until });
+  });
+  return out;
+}
+
+/** When the long pause on a wrong-try counter ends (ms), or 0. An ended one is cleared. D1 Lockouts or LOCK_<key>. */
+function lockoutUntil_(key) {
+  var now = Date.now();
+  if (!d1CreditsOn_()) {
+    var props = PropertiesService.getScriptProperties(), until = Number(props.getProperty('LOCK_' + key) || 0);
+    if (until && !(until > now)) { try { props.deleteProperty('LOCK_' + key); } catch (err) { /* cleared next time */ } }
+    return until > now ? until : 0;
+  }
+  var rows = d1Rows_('Lockouts', { 'Key': key }), best = 0, ended = [];
+  rows.forEach(function (r) { var u = Number(r.Until) || 0; if (u > now) best = Math.max(best, u); else ended.push(r._row); });
+  if (ended.length) { try { d1Remove_('Lockouts', ended); } catch (err) { /* cleared next time */ } }
+  return best;
+}
+
+/** Starts a long pause on a wrong-try counter until the given time (ms). */
+function lockoutSet_(key, until) {
+  if (!d1CreditsOn_()) { PropertiesService.getScriptProperties().setProperty('LOCK_' + key, String(until)); return; }
+  d1Append_('Lockouts', [{ 'Key': key, 'Until': until, 'Created': nowText_() }]);
+}
+
+/** Every pause running now: [{key, until}] (for the Ops portal and the sign-in self-fix). */
+function lockoutsActive_() {
+  if (!d1CreditsOn_()) return propLockouts_();
+  var now = Date.now(), best = {};
+  d1Rows_('Lockouts').forEach(function (r) { var u = Number(r.Until) || 0; if (u > now && !(best[r.Key] >= u)) best[String(r.Key)] = u; });
+  return Object.keys(best).map(function (k) { return { key: k, until: best[k] }; });
+}
+
+/**
+ * Editor runner (admin job, task 62): lifts every PIN-entry pause running now, on whichever store this project uses,
+ * and logs which. Pauses end by themselves (24 hours for a trip, 6 for the plain link); this is for the rare case
+ * someone shouldn't wait. One pause by hand instead: D1 console, DELETE FROM lockouts WHERE lock_key = 'pin-fails-<trip key>';
+ */
+function clearLocks() {
+  var gone = lockoutsActive_();
+  if (d1CreditsOn_()) {
+    var ids = d1Rows_('Lockouts').map(function (r) { return r._row; });
+    if (ids.length) d1Remove_('Lockouts', ids);
+  } else {
+    var props = PropertiesService.getScriptProperties();
+    gone.forEach(function (l) { props.deleteProperty('LOCK_' + l.key); });
+  }
+  Logger.log(gone.length ? 'Lifted: %s' : 'No PIN-entry pause was running%s', gone.map(function (l) { return l.key + ' (until ' + new Date(l.until).toISOString() + ')'; }).join(', '));
+  return gone;
 }

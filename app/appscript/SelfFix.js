@@ -78,7 +78,7 @@ function codeLimitUntil_(email) {
 function pinLockUntil_(tripKey) {
   // the plain link's PIN box counts wrong tries under 'pin-fails-any' (openTrip), a trip's under its key
   var key = tripKey ? 'pin-fails-' + String(tripKey).slice(0, 64) : 'pin-fails-any', now = Date.now();
-  var long = Number(PropertiesService.getScriptProperties().getProperty('LOCK_' + key) || 0);
+  var long = lockoutUntil_(key);
   if (long > now) return { until: long, long: true };
   var v = String(CacheService.getScriptCache().get(key) || '').split('|');
   if ((Number(v[0]) || 0) >= MAX_FAILS && Number(v[1]) > now) return { until: Number(v[1]), long: false };

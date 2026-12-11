@@ -2681,8 +2681,10 @@ function tripsSheet(world, withOrganiser) {
   TS.push(['t-four', 'Trip Four', '2027-02-01', '2027-02-03', 'docid333333333333333333', 'sheetid33333333333333333', '4444', '', '', '', '']);
   check((w.ctx.getTrips_(true).find(t => t.key === 't-four') || {}).pin === '4444', 'a key on two rows: the row with a PIN opens, as before');
   check(w.ctx.checkD1Copy() === true, 'and checkD1Copy agrees with it');
-  threw = null; try { w.ctx.copyToD1Again(); } catch (e) { threw = e; }
-  check(threw && /only before DATA_STORE/.test(threw.message), 'once on D1, the copy can\'t be redone over it');
+  const signinRows = bridge.sql('SELECT (SELECT COUNT(*) FROM members) + (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM trips) AS n')[0].n;
+  const again = w.ctx.copyToD1Again();
+  check(!('Members' in again) && 'Credit log' in again && bridge.sql('SELECT (SELECT COUNT(*) FROM members) + (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM trips) AS n')[0].n === signinRows,
+    'once on D1, the copy can\'t be redone over the sign-in tabs (only the credit tabs, not switched on yet)');
   // the Trips sheet can't be read: the trips already in D1 still open
   const tsId = w.props.TRIPS_SHEET; w.props.TRIPS_SHEET = 'gone';
   check(w.ctx.getTrips_(true).some(t => t.key === 't-three'), 'Trips sheet unreadable: the trips in D1 are used');
@@ -2734,6 +2736,106 @@ function tripsSheet(world, withOrganiser) {
   w.props.BRIDGE_SECRET = 'x'.repeat(48);
   r = api('myTrips', [ev.token]);
   check(!r.ok && r.error === 'error' && r.ref, 'D1 unreachable or refusing: an error with a reference, never the old sheet data');
+  bridge.close();
+}
+
+// 16b. Backend move 3 (task 62, Store.js): credits, questions, votes, saves, feedback and the PIN lockouts in D1.
+// The test project already runs DATA_STORE = d1; this move has its own switch, DATA_STORE_CREDITS = d1.
+{
+  const { syncBridge } = require('./helpers/d1_bridge_sync.cjs');
+  const SECRET = 'c'.repeat(48);
+  const bridge = syncBridge({ BRIDGE_SECRET_TEST: SECRET, PIN_KEY_TEST: 'q'.repeat(64), LIVE_HOSTS: 'justfollow.app' });
+  const w = makeWorld({ APP_ENV: 'test', BRIDGE_SECRET: SECRET, ADMIN_EMAIL: 'admin@example.com' });
+  const plainFetch = w.ctx.UrlFetchApp.fetch;
+  w.ctx.UrlFetchApp = { fetch(url, o) { return /\/api\/bridge$/.test(url) ? bridge.fetch(url, o) : plainFetch(url, o); } };
+  tripsSheet(w, true);  // t-one (PIN 1111, organiser@example.com) and t-two (PIN 2222)
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [{ name: 'KA' }, { name: 'MW' }] } });
+  const put = (t, o) => M[t].push(M[t][0].map(h => (h in o ? o[h] : '')));
+  const now = new Date().toISOString(), later = new Date(Date.now() + 3 * 3600e3).toISOString();
+  put('Members', { Trip: 't-one', Email: 'ev@example.com', Role: 'Can edit', Name: 'KA', Status: 'Active' });
+  put('Members', { Trip: 't-ev', Email: 'ev@example.com', Role: 'Organiser', Name: 'KA', Status: 'Active' });
+  put('Members', { Trip: 't-one', Email: 'admin@example.com', Role: 'Can edit', Name: 'JY', Status: 'Active' });
+  // what the sheets hold before the switch: credits by hand and from runs, a run with its usage, an open vote, a save,
+  // a flag, a quiz profile, and a PIN-entry pause running now
+  put('Credit log', { Time: now, Email: 'ev@example.com', Change: '+50', Source: 'Gift', Reference: 'GIFT-JY-1', 'Lapses on': '2028-06-11', Note: 'Gift from Just Follow', By: 'Just Follow' });
+  put('Credit log', { Time: now, Email: 'ev@example.com', Change: -1, Source: 'Run', Reference: 'RUN-1', Trip: 't-one', 'Lapses on': '', By: 'ev@example.com' });
+  put('Runs', { Time: now, Run: 'RUN-1', Trip: 't-one', Email: 'ev@example.com', Rows: '3,4', Credits: 1, Status: 'Started', Session: 'https://claude.ai/code/session_a',
+    Model: 'claude-sonnet', Steps: 20, 'Cost (US$)': 2.5, 'Collected at': now });
+  put('Questions', { Time: now, Ask: 'ASK-1', Trip: 't-one', Email: 'ev@example.com', Name: 'KA', Row: '7', Credits: 0, Status: 'Started', Session: 'https://claude.ai/code/session_q', 'Cost (US$)': 0.02 });
+  w.ctx.votesReady_();
+  put('Votes', { Vote: 'V-1', Trip: 't-one', Question: 'Swap dinner to 8pm?', Options: '["Yes, do it","No, keep the plan"]', 'Created by': 'KA', Created: now, Closes: later, Status: 'Open', Result: '', 'Inbox row': 5 });
+  put('Ballots', { Vote: 'V-1', Name: 'KA', Choice: 0, Time: now });
+  put('Saves', { Email: 'ev@example.com', Trip: 't-one', 'Trip name': 'Trip One', 'Trip start': '2026-11-11', Kind: 'food', Name: 'Ramen Ya', City: 'Osaka', Country: 'Japan', From: 'Plan', Status: 'Active', Added: now });
+  put('Feedback', { Time: now, Ref: 'FB-1', Trip: 't-one', Email: 'ev@example.com', Name: 'KA', Row: 4, Kind: 'request', Request: 'Move lunch', Reply: 'Done', Status: 'Open' });
+  put('Profiles', { Email: 'ev@example.com', Answers: '{"pace":"slow"}', Type: 'Slow duck', Updated: now });
+  w.props['LOCK_pin-fails-t-two'] = String(Date.now() + 3600e3);
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x'), A = w.ctx.newSession_('admin@example.com', 'x');
+  const onSheets = res(api('getWallet', ['t-one', E]));
+  const votesBefore = res(api('getVotes', ['t-one', E]));
+  const spendBefore = res(api('getSpend', [A]));
+  check(onSheets.balance === 52 && votesBefore.votes.length === 1, 'before the switch: the wallet and votes read the sheets');
+  check(api('openTrip', ['t-two', '2222', {}, false]).error === 'lockedlong', 'and a PIN pause is a script property');
+
+  // the test project's order: the sign-in move is on, then this move's copy, check and switch
+  w.ctx.copyToD1();
+  w.props.DATA_STORE = 'd1';
+  w.ctx.membersMemoClear_();
+  let threw = null; try { w.ctx.copyToD1(); } catch (e) { threw = e; }
+  check(threw && /notempty/.test(threw.message), 'a second copy is refused');
+  const again = w.ctx.copyToD1Again();
+  check(again['Credit log'] === 3 && again.Prices > 0 && again.Runs === 1 && again.Votes === 1 && again.Lockouts === 1 && !('Members' in again), 'copyToD1Again redoes only the credit tabs while the sign-in move is on');
+  check(w.ctx.checkD1Copy() === true, 'checkD1Copy: D1 matches the sheets for the credit tabs');
+  put('Credit log', { Time: now, Email: 'ev@example.com', Change: '+5', Source: 'Gift', Reference: 'LATE' });
+  threw = null; try { w.ctx.checkD1Copy(); } catch (e) { threw = e; }
+  check(threw && /1 difference/.test(threw.message), 'checkD1Copy finds a credit added after the copy');
+  M['Credit log'].pop();
+  check(bridge.sql("SELECT given_by FROM credit_log WHERE reference = 'GIFT-JY-1'")[0].given_by === 'Just Follow' &&
+    bridge.sql("SELECT cost_usd FROM runs WHERE run = 'RUN-1'")[0].cost_usd === 2.5, 'rows land in typed columns (credit_log.given_by, runs.cost_usd)');
+
+  w.props.DATA_STORE_CREDITS = 'd1';
+  w.ctx.membersMemoClear_();
+  const tabs62 = ['Credit log', 'Prices', 'Runs', 'Questions', 'Feedback', 'Votes', 'Ballots', 'Saves', 'Profiles'];
+  const sheets62 = () => JSON.stringify(tabs62.map(t => M[t]));
+  const before = sheets62();
+  check(res(api('getWallet', ['t-one', E])).balance === onSheets.balance, 'the balance on D1 matches the Credit log sheet');
+  check(JSON.stringify(res(api('getVotes', ['t-one', E]))) === JSON.stringify(votesBefore), 'votes read the same from D1');
+  const cast = res(api('castVote', ['t-one', E, 'V-1', 'KA', 1]));
+  check(cast.votes[0] && bridge.sql("SELECT choice FROM ballots WHERE vote = 'V-1'")[0].choice === 1 && bridge.sql('SELECT COUNT(*) AS n FROM ballots')[0].n === 1, 'changing a vote updates the ballot in D1');
+  const sv = res(api('mySaves', [E.slice(2), '']));
+  check(sv.saves.some(x => x.name === 'Ramen Ya'), 'My saved places read D1');
+  const spend = res(api('getSpend', [A]));
+  check(JSON.stringify(spend.runs) === JSON.stringify(spendBefore.runs) && spend.questions.length === 1 && spend.packs.length === spendBefore.packs.length, 'the spend page reads the same runs, questions and prices from D1');
+  // the cost alert reads D1 too: RUN-1 cost US$2.50, over the US$1.50 run limit
+  const alert = w.ctx.checkSpendAlerts();
+  check(alert.runs === 1 && alert.sent, 'the cost alert email works from D1');
+  // admin jobs: grantCredits (GRANT_SPEC) writes the ledger in D1, and a hand gift is one INSERT
+  w.props.GRANT_SPEC = JSON.stringify({ credits: 10, emails: ['friend@example.com'], ref: 'FRIENDS-10' });
+  const g = w.ctx.grantCredits();
+  check(g.given.join() === 'friend@example.com' && bridge.sql("SELECT change, given_by FROM credit_log WHERE reference = 'FRIENDS-10'")[0].given_by === 'Just Follow', 'grantCredits adds the gift to the ledger in D1');
+  check(w.ctx.grantCredits().given.length === 0, 'and never twice');
+  bridge.sql("INSERT INTO credit_log (time, email, change, source, reference, trip, lapses_on, note, given_by) VALUES ('" + now + "', 'ev@example.com', '+7', 'Gift', 'GIFT-JY-HAND', '', '2028-06-11', 'Gift from Just Follow', 'Just Follow')");
+  w.ctx.membersMemoClear_();
+  check(res(api('getWallet', ['t-one', E])).balance === onSheets.balance + 7, 'a gift by hand (the README\'s D1 INSERT) shows in the wallet');
+  // the PIN-entry pause carried over, and is lifted with clearLocks or ends by itself
+  check(api('openTrip', ['t-two', '2222', {}, false]).error === 'lockedlong', 'a pause running at the switch carries over to D1');
+  delete w.props['LOCK_pin-fails-t-two'];
+  check(api('openTrip', ['t-two', '2222', {}, false]).error === 'lockedlong', 'and no longer needs the script property');
+  w.props.ADMIN_EMAILS = 'admin@example.com';
+  check(res(api('opsToday', [A])).items.some(i => i.source === 'Lockout' && i.trip === 't-two'), 'the Ops portal lists the pause from D1');
+  check(w.ctx.clearLocks().length === 1 && !bridge.sql('SELECT * FROM lockouts').length, 'clearLocks lifts it');
+  check(JSON.parse(api('openTrip', ['t-two', '2222', {}, false]).result).deviceKey, 'and the PIN works again');
+  w.ctx.lockoutSet_('pin-fails-t-one', Date.now() - 1000);
+  check(!w.ctx.longLocked_('pin-fails-t-one') && !bridge.sql('SELECT * FROM lockouts').length, 'an ended pause is ignored and deleted');
+  w.ctx.lockedOut_('pin-fails-t-one', null); w.ctx.lockedOut_('pin-fails-t-one', null); w.ctx.lockedOut_('pin-fails-t-one', null);
+  check(w.ctx.longLocked_('pin-fails-t-one') && !Object.keys(w.props).some(k => /^LOCK_/.test(k)), 'a new pause is a D1 row, not a script property');
+  check(sheets62() === before, 'with DATA_STORE_CREDITS = d1 the credit tabs on the sheet are left as they were (a read-only backup)');
+  // DATA_STORE_CREDITS alone does nothing: the sign-in move comes first
+  delete w.props.DATA_STORE; w.ctx.membersMemoClear_();
+  check(!w.ctx.d1CreditsOn_() && !w.ctx.d1Tab_('Credit log'), 'DATA_STORE_CREDITS only counts together with DATA_STORE = d1');
   bridge.close();
 }
 

@@ -113,7 +113,7 @@ function membersReady_(id) {
  */
 var MEMBERS_MEMO_ = {};
 function membersMemoClear_(tab) {
-  if (tab) delete MEMBERS_MEMO_[tab]; else { MEMBERS_MEMO_ = {}; D1_ON_ = null; }
+  if (tab) delete MEMBERS_MEMO_[tab]; else { MEMBERS_MEMO_ = {}; D1_ON_ = null; D1_CREDITS_ON_ = null; }
 }
 
 /** Values from the sheet (header row first) as objects keyed by header name, each with its sheet row number in _row. */
@@ -134,7 +134,8 @@ function memoRows_(tab) {
 
 /** Rows of a tab as objects keyed by header name, each with its sheet row number in _row. */
 function membersRows_(tab) {
-  // sign-in, trips, members and people: in D1 when DATA_STORE = d1 (Store.js)
+  // sign-in, trips, members and people in D1 when DATA_STORE = d1; credits, questions, votes, saves and feedback too
+  // when DATA_STORE_CREDITS = d1 (Store.js)
   if (!MEMBERS_MEMO_.hasOwnProperty(tab) && d1Tab_(tab)) MEMBERS_MEMO_[tab] = d1Rows_(tab);
   if (!MEMBERS_MEMO_.hasOwnProperty(tab)) {
     var id = membersId_(true);

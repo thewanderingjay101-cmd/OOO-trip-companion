@@ -2,7 +2,8 @@
 //
 // Sign-in, trips, members and people now live in D1 (migration 0003), but the logic that uses them (sign-in codes,
 // openTrip, Manage, people, passkeys, setup) is still Apps Script until later moves. So Apps Script reads and writes
-// these tables through this route instead of the Members sheet tabs, with the same row shape it always had: an object
+// these tables through this route instead of the Members sheet tabs (task 62 added credits, questions, votes, saves,
+// feedback and the PIN lockouts, migration 0004), with the same row shape it always had: an object
 // keyed by the sheet's header names, plus _row (here the D1 row id). Every call is checked against a secret.
 //
 //   POST /beta/api/bridge  test D1 (DB_TEST), secret BRIDGE_SECRET_TEST: the "Just Follow test" Apps Script project
@@ -23,9 +24,17 @@ interface TabSpec {
   cols: Record<string, string>;
   /** trips only: which kind of trip row this tab holds */
   source?: 'sheet' | 'app';
-  /** rows may be deleted (old sessions, used codes); every other table only ever gains or changes rows */
+  /** rows may be deleted (old sessions, used codes, ended lockouts); every other table only ever gains or changes rows */
   removable?: boolean;
+  /** rows are only ever added, never changed or deleted (the credit ledger: a correction is a new row) */
+  appendOnly?: boolean;
 }
+
+/** The usage columns the daily usage collector fills on Runs and Questions (never the app). */
+const USAGE_COLS: Record<string, string> = {
+  'Model': 'model', 'Steps': 'steps', 'Input tokens': 'input_tokens', 'Cache write': 'cache_write', 'Cache read': 'cache_read',
+  'Output tokens': 'output_tokens', 'Cost (US$)': 'cost_usd', 'Duration (s)': 'duration_s', 'Collected at': 'collected_at'
+};
 
 const TRIP_COLS: Record<string, string> = {
   'Key': 'trip_key', 'Name': 'name', 'Start': 'trip_start', 'End': 'trip_end', 'Doc': 'doc', 'Sheet': 'sheet',
@@ -49,7 +58,27 @@ export const TABS: Record<string, TabSpec> = {
   'Trips sheet': { table: 'trips', source: 'sheet', cols: TRIP_COLS },
   'Passkeys': { table: 'passkeys', cols: { 'Email': 'email', 'Credential': 'credential', 'Public key': 'public_key', 'Alg': 'alg',
     'Count': 'count', 'User': 'user', 'Label': 'label', 'Added': 'added', 'Last used': 'last_used', 'Status': 'status', 'Removed': 'removed' } },
-  'Codes': { table: 'codes', removable: true, cols: { 'Email hash': 'email_hash', 'Code hash': 'code_hash', 'Tries': 'tries', 'Expires': 'expires' } }
+  'Codes': { table: 'codes', removable: true, cols: { 'Email hash': 'email_hash', 'Code hash': 'code_hash', 'Tries': 'tries', 'Expires': 'expires' } },
+  // task 62 (migration 0004): credits, questions, votes, saves and feedback, behind DATA_STORE_CREDITS = d1 in Apps Script
+  'Credit log': { table: 'credit_log', appendOnly: true, cols: { 'Time': 'time', 'Email': 'email', 'Change': 'change', 'Source': 'source',
+    'Reference': 'reference', 'Trip': 'trip', 'Lapses on': 'lapses_on', 'Note': 'note', 'By': 'given_by' } },
+  'Prices': { table: 'prices', cols: { 'Id': 'pack_id', 'Name': 'name', 'Credits': 'credits', 'Price': 'price', 'Currency': 'currency',
+    'Kind': 'kind', 'On sale': 'on_sale', 'From': 'from_day', 'For': 'for_who' } },
+  'Runs': { table: 'runs', cols: { 'Time': 'time', 'Run': 'run', 'Trip': 'trip', 'Email': 'email', 'Rows': 'row_list', 'Credits': 'credits',
+    'Status': 'status', 'Session': 'session', 'Note': 'note', ...USAGE_COLS } },
+  'Questions': { table: 'questions', cols: { 'Time': 'time', 'Ask': 'ask', 'Trip': 'trip', 'Email': 'email', 'Name': 'name', 'Row': 'inbox_row',
+    'Credits': 'credits', 'Status': 'status', 'Session': 'session', 'Note': 'note', ...USAGE_COLS } },
+  'Feedback': { table: 'feedback', cols: { 'Time': 'time', 'Ref': 'ref', 'Trip': 'trip', 'Email': 'email', 'Name': 'name', 'Row': 'inbox_row',
+    'Kind': 'kind', 'Request': 'request', 'Reply': 'reply', 'Status': 'status', 'Run': 'run', 'Session': 'session', 'Note': 'note' } },
+  'Votes': { table: 'votes', cols: { 'Vote': 'vote', 'Trip': 'trip', 'Question': 'question', 'Options': 'options', 'Created by': 'created_by',
+    'Created': 'created', 'Closes': 'closes', 'Status': 'status', 'Result': 'result', 'Inbox row': 'inbox_row' } },
+  'Ballots': { table: 'ballots', cols: { 'Vote': 'vote', 'Email': 'email', 'Choice': 'choice', 'Time': 'time', 'Name': 'name' } },
+  'Saves': { table: 'saves', cols: { 'Email': 'email', 'Trip': 'trip', 'Trip name': 'trip_name', 'Trip start': 'trip_start', 'Kind': 'kind',
+    'Name': 'name', 'City': 'city', 'Country': 'country', 'Area': 'area', 'Maps': 'maps', 'From': 'from_where', 'Status': 'status',
+    'Marked': 'marked', 'Added': 'added', 'Updated': 'updated' } },
+  'Profiles': { table: 'profiles', cols: { 'Email': 'email', 'Answers': 'answers', 'Type': 'type', 'Updated': 'updated' } },
+  // long PIN-entry pauses (were LOCK_<key> script properties); ended ones are deleted when read
+  'Lockouts': { table: 'lockouts', removable: true, cols: { 'Key': 'lock_key', 'Until': 'until_ms', 'Created': 'created' } }
 };
 
 /** A cell value as Apps Script has it: text or a number (blank is ''). */
@@ -331,7 +360,7 @@ export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage
       return { rows: await readRows(db, s, pinKey, body.where) };
     }
     case 'many': {
-      if (!Array.isArray(body.tabs) || body.tabs.length > 12) throw new BridgeError('badtab');
+      if (!Array.isArray(body.tabs) || body.tabs.length > 20) throw new BridgeError('badtab');
       const tabs: Record<string, Row[]> = {};
       for (const t of body.tabs) tabs[String(t)] = await readRows(db, spec(t), pinKey);
       return { tabs };
@@ -343,6 +372,7 @@ export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage
     }
     case 'update': {
       const s = spec(body.tab);
+      if (s.appendOnly) throw new BridgeError('readonly');  // the credit ledger: a correction is a new row
       const id = Number(body.row);
       if (!Number.isInteger(id) || id < 1) throw new BridgeError('badrow');
       const values = rowObject(body.values);

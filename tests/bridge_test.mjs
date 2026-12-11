@@ -33,7 +33,7 @@ const raw = (sql, db = env.DB_TEST) => db.raw.prepare(sql).all();
   env.BRIDGE_SECRET_TEST = saved;
   const r = await call({ op: 'counts' });
   check(r.ok && r.counts.Members === 0 && 'Trips sheet' in r.counts, 'counts answers for every tab');
-  check((await call({ op: 'rows', tab: 'Credit log' })).error === 'badtab', 'a tab that has not moved is refused');
+  check((await call({ op: 'rows', tab: 'Bookings' })).error === 'badtab', 'a tab that has not moved is refused');
   check((await call({ op: 'rows', tab: 'Members', where: { 'Trip; DROP TABLE members': 'x' } })).error === 'badwhere', 'an unknown where column is refused');
 }
 
@@ -138,6 +138,42 @@ const raw = (sql, db = env.DB_TEST) => db.raw.prepare(sql).all();
   check(r.ok && raw('SELECT COUNT(*) AS n FROM people', env.DB)[0].n === 1, 'a live copy that stopped halfway can be redone before the switch');
   check(raw('SELECT COUNT(*) AS n FROM people', env.DB_TEST)[0].n === 1, 'live and test databases never mix');
   check((await call({ op: 'import', tab: 'People', rows: Array.from({ length: 501 }, () => ({})), first: false })).error === 'toomanyrows', 'chunks are capped at 500 rows');
+}
+
+// 6. task 62: credits, questions, votes, saves, feedback and lockouts
+{
+  const c = await call({ op: 'counts' });
+  check(['Credit log', 'Prices', 'Runs', 'Questions', 'Feedback', 'Votes', 'Ballots', 'Saves', 'Profiles', 'Lockouts'].every((t) => c.counts[t] === 0),
+    'the task 62 tabs are in D1 (migration 0004)');
+  const a = await call({ op: 'append', tab: 'Credit log', rows: [
+    { Time: '2026-12-11T10:00:00.000Z', Email: 'a@example.com', Change: '+3', Source: 'Welcome', Reference: 'W-1', Trip: '', 'Lapses on': '2028-06-11', Note: 'Welcome', By: 'Just Follow' },
+    { Time: '2026-12-11T10:05:00.000Z', Email: 'a@example.com', Change: -1, Source: 'Run', Reference: 'RUN-1', Trip: 't-one', 'Lapses on': '', Note: '', By: 'a@example.com' }
+  ] });
+  const log = (await call({ op: 'rows', tab: 'Credit log', where: { Email: 'a@example.com' } })).rows;
+  check(a.ok && log.length === 2 && log[0].Change === '+3' && log[1].Change === -1 && log[0].By === 'Just Follow' && log[0]['Lapses on'] === '2028-06-11',
+    'Credit log rows keep their columns ("By" in given_by) and values');
+  check(raw("SELECT given_by FROM credit_log WHERE reference = 'W-1'")[0].given_by === 'Just Follow', 'stored in typed columns for D1 queries');
+  check((await call({ op: 'update', tab: 'Credit log', row: a.ids[0], values: { Change: '+300' } })).error === 'readonly' &&
+    (await call({ op: 'remove', tab: 'Credit log', rows: a.ids })).error === 'readonly' &&
+    raw("SELECT change FROM credit_log WHERE reference = 'W-1'")[0].change === '+3', 'the credit ledger is append-only: no update, no delete');
+  const r = await call({ op: 'append', tab: 'Runs', rows: [{ Time: 't', Run: 'RUN-1', Trip: 't-one', Email: 'a@example.com', Rows: '4,5', Credits: 1, Status: 'Started', Session: 'https://claude.ai/code/cse_1' }] });
+  await call({ op: 'update', tab: 'Runs', row: r.ids[0], values: { Model: 'claude-sonnet-5-5', 'Cost (US$)': 0.4123, 'Collected at': '2026-12-12 02:44' } });
+  const run = (await call({ op: 'rows', tab: 'Runs' })).rows[0];
+  check(run.Rows === '4,5' && run['Cost (US$)'] === 0.4123 && run.Model === 'claude-sonnet-5-5' && raw('SELECT cost_usd FROM runs')[0].cost_usd === 0.4123,
+    'Runs keep the usage columns the collector fills');
+  const v = await call({ op: 'append', tab: 'Votes', rows: [{ Vote: 'V1', Trip: 't-one', Question: 'Q', Options: '["Yes, do it","No, keep the plan"]', Status: 'Open', 'Inbox row': 7 }] });
+  await call({ op: 'update', tab: 'Votes', row: v.ids[0], values: { Status: 'Decided', Result: 'Yes, do it' } });
+  await call({ op: 'append', tab: 'Ballots', rows: [{ Vote: 'V1', Name: 'MW', Choice: 'Yes, do it', Time: 't' }] });
+  const vote = (await call({ op: 'many', tabs: ['Votes', 'Ballots'] })).tabs;
+  check(vote.Votes[0]['Inbox row'] === 7 && vote.Votes[0].Status === 'Decided' && vote.Ballots[0].Name === 'MW', 'votes and ballots, with the columns added later');
+  await call({ op: 'append', tab: 'Prices', rows: [{ Id: 'pass', Name: 'Trip Pass', Credits: 15, Price: 12, Currency: 'SGD', Kind: 'trip', 'On sale': 'yes', From: '2027-03-01', For: 'founders' }] });
+  const pr = (await call({ op: 'rows', tab: 'Prices' })).rows[0];
+  check(pr.Id === 'pass' && pr.From === '2027-03-01' && pr.For === 'founders' && pr['On sale'] === 'yes', 'Prices keep From and For');
+  await call({ op: 'append', tab: 'Saves', rows: [{ Email: 'a@example.com', Trip: 't-one', Kind: 'food', Name: 'Ramen', From: 'Plan', Marked: '' }] });
+  check((await call({ op: 'rows', tab: 'Saves', where: { Email: 'a@example.com' } })).rows[0].From === 'Plan', 'Saves');
+  const l = await call({ op: 'append', tab: 'Lockouts', rows: [{ Key: 'pin-fails-t-one', Until: Date.now() + 3600e3, Created: 'now' }] });
+  check((await call({ op: 'rows', tab: 'Lockouts', where: { Key: 'pin-fails-t-one' } })).rows.length === 1 &&
+    (await call({ op: 'remove', tab: 'Lockouts', rows: l.ids })).removed === 1, 'a PIN-entry pause can be read and lifted');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall bridge tests passed');
