@@ -18,4 +18,5 @@ README.md
 *.py
 *.md
 .gitignore
+web
 portal

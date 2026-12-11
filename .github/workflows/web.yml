@@ -1,0 +1,45 @@
+# React app shell (task 71): type-checks, tests and builds web/ (React + TypeScript), and fails if the committed build
+# in beta/shell/ doesn't match a fresh one. Runs only when web/, shared/, the template or the build changes (Actions minutes).
+# See README "React app shell".
+name: Web
+
+on:
+  pull_request:
+    paths: ['web/**', 'shared/**', 'beta/shell/**', 'app/template.html', '.github/workflows/web.yml']
+  push:
+    branches: [main]
+    paths: ['web/**', 'shared/**', 'beta/shell/**', 'app/template.html', '.github/workflows/web.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Type check (tsc, strict, with the shared call list)
+        run: npm run typecheck
+      - name: Tests (shell markup matches the template, Night mode, storage keys)
+        run: npm test
+      - name: Build matches the committed beta/shell/
+        run: |
+          npx vite build
+          if ! git diff --quiet -- ../beta/shell || [ -n "$(git status --porcelain -- ../beta/shell)" ]; then
+            git status --short -- ../beta/shell
+            echo "::error::beta/shell/ is out of date: run 'npm run build' in web/, then python3 -I app/build_appscript.py, and commit"
+            exit 1
+          fi

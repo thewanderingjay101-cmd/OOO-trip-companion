@@ -1055,6 +1055,8 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .errref { font-size: 13px; color: var(--ink-3); }
 </style>
 
+<div id="jf-shell" style="display:contents">
+<!--JF-SHELL: the app shell (header, chat bar, tab bar, Night mode). The beta page gets the React shell (web/, task 71) in its place; keep web/src/shell/ in step with any change here (web/tests checks). -->
 <header class="top">
   <div class="wrap">
     <div class="eyebrow" id="eyebrow">Trip</div>
@@ -1101,25 +1103,9 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
   </div>
 </nav>
 
-<script>
-/* Appearance: Auto follows the phone; Light or Dark is saved per device ('jf-theme') and set on <html data-theme>,
-   which the colour tokens above already honour. Runs before the page draws, so there is no flash. */
-window.__setTheme = function (t) {
-  var r = document.documentElement;
-  if (t === 'light' || t === 'dark') r.setAttribute('data-theme', t); else { r.removeAttribute('data-theme'); t = ''; }
-  try { if (t) __jfls.setItem('jf-theme', t); else __jfls.removeItem('jf-theme'); } catch (e) {}
-  // status bar colour on the GitHub page: follow the forced choice, or the phone when on Auto
-  var m = document.querySelectorAll('meta[name="theme-color"]');
-  for (var i = 0; i < m.length; i++) {
-    if (!m[i].hasAttribute('data-media')) m[i].setAttribute('data-media', m[i].getAttribute('media') || '');
-    var dk = /dark/.test(m[i].getAttribute('data-media'));
-    if (t) { m[i].removeAttribute('media'); m[i].setAttribute('content', t === 'dark' ? '#3A4470' : '#FCFAF6'); }
-    else { if (m[i].getAttribute('data-media')) m[i].setAttribute('media', m[i].getAttribute('data-media')); m[i].setAttribute('content', dk ? '#3A4470' : '#FCFAF6'); }
-  }
-};
-window.__getTheme = function () { try { var t = __jfls.getItem('jf-theme'); return t === 'light' || t === 'dark' ? t : 'auto'; } catch (e) { return 'auto'; } };
-(function () { var t = window.__getTheme(); if (t !== 'auto') window.__setTheme(t); })();
-</script>
+</div>
+<script>(function () { try { var t = __jfls.getItem('jf-theme'); if (t !== 'light' && t !== 'dark') return; document.documentElement.setAttribute('data-theme', t); var m = document.querySelectorAll('meta[name="theme-color"]'); for (var i = 0; i < m.length; i++) { m[i].setAttribute('data-media', m[i].getAttribute('media') || ''); m[i].removeAttribute('media'); m[i].setAttribute('content', t === 'dark' ? '#3A4470' : '#FCFAF6'); } } catch (e) {} })();</script>
+<script src="shell/shell.js?v=c22e60eb63"></script>
 <script>
 /* Trip icon tiles (Your trips, Manage): the organiser's uploaded picture when there is one, otherwise a generated tile:
    an emoji for the region (matched on the trip's place and name, same rule for every trip) on a colour picked from the key. */

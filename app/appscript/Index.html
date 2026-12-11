@@ -982,6 +982,7 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .errref { font-size: 13px; color: var(--ink-3); }
 </style>
 
+<!--JF-SHELL: the app shell (header, chat bar, tab bar, Night mode). The beta page gets the React shell (web/, task 71) in its place; keep web/src/shell/ in step with any change here (web/tests checks). -->
 <header class="top">
   <div class="wrap">
     <div class="eyebrow" id="eyebrow">Trip</div>
@@ -1047,6 +1048,7 @@ window.__setTheme = function (t) {
 window.__getTheme = function () { try { var t = localStorage.getItem('jf-theme'); return t === 'light' || t === 'dark' ? t : 'auto'; } catch (e) { return 'auto'; } };
 (function () { var t = window.__getTheme(); if (t !== 'auto') window.__setTheme(t); })();
 </script>
+<!--/JF-SHELL-->
 <script>
 /* Trip icon tiles (Your trips, Manage): the organiser's uploaded picture when there is one, otherwise a generated tile:
    an emoji for the region (matched on the trip's place and name, same rule for every trip) on a colour picked from the key. */
