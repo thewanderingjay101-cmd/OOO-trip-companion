@@ -105,8 +105,10 @@ with tempfile.TemporaryDirectory() as tmp:
         check('import.meta' not in sjs and not re.search(r'^\s*(import|export)\s', sjs, re.M), 'shell.js is a plain script (no modules), so it runs before the page scripts after it')
     mount = beta.find('<div id="jf-shell"')
     check(mount != -1 and mount < beta.find('<script src="shell/shell.js') < beta.find('function startApp('), 'beta mounts the shell before the old screens\' scripts run')
-    check('<header class="top">' not in beta and '<nav class="tabbar"' not in beta and 'window.__setTheme = function' not in beta,
-          'beta has no copy of the template shell markup (the React shell draws it)')
+    fb = beta[mount:beta.find('<script src="shell/shell.js')]
+    check(beta.count('<header class="top">') == 1 and '<header class="top">' in fb and '<nav class="tabbar"' in fb,
+          'beta keeps the template shell only inside #jf-shell, as the fallback React replaces')
+    check('window.__setTheme = function' not in beta and "var t = localStorage" not in beta, 'beta has no old Night mode script and no global from the theme guard')
     check('<header class="top">' in live and '<nav class="tabbar"' in live and 'id="jf-shell"' not in live,
           'live keeps the template shell until the live switch')
     check('id="jf-shell"' not in read(root, 'app', 'appscript', 'Index.html'), 'the Apps Script page keeps the template shell')

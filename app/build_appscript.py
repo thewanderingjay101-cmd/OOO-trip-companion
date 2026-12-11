@@ -143,7 +143,7 @@ def manifest(name, icons):
 # React app shell (task 71, JY 11 Dec 2026): on the beta page the shell block of the template (header, chat bar, tab bar,
 # Night mode, between the JF-SHELL comments) is drawn by web/ (React + TypeScript), built by Vite into beta/shell/shell.js.
 # It is a plain blocking script, so the shell is on the page before the old screens' scripts below it run, with the
-# same ids and classes. The one-line theme guard keeps Night mode from flashing while shell.js loads. Live and the
+# same ids and classes. The template's markup stays inside #jf-shell as a fallback until React replaces it. The one-line theme guard keeps Night mode from flashing while shell.js loads. Live and the
 # Apps Script page keep the template's own markup until the live switch.
 SHELL_START, SHELL_END = '<!--JF-SHELL:', '<!--/JF-SHELL-->'
 SHELL_JS = os.path.join(root, 'beta', 'shell', 'shell.js')
@@ -152,10 +152,17 @@ SHELL_JS = os.path.join(root, 'beta', 'shell', 'shell.js')
 def react_shell(page):
     import hashlib
     a, b = page.index(SHELL_START), page.index(SHELL_END) + len(SHELL_END)
-    v = hashlib.sha256(open(SHELL_JS, 'rb').read()).hexdigest()[:10]
-    mount = ('<div id="jf-shell" style="display:contents"></div>\n'
-             '<script>try { var t = localStorage.getItem(\'jf-theme\'); if (t === \'light\' || t === \'dark\') document.documentElement.setAttribute(\'data-theme\', t); } catch (e) {}</script>\n'
-             '<script src="shell/shell.js?v=' + v + '"></script>')
+    block = page[a:b]
+    # the template's markup stays inside #jf-shell as a fallback: React replaces it, and if shell.js ever fails to
+    # load the page still has its header, chat bar and tabs (only the Night mode script is left out: theme.ts has it)
+    markup = block[:block.rindex('<script>')]
+    with open(SHELL_JS, 'rb') as f:
+        v = hashlib.sha256(f.read()).hexdigest()[:10]
+    guard = ("<script>(function () { try { var t = localStorage.getItem('jf-theme'); if (t !== 'light' && t !== 'dark') return; "
+             "document.documentElement.setAttribute('data-theme', t); var m = document.querySelectorAll('meta[name=\"theme-color\"]'); "
+             "for (var i = 0; i < m.length; i++) { m[i].setAttribute('data-media', m[i].getAttribute('media') || ''); m[i].removeAttribute('media'); "
+             "m[i].setAttribute('content', t === 'dark' ? '#3A4470' : '#FCFAF6'); } } catch (e) {} })();</script>")
+    mount = '<div id="jf-shell" style="display:contents">\n' + markup + '</div>\n' + guard + '\n<script src="shell/shell.js?v=' + v + '"></script>'
     return page[:a] + mount + page[b:]
 
 

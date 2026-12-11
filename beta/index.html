@@ -1055,9 +1055,57 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .errref { font-size: 13px; color: var(--ink-3); }
 </style>
 
-<div id="jf-shell" style="display:contents"></div>
-<script>try { var t = __jfls.getItem('jf-theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
-<script src="shell/shell.js?v=66d50e28ce"></script>
+<div id="jf-shell" style="display:contents">
+<!--JF-SHELL: the app shell (header, chat bar, tab bar, Night mode). The beta page gets the React shell (web/, task 71) in its place; keep web/src/shell/ in step with any change here (web/tests checks). -->
+<header class="top">
+  <div class="wrap">
+    <div class="eyebrow" id="eyebrow">Trip</div>
+    <h1 id="title">Plan</h1>
+    <div class="sub" id="sub"></div>
+    <div class="days" id="days" role="group" aria-label="Choose a day"></div>
+    <button type="button" class="savedbtn" id="saved-btn" hidden aria-pressed="false" aria-label="Saved places and food"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <div class="wrap" id="view"></div>
+</main>
+<div class="ptr" id="ptr" role="status" aria-live="polite"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg><span id="ptr-t">Pull to refresh</span></div>
+
+<!-- chat bar: sends to the trip inbox from every tab but Me; the clock button opens Messages -->
+<form class="chatbar" id="chatbar" hidden autocomplete="off">
+  <div class="chat-in">
+    <div class="chat-re" id="chat-re" hidden></div>
+    <p class="chat-toast" id="chat-toast" role="status" aria-live="polite" hidden></p>
+    <div class="chat-ask" id="chat-ask" hidden></div>
+    <button type="button" class="chat-wait" id="chat-wait" data-apply-open hidden></button>
+    <div class="chat-row">
+      <button type="button" class="chat-hist" id="chat-hist" aria-label="Messages"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><span class="badge" id="chat-badge" hidden></span></button>
+      <label for="chat-text" class="sr">Message to the trip</label>
+      <div class="chat-box"><button type="button" class="chat-add" id="chat-add" aria-label="Send a photo or file" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><textarea id="chat-text" rows="1" maxlength="4000" placeholder="Suggest a change to the trip…" enterkeyhint="send"></textarea>
+      <button type="submit" class="chat-go" id="chat-go" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+    </div>
+  </div>
+</form>
+<div class="sheet" id="sheet" hidden></div>
+<!-- photos and files (task 30): the + sheet's three choices open one of these -->
+<input type="file" id="up-cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="up-lib" accept="image/*" hidden>
+<input type="file" id="up-file" accept="application/pdf,image/*" hidden>
+
+<nav class="tabbar" aria-label="Sections">
+  <div class="in">
+    <a href="#group" id="tab-group"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M17 14.5c2.4 0 4.1 1.6 4.6 4.5"/></svg><span>Group</span><span class="tdot" id="group-dot" hidden></span></a>
+    <a href="#bookings" id="tab-bookings"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/></svg><span>Bookings</span></a>
+    <a href="#plan" id="tab-plan"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg><span>Plan</span></a>
+    <a href="#expenses" id="tab-expenses"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/></svg><span>Expenses</span></a>
+    <a href="#me" id="tab-me"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5"/></svg><span>Me</span></a>
+  </div>
+</nav>
+
+</div>
+<script>(function () { try { var t = __jfls.getItem('jf-theme'); if (t !== 'light' && t !== 'dark') return; document.documentElement.setAttribute('data-theme', t); var m = document.querySelectorAll('meta[name="theme-color"]'); for (var i = 0; i < m.length; i++) { m[i].setAttribute('data-media', m[i].getAttribute('media') || ''); m[i].removeAttribute('media'); m[i].setAttribute('content', t === 'dark' ? '#3A4470' : '#FCFAF6'); } } catch (e) {} })();</script>
+<script src="shell/shell.js?v=c22e60eb63"></script>
 <script>
 /* Trip icon tiles (Your trips, Manage): the organiser's uploaded picture when there is one, otherwise a generated tile:
    an emoji for the region (matched on the trip's place and name, same rule for every trip) on a colour picked from the key. */
