@@ -6296,8 +6296,9 @@ function startApp(DATA) {
         if (key === 'wrong' && want && pin.indexOf('k:') === 0) store('trip-' + want + '-pin', null);
         msg.textContent = key ? (auto && key === 'wrong' ? 'The saved PIN no longer works. Enter the new one, then add the page to your Home Screen again.' : MSG[key]) : 'Could not load the trip. Check your connection and try again.' + refText(err);
         // when the pause ends (task 67 self-fixes)
+        var shown = msg.textContent;
         if (key === 'locked' || key === 'lockedlong') siHelp('', want, function (h) {
-          if (!(h.lockUntil > Date.now())) return;
+          if (!(h.lockUntil > Date.now()) || msg.textContent !== shown) return;  // a newer try has its own message
           msg.textContent = (h.lockLong ? 'Typing a PIN for this trip is paused after a lot of wrong tries. Your organiser has been told. ' : 'Too many wrong tries. ') +
             'You can try again at ' + siClock(h.lockUntil) + ' (' + siIn(h.lockUntil) + '). Signing in with your email works now.';
         });
@@ -6308,7 +6309,7 @@ function startApp(DATA) {
   form.addEventListener('submit', function (e) { e.preventDefault(); var v = input.value.trim(); if (v) attempt(v, false); });
 
   /* ---- email sign-in ---- */
-  var siEmail = '';
+  var siEmail = '', siAsked = '';  // siAsked: the last address a code was asked for, so a late answer for an older one is dropped
   function siMsg(t) { document.getElementById('si-msg').textContent = t || ''; }
   var SI_ERR = { bademail: 'Check the email address and try again.', toomany: 'Too many wrong codes. Ask for a new code.',
     codelimit: "You've asked for 5 codes in the last hour. Use the newest code you got, or try again in an hour.",
@@ -6342,12 +6343,12 @@ function startApp(DATA) {
     var put = function (x) { if (where === 'code') document.getElementById('si-cmsg').textContent = x; else siMsg(x); };
     put(t);
     if (m === 'codelimit' && email) siHelp(email, '', function (h) {
-      if (h.limitUntil > Date.now()) put("That's 5 codes in an hour, the most we send. You can ask for a new one at " + siClock(h.limitUntil) + ' (' + siIn(h.limitUntil) + '). The newest code you got still works for 10 minutes after it was sent.');
+      if (h.limitUntil > Date.now() && siAsked === email) put("That's 5 codes in an hour, the most we send. You can ask for a new one at " + siClock(h.limitUntil) + ' (' + siIn(h.limitUntil) + '). The newest code you got still works for 10 minutes after it was sent.');
     });
   }
   function sendCode(email) {
     var b = document.getElementById('si-send');
-    b.disabled = true; siMsg('Sending…'); document.getElementById('si-none').hidden = true;
+    b.disabled = true; siMsg('Sending…'); document.getElementById('si-none').hidden = true; siAsked = email;
     callServer('requestCode', [email, navigator.userAgent.slice(0, 80)], function (json) {
       b.disabled = false; siMsg('');
       var r = JSON.parse(json);
@@ -6356,7 +6357,8 @@ function startApp(DATA) {
         nb.innerHTML = boot.start ? '<div class="nocard"><b>Starting trips isn\'t open yet</b>New sign-ups are paused for now. You can still open the trip you have with its PIN.</div>' :
           '<div class="nocard"><b>No trips for this email yet</b>' + esc(email) + ' isn\'t on any trip. Ask your organiser to invite this address, or try the email your invite was sent to.</div>';
         nb.hidden = false;
-        if (!boot.start) siHelp(email, '', function (h) { var f = siFixHtml(h, email); if (f && !nb.hidden) nb.insertAdjacentHTML('beforeend', f); });
+        // the invite hint only looks at the trip in the link (want), never every trip
+        if (!boot.start) siHelp(email, want, function (h) { var f = siFixHtml(h, email); if (f && !nb.hidden && siAsked === email) nb.insertAdjacentHTML('beforeend', f); });
         return;
       }
       siEmail = email;
@@ -6366,8 +6368,7 @@ function startApp(DATA) {
       var fx = document.getElementById('si-fix'); fx.innerHTML = '';
       // a code to a mistyped address never arrives: say so now, not after a wait
       siHelp(email, '', function (h) {
-        if (siEmail !== email) return;
-        if (h.bounced) fx.innerHTML = '<div class="sifix"><span>Our last code email to <b>' + esc(email) + '</b> didn\'t arrive. Check the address.</span></div>';
+        if (siEmail !== email || siAsked !== email) return;
         var f = siFixHtml({ typo: h.typo }, email);
         if (f) fx.innerHTML = f.replace('<span>Did you mean', '<span>Check the address: did you mean');
       });

@@ -76,7 +76,8 @@ function codeLimitUntil_(email) {
 
 /** When typing a PIN for this trip ('' for the plain link) works again, or 0 if it does now. */
 function pinLockUntil_(tripKey) {
-  var key = 'pin-fails-' + String(tripKey || '').slice(0, 64), now = Date.now();
+  // the plain link's PIN box counts wrong tries under 'pin-fails-any' (openTrip), a trip's under its key
+  var key = tripKey ? 'pin-fails-' + String(tripKey).slice(0, 64) : 'pin-fails-any', now = Date.now();
   var long = Number(PropertiesService.getScriptProperties().getProperty('LOCK_' + key) || 0);
   if (long > now) return { until: long, long: true };
   var v = String(CacheService.getScriptCache().get(key) || '').split('|');
@@ -86,30 +87,33 @@ function pinLockUntil_(tripKey) {
 
 /**
  * API (signed out): what the sign-in screen can say about a problem. email may be blank; tripKey '' is the plain link.
- * Returns {typo, near, bounced, limitUntil, lockUntil, lockLong}: typo is the typed address with its domain fixed
- * (their own words, so in full); near is an invite close to it, masked; bounced is true when a code email to it
- * failed in the last 30 minutes; the times are ms since 1970, 0 when there's nothing to wait for.
+ * Returns {typo, near, limitUntil, lockUntil, lockLong}: typo is the typed address with its domain fixed (their own
+ * words, so in full); near is an invite on THIS trip close to it, masked, and only when a trip is named (code review
+ * 11 Dec 2026: never search every trip's members for someone signed out); the times are ms since 1970, 0 when there's
+ * nothing to wait for.
  */
 function signinHelp(email, tripKey) {
   email = normEmail_(email);
   rateLimit_('signin-help-all', SIGNIN_HELP_ALL_PER_HOUR, 3600, 'busy');
   if (email) rateLimit_('signin-help-' + emailHash_(email), SIGNIN_HELP_PER_HOUR, 3600, 'toomany');
-  var out = { typo: '', near: '', bounced: false, limitUntil: 0, lockUntil: 0, lockLong: false };
+  tripKey = String(tripKey || '').slice(0, 64);
+  var out = { typo: '', near: '', limitUntil: 0, lockUntil: 0, lockLong: false };
   if (email) {
     out.typo = fixDomainTypo_(email);
-    if (!memberRowsFor_(email).length) {
-      var seen = {}, invited = [];  // one entry per address: someone on two trips is one person, not a tie
-      membersRows_('Members').forEach(function (m) { var e = normEmail_(m.Email); if (e && String(m.Status || 'Active') !== 'Removed' && !seen[e]) { seen[e] = 1; invited.push(e); } });
-      var near = closestInvite_(email, invited);
+    if (tripKey && membersId_(false)) {
+      var rows = membersRows_('Members'), seen = {}, invited = [], onIt = false;
+      rows.forEach(function (m) {
+        var e = normEmail_(m.Email);
+        if (!e || String(m.Status || 'Active') === 'Removed') return;
+        if (e === email) onIt = true;
+        if (m.Trip === tripKey && !seen[e]) { seen[e] = 1; invited.push(e); }
+      });
+      var near = onIt ? '' : closestInvite_(email, invited);
       if (near) out.near = maskEmail_(near);
     }
-    var since = Date.now() - 30 * 60e3;
-    membersRows_('Email log').forEach(function (r) {
-      if (normEmail_(r.To) === email && String(r.Kind) === 'code' && opsMs_(r.Time) >= since) out.bounced = /^(Failed|Bounced)/i.test(String(r.Status || ''));
-    });
     out.limitUntil = codeLimitUntil_(email);
   }
-  var l = pinLockUntil_(tripKey);  // '' is the plain app link's PIN box
+  var l = pinLockUntil_(tripKey);
   out.lockUntil = l.until; out.lockLong = l.long;
   return JSON.stringify(out);
 }
