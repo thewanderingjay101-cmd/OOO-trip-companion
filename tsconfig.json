@@ -1,0 +1,20 @@
+// TypeScript for the Cloudflare Worker (task 60, 10 Dec 2026): `npm run typecheck` (tsc, no output files: wrangler
+// bundles the .ts itself, and Node runs the tests' .ts by stripping the types). The page joins with task 71 (React).
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2022"],
+    "types": ["@cloudflare/workers-types"],
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true
+  },
+  "include": ["worker/src/**/*.ts", "shared/**/*.ts"]
+}

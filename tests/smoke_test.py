@@ -2,7 +2,7 @@
 """Smoke test: the committed generated files match a fresh build, the scripts parse, and the
 beta page keeps its device storage apart from the live page. Run: python3 -I tests/smoke_test.py
 Needs Python 3 and Node (for `node --check`). Reads no trip data and calls no backend."""
-import os, re, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 build = os.path.join(root, 'app', 'build_appscript.py')
@@ -47,6 +47,12 @@ with tempfile.TemporaryDirectory() as tmp:
     check('jfmove' not in read(root, 'app', 'appscript', 'Index.html'), 'the Apps Script page has no move script')
     check("location.hostname === 'thewanderingjay101-cmd.github.io'" in read(root, 'policies', 'index.html'), 'policies page forwards from the old address')
     check('"pattern": "justfollow.app", "custom_domain": true' in read(root, 'wrangler.jsonc'), 'wrangler.jsonc keeps the justfollow.app Custom Domain')
+    # the Worker API (task 60) passes unmoved calls to the same /exec links the build uses
+    wr = json.loads(re.sub(r'^\s*//.*$', '', read(root, 'wrangler.jsonc'), flags=re.M))
+    bj = json.loads(read(root, 'app', 'beta.json')).get('api', '').strip()
+    check(wr['vars']['TEST_API'] == bj, 'wrangler.jsonc TEST_API matches app/beta.json')
+    check('"api": "' + wr['vars']['LIVE_API'] + '"' in live, 'wrangler.jsonc LIVE_API matches the live page\'s /exec link')
+    check(not bj or '"api": "/beta/api"' in read(root, 'beta', 'index.html'), 'beta/index.html calls /beta/api')
     # every test command in the README's "Build and test" list runs in CI too, and every test file is in that list
     readme, ci = read(root, 'README.md'), read(root, '.github', 'workflows', 'backend.yml')
     block = readme.split('## Build and test', 1)[1].split('```', 2)[1]
@@ -79,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
                    check=True, capture_output=True)
     beta = read(beta_dir, 'beta/index.html')
     shim_end = beta.index('</script>')
-    check('"api": "https://example.invalid/exec"' in beta, 'beta page calls the test /exec link')
+    check('"api": "/beta/api"' in beta, 'beta page calls the Worker API /beta/api (task 60), not Apps Script directly')
     check('localStorage' not in beta[shim_end:], 'beta page never touches the live page\'s storage directly')
     check("var P = 'jfbeta:'" in beta, 'beta page prefixes its storage keys')
     check('S = __jfls' in beta and beta.index('S = __jfls') > shim_end, 'beta move script hands over only the beta storage')

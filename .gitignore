@@ -2,3 +2,5 @@ app/appscript/project-import.json
 __pycache__/
 *.pyc
 app/appscript/.clasp.json
+node_modules/
+wrangler.preview.jsonc

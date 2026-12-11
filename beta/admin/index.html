@@ -62,7 +62,7 @@ a { color: var(--apply); }
 <script>
 (function () {
   'use strict';
-  var API = "https://script.google.com/macros/s/AKfycbx0ifhSG872hbwZx6LCywqBltZxBHUBo4_t3dX8XKC72q-GtEXiSejPa1C23vnvr04IAg/exec";
+  var API = "/beta/api";
   var SKEY = "jfbeta:jf-session";
   var APP = "/beta/";
   var app = document.getElementById('app');
@@ -85,6 +85,9 @@ a { color: var(--apply); }
   var token = ls(SKEY);
   if (!/^[a-f0-9]{64}$/.test(token || '')) { stop('Sign in first', 'Open <a href="' + APP + '">Just Follow</a> on this browser and sign in with your admin email, then come back here.'); return; }
   if (!API) { stop('Not connected', 'This copy of the page has no backend link.'); return; }
+  // the beta page's API is on its own site ("/beta/api", the Worker, task 60); on the old github.io address there is no
+  // Worker, so it calls justfollow.app's
+  if (API.charAt(0) === '/' && /\.github\.io$/.test(location.hostname)) API = 'https://justfollow.app' + API;
 
   fetch(API, { method: 'POST', redirect: 'follow', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ fn: 'getSpend', args: [token] }) })

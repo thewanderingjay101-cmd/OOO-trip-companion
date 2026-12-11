@@ -1,11 +1,12 @@
 // Cloudflare Worker "justfollow": serves the static site at https://justfollow.app (the app's home since 26 Nov 2026)
-// and at justfollow.jaywhyleeong.workers.dev. main is published by Cloudflare's own build (wrangler deploy), which
-// also keeps the justfollow.app Custom Domain attached; PR previews are uploaded by .github/workflows/preview.yml.
-// See README "Hosting and the justfollow.app address".
-// worker/index.mjs (task 41) only takes booking emails from Email Routing; pages are still served as files first.
+// and at justfollow.jaywhyleeong.workers.dev. main is published by the Backend workflow's live-page job (wrangler deploy),
+// which also keeps the justfollow.app Custom Domain attached; PR previews are uploaded by .github/workflows/preview.yml.
+// See README "Hosting and the justfollow.app address" and "Worker API and D1".
+// worker/src/index.ts (TypeScript since task 60): the Worker API (/api live, /beta/api test), booking emails (task 41)
+// and the passkey check; pages are still served as files first.
 {
   "name": "justfollow",
-  "main": "worker/index.mjs",
+  "main": "worker/src/index.ts",
   "compatibility_date": "2026-11-19",
   "assets": {
     "directory": ".",
@@ -14,8 +15,17 @@
   // the two backends' /exec links (already public in the pages); BOOKING_SECRET is a Worker secret, set in the dashboard
   "vars": {
     "LIVE_API": "https://script.google.com/macros/s/AKfycbwpoGwMWlE_InveJ3rCfw1H_9yewjGpVEWfT-dUrU4Cd0sDZ38SUswcaOFjjyUA1y16/exec",
-    "TEST_API": "https://script.google.com/macros/s/AKfycbx0ifhSG872hbwZx6LCywqBltZxBHUBo4_t3dX8XKC72q-GtEXiSejPa1C23vnvr04IAg/exec"
+    "TEST_API": "https://script.google.com/macros/s/AKfycbx0ifhSG872hbwZx6LCywqBltZxBHUBo4_t3dX8XKC72q-GtEXiSejPa1C23vnvr04IAg/exec",
+    // the only hosts where the live /api answers: never a PR preview, so unmerged code can't touch live data
+    "LIVE_HOSTS": "justfollow.app,justfollow.jaywhyleeong.workers.dev"
   },
+  // D1 (task 60): live and test are separate databases. /beta/api and every PR preview use DB_TEST only.
+  // Tables come from worker/migrations, applied by the workflows (README "Worker API and D1"). The ids aren't secret:
+  // only a Cloudflare token for this account can open them.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "justfollow-live", "database_id": "478910aa-b59d-40e6-983c-3f191b2008b9", "migrations_dir": "worker/migrations" },
+    { "binding": "DB_TEST", "database_name": "justfollow-test", "database_id": "5d1d9570-a9f3-4bf7-9003-bd662cd2883b", "migrations_dir": "worker/migrations" }
+  ],
   "routes": [
     { "pattern": "justfollow.app", "custom_domain": true }
   ],

@@ -30,7 +30,10 @@ The Just Follow trip companion app (formerly OOO): one phone page for every trip
 | `tests/beta_qa.mjs` | Beta QA: opens a PR's preview of /beta/ at iPhone size and steps through the main screens against the test backend (see "Beta QA on every PR"). Runs in GitHub Actions, not locally by default. |
 | `.github/pull_request_template.md`, `.github/workflows/test-plan.yml`, `tests/test_plan_check.py` | The PR Test plan and the check that keeps a PR red until every case is ticked (see "Test plans and the merge gate"). |
 | `wrangler.jsonc`, `.assetsignore`, `.github/workflows/preview.yml` | The Cloudflare Worker that serves justfollow.app, and the per-PR preview links (see "Hosting" and "Preview links"). |
-| `worker/index.mjs`, `tests/worker_test.mjs` | The Worker's code: the booking-email handler (task 41) and `/passkey/check`, the passkey signature check (9 Dec 2026); pages are static files. |
+| `worker/src/*.ts`, `tests/worker_test.mjs`, `tests/api_test.mjs` | The Worker's code, in TypeScript since task 60: `index.ts` (routes), `api.ts` (the Worker API, `/api` and `/beta/api`), `calls.ts` (calls answered from D1), `db.ts` (typed D1 rows and locks), `email.ts` (booking emails, task 41), `passkey.ts` (`/passkey/check`, 9 Dec 2026), `env.ts` (bindings). Pages are static files. See "Worker API and D1". |
+| `worker/migrations/*.sql` | D1 tables, one numbered file per change, applied by the workflows. Never edit a file once it has merged; add a new one. |
+| `shared/calls.ts` | The typed list of calls the Worker answers (name, arguments, answer), for the Worker now and the React page from task 71. |
+| `package.json`, `package-lock.json`, `tsconfig.json`, `worker/package.json` | Dev tools only (`worker/package.json` only marks the Worker as ES modules for Node): TypeScript and the Workers types for `npm run typecheck`. The pages and Apps Script need no npm install. |
 | `places.json`, `tools/build_places.py` | The city and region list for Start a trip's Where to (GeoNames, CC BY 4.0), and the script that builds it (see "Any place, not only the list"). |
 | `policies/index.html` | Privacy, credits and refunds, and terms (plain page at justfollow.app/policies/, linked from sign-in and Me; the old address forwards). Hand-written, not generated. |
 | `manifest.webmanifest`, `beta/manifest.webmanifest` | Web app manifests (name, icon) that Android uses for the Home screen icon. **Generated** by build_appscript.py. |
@@ -41,6 +44,8 @@ The Just Follow trip companion app (formerly OOO): one phone page for every trip
 ```
 python3 -I app/build_appscript.py   # after any change to app/template.html, app/beta.json or app/appscript/*.js
 python3 -I tests/smoke_test.py
+npm ci && npm run typecheck         # TypeScript check of the Worker (worker/src, shared)
+node tests/api_test.mjs
 python3 -I tests/parser_parity_test.py
 node tests/backend_test.js
 python3 -I tests/backup_match_test.py
@@ -52,6 +57,19 @@ python3 -I tests/test_plan_check.py --selftest
 ```
 
 Commit the rebuilt `index.html`, `beta/index.html` and `app/appscript/Index.html` with the change; the smoke test fails if they are out of date. When a PR merges, the Backend workflow deploys the live backend (if `app/appscript/` changed) and only then publishes the page to justfollow.app, a few minutes after the merge (see "Deploy order"). GitHub Pages updates the old address on its own.
+
+## Worker API and D1 (backend move, task 60, 10 Dec 2026)
+
+The app's data is moving from Sheets to Cloudflare D1 in steps (Notion "Backend move: Cloudflare Workers + D1"). Task 60 lays the base; nothing changes for users.
+
+- **Two routes on the justfollow Worker:** `POST /beta/api` (test) and `POST /api` (live). They take the same `{fn, args}` the page sent to Apps Script and give the same `{ok, result}` / `{ok: false, error, ref}` back (`result` is still a JSON string). A call the Worker has taken over (`worker/src/calls.ts`, typed in `shared/calls.ts`) is answered from D1; any other call is passed to that stage's Apps Script /exec link (`TEST_API` / `LIVE_API` in `wrangler.jsonc`) as it is, with Apps Script's answer handed back unchanged (so `badcall` retries and `JF-` references still work). Calls move to D1 one at a time, in tasks 61 to 63, each with its own tables.
+- **Who calls it:** since task 60 the beta pages (`beta/`, `beta/admin/`) call `/beta/api` on their own site (`BETA_PAGE_API` in `app/build_appscript.py`), so beta, every PR preview and Beta QA go through the Worker. The live pages still call Apps Script directly until the live switch. `TEST_API` and `LIVE_API` must match `app/beta.json` and the build's `APP_URL` (the smoke test checks).
+- **Test and live never mix:** binding `DB_TEST` is the D1 database `justfollow-test`, used by `/beta/api` everywhere, previews included; `DB` is `justfollow-live`, used only by `/api`, which answers only on the hosts in `LIVE_HOSTS` (justfollow.app and the workers.dev address), never on a PR preview (`nolive`). On top of that, previews are uploaded with a generated config (`worker/preview-config.mjs`, `wrangler.preview.jsonc`, not committed) in which `DB` is also the test database and `LIVE_API` the test link, so a preview's code has no way to reach live data whatever it does.
+- **Migrations** (`worker/migrations/NNNN_name.sql`): the Preview workflow applies them to the test database before each preview upload; the Backend workflow's `live-page` job applies them to the live database just before `wrangler deploy` after a merge. They only ever add, so the Worker still running keeps working. **A migration file is frozen once it has been pushed on a PR**, because the test database records it by name the first time a preview applies it: to change it, add a new numbered file (and if a PR with a migration is closed, its tables stay in the test database: drop them in the D1 console and delete its row from `d1_migrations`). 0001 adds `locks`: a lock is a row with an expiry (at most 30 seconds, `takeLock` / `releaseLock` in `db.ts`), so a stuck lock lifts by itself. By hand, rarely: `DELETE FROM locks WHERE name = '<name>';` in the D1 console.
+- **`apiHealth`**, the first Worker call: answers the stage, that D1 is reachable and how many migrations it has. Used by `tests/api_test.mjs` and Beta QA.
+- **Looking at the data:** Cloudflare dashboard > Storage & Databases > D1 > justfollow-test or justfollow-live > Console runs SQL. Never write test rows into `justfollow-live`.
+- **TypeScript:** the Worker is TypeScript (strict). `npm run typecheck` runs `tsc` with no output; wrangler bundles the `.ts` itself, and Node runs the tests' imports of it by stripping the types (Node 22.18 or later), so no build step. Write only erasable syntax (no `enum`, no `namespace`, no constructor parameter properties): `tsconfig.json` enforces it.
+- **Cloudflare setup (JY, once):** the repo's `CLOUDFLARE_API_TOKEN` needs **Account > D1: Edit** as well as Workers Scripts: Edit (My Profile > API Tokens > the token > Edit > add the permission), or the preview and live-page jobs fail at the migration step. R2 Edit is added the same way before task 63. Workers Paid (US$5 a month) before the live switch.
 
 ## Test plans and the merge gate (since 10 Dec 2026, JY)
 
