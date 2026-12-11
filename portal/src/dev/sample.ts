@@ -1,5 +1,5 @@
 // Made-up rows for `npm run dev` with ?sample (local development and screenshots only; never in the build).
-import { useTransport, SESSION_KEY } from '../api.ts';
+import { useTransport, SESSION_KEY, STAGE } from '../api.ts';
 import type { AuditEntry, CaseData, CaseState, PersonData, QueueItem, SpendData, SpendRun, StaffMe, TodayData } from '../types.ts';
 import { caseKey, type OpsItem } from '../../../shared/ops.ts';
 
@@ -7,9 +7,9 @@ const now = Date.now(), min = 60e3, hr = 3600e3, day = 864e5;
 const trips = {
   'dn-26': { name: 'Danang & Hoi An', start: '2027-01-16', end: '2027-01-20', tz: 'Asia/Ho_Chi_Minh', place: 'Da Nang' },
   'bt-12': { name: 'Batam', start: '2026-12-08', end: '2026-12-11', tz: 'Asia/Jakarta', place: 'Batam' },
-  'tk-now': { name: 'TEST Kansai Now', start: '2026-12-03', end: '2026-12-12', tz: 'Asia/Tokyo', place: 'Kyoto' }
+  'tk-now': { name: STAGE === 'live' ? 'Kansai reunion' : 'TEST Kansai Now', start: '2026-12-03', end: '2026-12-12', tz: 'Asia/Tokyo', place: 'Kyoto' }
 };
-const me: StaffMe = { email: 'owner@example.com', name: 'JY', role: 'Owner', env: 'test' };
+const me: StaffMe = { email: 'owner@example.com', name: 'JY', role: 'Owner', env: STAGE };
 
 type Raw = Omit<QueueItem, 'key' | 'state'>;
 const rawItems: Raw[] = [
@@ -20,10 +20,10 @@ const rawItems: Raw[] = [
     { ref: 'JF-9PL3QS', source: 'Help', kind: 'bug', what: 'Expenses tab is blank on my phone', trip: 'bt-12', who: 'Sam', email: 'sam@example.com', time: now - 26 * hr, due: now - 2 * hr, status: 'Emailed' }
 ];
 const today: Omit<TodayData, 'items' | 'closed' | 'staff'> = {
-  me, now, days: 7, trips, env: 'test',
+  me, now, days: 7, trips, env: STAGE,
   onRoad: [
     { key: 'bt-12', name: 'Batam', place: 'Batam', day: 3, days: 4, people: 6, open: 2 },
-    { key: 'tk-now', name: 'TEST Kansai Now', place: 'Kyoto', day: 8, days: 10, people: 4, open: 1 }
+    { key: 'tk-now', name: STAGE === 'live' ? 'Kansai reunion' : 'TEST Kansai Now', place: 'Kyoto', day: 8, days: 10, people: 4, open: 1 }
   ],
   tiles: { failed24: 1, emailsToday: 38, emailCap: 100, emailReserve: 30 }
 };
@@ -73,7 +73,7 @@ runs.push(run(0, { id: 'R-1182', time: new Date(now - 5 * hr).toISOString(), cos
 const questions: SpendRun[] = [];
 for (let i = 1; i < 25; i++) questions.push(run(i, { kind: 'question', id: 'ASK-' + i, cost: 0.05 + (i % 4) / 50, rows: 1, credits: 0, input: 9000, cacheWrite: 8000, cacheRead: 1500, output: 900, trip: 'dn-26' }));
 const spend: SpendData = {
-  email: me.email, now: new Date(now).toISOString(), days: 120, env: 'test', runs, questions,
+  email: me.email, now: new Date(now).toISOString(), days: 120, env: STAGE, runs, questions,
   trips: Object.fromEntries(Object.entries(trips).map(([k, t]) => [k, t.name])), people: { 'org@example.com': 'Organiser' },
   packs: [{ name: 'Trip Pass', credits: 10, price: 19, currency: 'SGD' }],
   quality: { trips: { 'bt-12': { done: 40, redone: 3, followups: 2 }, 'tk-now': { done: 12, redone: 4, followups: 0 } }, flags: [{ time: new Date(now - 3 * hr).toISOString(), trip: 'bt-12', email: 'org@example.com', name: 'Organiser', kind: 'request', request: 'Dinner moved to the wrong day', status: 'Flagged', session: '' }] }

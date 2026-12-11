@@ -26,7 +26,7 @@ export function actionError(e: unknown): string {
     empty: 'Write a message first.',
     toolong: 'The message is too long (2,000 characters at most).',
     notstaff: 'Only staff can do this.',
-    signin: 'Your sign-in has ended. Sign in again at /beta/.',
+    signin: 'Your sign-in has ended. Sign in again in the app.',
     network: 'Couldn\'t reach the server. Try again.'
   };
   return (m[code] || `Didn't work: "${code}"`) + ref;

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { SpendData } from '../types.ts';
+import { STAGE } from '../api.ts';
 import { href, Loading, Problem, Search, useCall } from '../App.tsx';
 import { dayOf, maskEmail, money, pct, whenOf, type Currency } from '../lib/format.ts';
 import { byDay, median, overview, runTag, runsCsv, suggestions, tokenSplit, type Range, type Run } from '../lib/spend.ts';
@@ -159,7 +160,7 @@ export function SpendScreen({ runId }: { runId: string }) {
           })}</tbody>
         </table>{!rows.length && <p className="empty">No runs in this range.</p>}</div>
         {rows.length > 25 && !more && <button className="btn small" style={{ marginTop: 12 }} onClick={() => setMore(true)}>Show all {Math.min(rows.length, 500)} runs</button>}
-        <p className="note">Tap a row to open the run. Since {dayOf(now - d.days * 864e5)} at most. The full tables are still on the <a href="/beta/admin/">old spend page</a>.</p>
+        <p className="note">Tap a row to open the run. Since {dayOf(now - d.days * 864e5)} at most. The full tables (by person, by trip, weekly trends) are still on the <a href={STAGE === 'live' ? '/admin/' : '/beta/admin/'}>old spend page</a>.</p>
       </section>
     </>
   );

@@ -433,6 +433,20 @@ await check('Ops portal', 'Staff only, checked on the server', async () => {
   return { note: 'every portal call (reads, assign, close, reopen, reply, fixes, Audit) refuses a made-up session; /beta/ops/ asks to sign in' };
 });
 
+// 0b2. The live portal's copy (/ops/, 11 Dec 2026): on a PR preview the live /api refuses every call (nolive), so
+// unmerged code never reaches live data, and /ops/ loads and asks to sign in to the live app (not the beta).
+await check('Ops portal', 'Live copy at /ops/ stays off live data on a preview', async () => {
+  const root = new URL('../', URL0).href;
+  const res = await ctx.request.post(root + 'api', { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, data: JSON.stringify({ fn: 'apiHealth', args: [] }) });
+  const j = await res.json();
+  if (j.ok || j.error !== 'nolive') throw new Error('the live /api on a preview answered ' + (j.ok ? 'ok' : j.error));
+  await page.goto(root + 'ops/', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('text=Sign in first', { timeout: 15000 });
+  const link = await page.getAttribute('.center a', 'href');
+  if (link !== '/') throw new Error('/ops/ points to ' + link + ' to sign in, not the live app');
+  return { note: 'the live /api answers nolive on the preview; /ops/ asks to sign in at the live app' };
+});
+
 // 0c. Sign-in self-fix messages (task 67, 11 Dec 2026): signinHelp spots a domain typo without a sign-in, and the
 // decluttered sign-in footer shows Get help, See a demo and Privacy policy. One Members read.
 await check('Sign-in', 'Self-fix help and the footer', async () => {

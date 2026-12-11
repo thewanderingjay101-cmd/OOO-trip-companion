@@ -1,14 +1,14 @@
 # Ops portal (task 67): type-checks, tests and builds portal/ (React + TypeScript), and fails if the committed build
-# in beta/ops/ doesn't match a fresh one. Runs only when the portal, shared/ or its build changes (Actions minutes).
+# in beta/ops/ and ops/ (the same files, live and test) doesn't match a fresh one. Runs only when the portal, shared/ or its build changes (Actions minutes).
 # See README "Ops portal".
 name: Portal
 
 on:
   pull_request:
-    paths: ['portal/**', 'shared/**', 'beta/ops/**', '.github/workflows/portal.yml']
+    paths: ['portal/**', 'shared/**', 'beta/ops/**', 'ops/**', '.github/workflows/portal.yml']
   push:
     branches: [main]
-    paths: ['portal/**', 'shared/**', 'beta/ops/**', '.github/workflows/portal.yml']
+    paths: ['portal/**', 'shared/**', 'beta/ops/**', 'ops/**', '.github/workflows/portal.yml']
 
 permissions:
   contents: read
@@ -35,11 +35,11 @@ jobs:
         run: npm run typecheck
       - name: Tests (self-fix rules, queue, spend checks, case summary)
         run: npm test
-      - name: Build matches the committed beta/ops/
+      - name: Build matches the committed beta/ops/ and ops/
         run: |
           npx vite build
-          if ! git diff --quiet -- ../beta/ops || [ -n "$(git status --porcelain -- ../beta/ops)" ]; then
-            git status --short -- ../beta/ops
-            echo "::error::beta/ops/ is out of date: run 'npm run build' in portal/ and commit beta/ops/"
+          if ! git diff --quiet -- ../beta/ops ../ops || [ -n "$(git status --porcelain -- ../beta/ops ../ops)" ]; then
+            git status --short -- ../beta/ops ../ops
+            echo "::error::beta/ops/ or ops/ is out of date: run 'npm run build' in portal/ and commit both"
             exit 1
           fi
