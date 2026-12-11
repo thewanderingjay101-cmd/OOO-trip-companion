@@ -61,6 +61,14 @@ with tempfile.TemporaryDirectory() as tmp:
     tests = sorted(f for f in os.listdir(os.path.join(root, 'tests')) if f.endswith(('_test.py', '_test.js', '_test.mjs')))
     check(all(any(c.endswith('tests/' + f) for c in cmds) for f in tests), 'every tests/*_test file is in the README\'s Build and test list')
 
+    # Ops portal (task 67): beta/ops/ is portal/ built by Vite (CI's Portal workflow rebuilds it and compares)
+    ops = read(root, 'beta', 'ops', 'index.html')
+    check('noindex' in ops and '/beta/ops/assets/' in ops, 'the Ops portal is built for /beta/ops/ and kept out of search engines')
+    bundle = ''.join(read(root, 'beta', 'ops', 'assets', f) for f in os.listdir(os.path.join(root, 'beta', 'ops', 'assets')) if f.endswith('.js'))
+    check('/beta/api' in bundle and 'jfbeta:jf-session' in bundle, 'the Ops portal calls the test backend with the beta sign-in')
+    check('installSample' not in bundle and 'mei.t@example.com' not in bundle, 'the Ops portal build has no sample rows')
+    check(not os.path.exists(os.path.join(root, 'ops')), 'no live /ops/ yet: the portal is beta only until its data moves to D1')
+
     # Claude spend page (task 40): live calls the live backend with the live sign-in, beta/admin/ the test one with its own
     adm, badm = read(root, 'admin', 'index.html'), read(root, 'beta', 'admin', 'index.html')
     check('var API = "https://script.google.com/macros/s/' in adm and 'var SKEY = "jf-session"' in adm, 'admin page calls the live /exec link with the live sign-in')

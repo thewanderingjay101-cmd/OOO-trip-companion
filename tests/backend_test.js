@@ -1087,6 +1087,35 @@ function tripsSheet(world, withOrganiser) {
   check(d.email === 'admin@example.com' && d.env === 'test', 'ADMIN_EMAIL can open it');
   w.props.ADMIN_EMAILS = 'boss@example.com, ev@example.com';
   check(api('getSpend', [A]).error === 'notadmin' && res(api('getSpend', [O])).email === 'ev@example.com', 'ADMIN_EMAILS, when set, replaces ADMIN_EMAIL');
+  // Ops portal staff check (Staff.js, task 67): the same list, checked on the server
+  check(api('staffMe', ['nope']).error === 'signin', 'staffMe needs a sign-in');
+  check(api('staffMe', [A]).error === 'notstaff', 'staffMe refuses an email that isn\'t staff ("notstaff")');
+  const me = res(api('staffMe', [O]));
+  check(me.email === 'ev@example.com' && me.role === 'Owner' && me.name === 'KA' && me.env === 'test', 'staffMe gives a staff email its role and name');
+  check(!('runs' in me) && Object.keys(me).sort().join() === 'email,env,name,role', 'staffMe sends nothing but who is signed in');
+  // Ops portal read-only calls (Staff.js, task 67): staff only, real rows, never the Email log's Body (codes)
+  const rowOf = (tab, o) => M[tab][0].map(h => (h in o ? o[h] : ''));
+  const t5 = new Date(Date.now() - 5 * 60e3).toISOString(), t9 = new Date(Date.now() - 9 * 60e3).toISOString();
+  M['Email log'].push(rowOf('Email log', { Time: t9, To: 'mei.t@example.com', Kind: 'code', Trip: '', Provider: 'outbox', Status: 'Failed: mailbox does not exist', Body: 'Your code is 482913' }));
+  M['Error log'].push(rowOf('Error log', { Time: t9, Ref: 'JF-ERR111', Function: 'requestCode', Trip: 't-one', Person: 'mei.t@example.com', Message: 'codelimit' }));
+  M.Members.push(['t-one', 'mei.tan@example.com', 'Can edit', 'Mei', '', 'ev@example.com', 'Invited']);
+  M.Support.push(rowOf('Support', { Time: t5, Ref: 'JF-7KQ2MX', Kind: 'access', Trip: 't-one', Name: 'Mei T.', Email: 'mei.t@example.com', Message: 'I never got the sign-in code', Details: '{}', 'Sent to': 'organiser', Status: 'Emailed' }));
+  w.props['LOCK_pin-fails-t-one'] = String(Date.now() + 3600e3);
+  check(api('opsToday', [A]).error === 'notstaff' && api('opsCase', [A, 'JF-7KQ2MX']).error === 'notstaff' && api('opsPerson', [A, 'mei.t@example.com']).error === 'notstaff' && api('opsSearch', [A, 'mei']).error === 'notstaff', 'every Ops call refuses someone who isn\'t staff');
+  const td = res(api('opsToday', [O]));
+  const help = td.items.find(i => i.ref === 'JF-7KQ2MX');
+  check(help && help.source === 'Help' && help.due - help.time === 3600e3 && td.items.some(i => i.source === 'Lockout' && i.trip === 't-one'), 'Today lists a help request (due in an hour for sign-in trouble) and a PIN lock');
+  check(td.items.some(i => i.source === 'Cost alert' && i.ref === 'RUN-0') === false, 'Today leaves out rows older than a week');
+  const cs = res(api('opsCase', [O, 'JF-7KQ2MX']));
+  check(cs.case.email === 'mei.t@example.com' && cs.records.some(r => r.where === 'Email log' && /Failed/.test(r.status)) && cs.records.some(r => r.where === 'Error log') && cs.invites.includes('mei.tan@example.com'), 'a case comes with its email, error and member records');
+  check(!JSON.stringify(cs).includes('482913'), 'a case never carries the Email log body (sign-in codes)');
+  check(api('opsCase', [O, 'JF-NOPE']).error === 'nothing', 'an unknown reference is "nothing"');
+  const pr = res(api('opsPerson', [O, 'Ev@Example.com']));
+  check(pr.email === 'ev@example.com' && pr.trips.some(t => t.trip === 't-one') && typeof pr.credits.balance === 'number', 'a person comes with their trips and credits');
+  check(!JSON.stringify(res(api('opsPerson', [O, 'mei.t@example.com']))).includes('482913'), 'a person\'s emails never carry the body');
+  const sr = res(api('opsSearch', [O, 'jf-7kq']));
+  check(sr.results.length === 1 && sr.results[0].kind === 'case', 'search finds a help reference');
+  check(res(api('opsSearch', [O, 'mei'])).results.some(r => r.kind === 'person' && r.id === 'mei.tan@example.com'), 'search finds a person by email or name');
   d = res(api('getSpend', [O]));
   const r1 = d.runs.find(r => r.time === now && r.cost === 0.41);
   check(d.runs.length === 2 && !d.runs.some(r => r.cost === 9), 'rows older than ' + d.days + ' days are left out');

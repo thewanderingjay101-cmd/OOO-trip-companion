@@ -415,6 +415,20 @@ await check('Worker API', 'Answers from the test D1', async () => {
   return { note: h.migrations + ' migration(s) applied' };
 });
 
+// 0b. The Ops portal (task 67): staff only, checked on the server. A made-up session is refused by every portal call,
+// and the page with no sign-in says "Sign in first". Reads nothing from the sheets, so it costs no Sheets reads.
+await check('Ops portal', 'Staff only, checked on the server', async () => {
+  const fake = 'f'.repeat(64);
+  for (const fn of ['staffMe', 'opsToday', 'opsPerson', 'getSpend']) {
+    const res = await ctx.request.post(URL0 + 'api', { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, data: JSON.stringify({ fn, args: [fake, 'x@example.com'] }) });
+    const j = await res.json();
+    if (j.ok || j.error !== 'signin') throw new Error(fn + ' with a made-up session answered ' + (j.ok ? 'ok' : j.error));
+  }
+  await page.goto(URL0 + 'ops/', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('text=Sign in first', { timeout: 15000 });
+  return { note: 'staffMe, opsToday, opsPerson and getSpend refuse a made-up session; /beta/ops/ asks to sign in' };
+});
+
 // 1. The demo trip: needs no PIN, so it runs on every PR
 runs.push('demo');
 if (await check('Demo trip', 'Opens', async () => {
