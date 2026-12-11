@@ -97,6 +97,7 @@ The Members sheet tabs People, Members, Sessions, Trip settings, Join requests, 
   3. In the editor, run `copyToD1` (copies the tabs and the Trips sheet; only reads the sheets), then `checkD1Copy` (compares every row and cell; it must log "D1 matches the sheets"). `copyToD1Again` replaces what D1 has for those tabs (a dry run again on test, or a copy that stopped halfway on live) and refuses once `DATA_STORE` = `d1`.
   4. Set `DATA_STORE` = `d1`. To go back, delete it: the app reads the sheets again (anything written to D1 in between is not in the sheets).
   No new Google permission is needed (the bridge uses `UrlFetchApp`, already allowed), so no re-authorising.
+- **Where it stands:** the test project runs on D1 since 11 Dec 2026 (copied and checked, JY signed in on the PR 123 preview). Live stays on the sheets until the live switch (in a quiet hour, not during Danang, 16 to 20 Jan 2027).
 - **While a project is on D1, deploy only code that has Store.js.** The test project runs the last-pushed PR's code: a PR branched from main before this merged would read the sheets again. Update such a PR from main first.
 - **Caches are as before:** sessions and memberships are still cached 10 minutes in Apps Script, the trip list 1 minute. Sign-in code limits stay in the cache.
 - **Looking at the data:** the D1 console (see "Worker API and D1"), e.g. `SELECT trip, email, role, status FROM members WHERE trip = '<key>';`. PINs show only as `pin_hash` and `pin_box`.
