@@ -136,3 +136,7 @@ ol.hist li { margin-bottom: 6px; }
 .closebox input { flex: 1; min-width: 220px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; font: inherit; background: var(--surface); color: var(--ink); }
 .fix.confirm { cursor: default; background: var(--warn-soft); flex-wrap: wrap; }
 ol.hist li.bad { color: var(--persimmon); }
+
+/* the beta copy says so on every screen, so test and live are never mixed up (task 67, live /ops/) */
+.stage-strip { background: var(--warn-soft); border-radius: 12px; padding: 8px 14px; font-size: 13px; margin: -12px 0 20px; }
+.stage-strip a { font-weight: 600; }

@@ -62,12 +62,18 @@ with tempfile.TemporaryDirectory() as tmp:
     check(all(any(c.endswith('tests/' + f) for c in cmds) for f in tests), 'every tests/*_test file is in the README\'s Build and test list')
 
     # Ops portal (task 67): beta/ops/ is portal/ built by Vite (CI's Portal workflow rebuilds it and compares)
+    # One build, two copies (11 Dec 2026): ops/ (live) is the same files as beta/ops/ (test), with relative asset links;
+    # the page picks /api or /beta/api, and its sign-in, from its own path.
     ops = read(root, 'beta', 'ops', 'index.html')
-    check('noindex' in ops and '/beta/ops/assets/' in ops, 'the Ops portal is built for /beta/ops/ and kept out of search engines')
+    check('noindex' in ops and 'src="./assets/' in ops, 'the Ops portal uses relative asset links and is kept out of search engines')
+    def tree(*parts):
+        base = os.path.join(root, *parts)
+        return {os.path.relpath(os.path.join(d, f), base): open(os.path.join(d, f), 'rb').read() for d, _, fs in os.walk(base) for f in fs}
+    check(os.path.isdir(os.path.join(root, 'ops')) and tree('ops') == tree('beta', 'ops'), 'ops/ (live) is an exact copy of beta/ops/ (test)')
     bundle = ''.join(read(root, 'beta', 'ops', 'assets', f) for f in os.listdir(os.path.join(root, 'beta', 'ops', 'assets')) if f.endswith('.js'))
-    check('/beta/api' in bundle and 'jfbeta:jf-session' in bundle, 'the Ops portal calls the test backend with the beta sign-in')
+    check('/beta/api' in bundle and 'jfbeta:jf-session' in bundle and re.search(r'[`"\']/api[`"\']', bundle) and re.search(r'[`"\']jf-session[`"\']', bundle),
+          'the Ops portal knows both stages: /beta/api with the beta sign-in, /api with the live one')
     check('installSample' not in bundle and 'mei.t@example.com' not in bundle, 'the Ops portal build has no sample rows')
-    check(not os.path.exists(os.path.join(root, 'ops')), 'no live /ops/ yet: the portal is beta only until its data moves to D1')
 
     # Claude spend page (task 40): live calls the live backend with the live sign-in, beta/admin/ the test one with its own
     adm, badm = read(root, 'admin', 'index.html'), read(root, 'beta', 'admin', 'index.html')

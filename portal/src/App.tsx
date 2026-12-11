@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ApiError, APP_HOME, call, sessionToken } from './api.ts';
+import { ApiError, APP_HOME, call, sessionToken, STAGE } from './api.ts';
 import type { SearchResult, StaffMe, TodayData } from './types.ts';
 import { counts } from './lib/queue.ts';
 import { initials } from './lib/format.ts';
@@ -53,8 +53,9 @@ const Duck = () => (
 
 export function Problem({ error, what }: { error: ApiError; what?: string }) {
   const m: Record<string, [string, ReactNode]> = {
-    signin: ['Sign in first', <>Open <a href={APP_HOME}>Just Follow beta</a> on this browser and sign in with your staff email, then come back here.</>],
-    notstaff: ['Staff only', 'This portal is for the Just Follow team. Your email isn\'t on the staff list (script property ADMIN_EMAILS, or ADMIN_EMAIL, on the test backend).'],
+    signin: ['Sign in first', <>Open <a href={APP_HOME}>{STAGE === 'live' ? 'Just Follow' : 'Just Follow beta'}</a> on this browser and sign in with your staff email, then come back here.</>],
+    notstaff: ['Staff only', `This portal is for the Just Follow team. Your email isn't on the staff list (script property ADMIN_EMAILS, or ADMIN_EMAIL, on the ${STAGE} backend).`],
+    nolive: ['Live data opens only at justfollow.app', <>This copy is a preview, which never reaches live data. Use <a href="/beta/ops/">the beta portal</a> here, or <a href="https://justfollow.app/ops/">justfollow.app/ops/</a> for live.</>],
     notadmin: ['Staff only', 'Your email isn\'t on the admin list (ADMIN_EMAILS).'],
     nothing: ['Not found', `There's no ${what || 'record'} with that reference.`],
     noserver: ['Backend not set up', 'This stage has no backend link yet.'],
@@ -151,14 +152,17 @@ export function App() {
   return (
     <div className="shell">
       <aside className="side">
-        <a className="brand" href={href('today')}><Duck /><span><b>Just Follow</b><small>OPS PORTAL</small></span></a>
+        <a className="brand" href={href('today')}><Duck /><span><b>Just Follow</b><small>OPS PORTAL{STAGE === 'test' ? ' · BETA' : ''}</small></span></a>
         <Nav route={route} today={today.data} />
         <div className="me">
           <div className="who"><span className="avatar">{initials(me.name, me.email)}</span><span><b>{me.name || me.email}</b>{me.role}</span></div>
-          <div className="env">{me.env === 'test' ? 'Test backend' : 'Live backend'} · <a href={APP_HOME}>open the app</a></div>
+          <div className="env">{me.env === 'test' ? 'Test backend' : 'Live backend'} · <a href={APP_HOME}>{me.env === 'test' ? 'open the beta' : 'open the app'}</a></div>
         </div>
       </aside>
-      <main className="main">{screen}</main>
+      <main className="main">
+        {STAGE === 'test' && <div className="stage-strip">Beta portal: test backend and beta data. Live is at <a href="https://justfollow.app/ops/">justfollow.app/ops/</a>.</div>}
+        {screen}
+      </main>
     </div>
   );
 }
