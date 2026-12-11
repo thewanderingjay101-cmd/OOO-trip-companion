@@ -1,16 +1,32 @@
-import { useState } from 'react';
-import type { PersonData } from '../types.ts';
+import { useEffect, useState } from 'react';
+import type { AuditEntry, PersonData, StaffMe } from '../types.ts';
+import type { FixName, OpsItem } from '../../../shared/ops.ts';
+import { ACTION_LABEL, actionError, auditLines, fix as runFix } from '../lib/actions.ts';
 import { href, Loading, Problem, Search, useCall } from '../App.tsx';
 import { dayOf, initials, maskEmail, shortWhen, whenOf } from '../lib/format.ts';
 
-export function PersonScreen({ email }: { email: string }) {
-  const { data: d, error } = useCall<PersonData>('opsPerson', [email]);
+export function PersonScreen({ email }: { email: string; me: StaffMe }) {
+  const { data: d, error, reload } = useCall<PersonData>('opsPerson', [email]);
   const [show, setShow] = useState(false);
-  const off = 'Comes with the Audit table';
+  const [ask, setAsk] = useState<{ name: FixName; target: string; trip: string; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [lines, setLines] = useState<AuditEntry[]>([]);
+  const loadLines = () => { auditLines({ person: email }).then(r => setLines(r.entries)).catch(() => setLines([])); };
+  useEffect(loadLines, [email]);
+  const off = 'Comes in a later phase';
+  const askFix = (name: FixName, text: string, trip = '', target = email) => { setMsg(null); setAsk({ name, target, trip, text }); };
+  const doFix = async () => {
+    if (!ask) return;
+    setBusy(true);
+    const item: OpsItem = { key: 'person', source: 'Person', trip: ask.trip, email };
+    try { const r = await runFix(item, ask.name, ask.target); setMsg({ text: r.note }); reload(); } catch (e) { setMsg({ text: actionError(e), bad: true }); }
+    finally { setBusy(false); setAsk(null); loadLines(); }
+  };
   const top = (title: string, sub: React.ReactNode) => (
     <div className="top">
       <div className="title"><h1>{title}</h1><p className="sub crumbs">{sub}</p></div>
-      <button className="btn" disabled title={off}>Sign out everywhere</button>
+      <button className="btn" onClick={() => askFix('signOutAll', `Sign ${maskEmail(email)} out on every phone? They sign back in with a new code.`)}>Sign out everywhere</button>
       <button className="btn dark" disabled title="Goodwill credits stay with the project assistant on request (JY, 9 Dec)">Gift or refund credits</button>
       <Search />
     </div>
@@ -31,6 +47,14 @@ export function PersonScreen({ email }: { email: string }) {
   return (
     <>
       {top(name, crumbs(show ? d.email : maskEmail(d.email)))}
+      {ask && (
+        <div className="card closebox" role="dialog" aria-label="Confirm">
+          <b>{ask.text}</b><small className="muted">Written to the Audit trail with your name.</small>
+          <button className="btn dark" disabled={busy} onClick={doFix}>{busy ? 'Working…' : 'Yes, do it'}</button>
+          <button className="btn" onClick={() => setAsk(null)}>Cancel</button>
+        </div>
+      )}
+      {msg && <div className={'banner' + (msg.bad ? ' bad' : ' good')} role="status">{msg.text}</div>}
       <section className="card" style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
         <span className="avatar big">{initials(name, d.email)}</span>
         <div style={{ flex: 1, minWidth: 220 }}>
@@ -58,7 +82,7 @@ export function PersonScreen({ email }: { email: string }) {
                   <td>{t.role || '—'}</td>
                   <td><span className={'pill ' + (t.status === 'Active' || !t.status ? 'good' : 'warn')}>{t.status || 'Active'}{t.added && t.status !== 'Active' ? ' ' + dayOf(t.added) : ''}</span></td>
                   <td>{t.nameOnTrip || '—'}</td>
-                  <td>{t.status && t.status !== 'Active' ? <button className="btn small" disabled title={off}>Resend invite</button> : null}</td>
+                  <td>{t.status && t.status !== 'Active' ? <button className="btn small" onClick={() => askFix('resendInvite', `Send the ${t.name} invite to ${maskEmail(d.email)} again?`, t.trip)}>Resend invite</button> : null}</td>
                 </tr>
               ))}</tbody>
             </table>{!d.trips.length && <p className="empty">Not on any trip.</p>}</div>
@@ -83,11 +107,10 @@ export function PersonScreen({ email }: { email: string }) {
               <tbody>{events.map((e, i) => <tr key={i}><td className="nowrap" title={whenOf(e.time)}>{shortWhen(e.time, d.now)}</td><td>{e.bad ? <span style={{ color: 'var(--persimmon)' }}>{e.text}</span> : e.text}</td></tr>)}</tbody>
             </table>{!events.length && <p className="empty">Nothing in the last 30 days.</p>}</div>
             <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
-              <button className="btn dark" disabled title={off}>Clear code limit</button>
-              <button className="btn" disabled title={off}>Resend code</button>
-              <button className="btn" disabled title={off}>Link another email</button>
+              <button className="btn dark" onClick={() => askFix('clearLimit', `Clear the code limit for ${maskEmail(d.email)}?`)}>Clear code limit</button>
+              <button className="btn" onClick={() => askFix('sendCode', `Send ${maskEmail(d.email)} a sign-in code now?`)}>Send a sign-in code</button>
             </div>
-            <p className="note">The fix buttons turn on with the Audit table, so every action is logged.</p>
+            <p className="note">Each fix is written to the <a href={href('audit')}>Audit trail</a>. A different address goes through the organiser, from the case.</p>
           </section>
         </div>
         <div>
@@ -96,8 +119,12 @@ export function PersonScreen({ email }: { email: string }) {
             {d.help.length ? <ul style={{ paddingLeft: 18, margin: 0 }}>{d.help.slice(0, 8).map(h => <li key={h.ref}><a href={href('case', h.ref)}>{h.ref}</a> · {dayOf(h.time)} · {h.message}</li>)}</ul> : <p className="empty">None.</p>}
           </section>
           <section className="card">
+            <h2 style={{ marginBottom: 10 }}>Staff actions</h2>
+            {lines.length ? <ul style={{ paddingLeft: 18, margin: 0 }}>{lines.slice(0, 10).map(a => <li key={a.id}>{shortWhen(a.at, d.now)} · {ACTION_LABEL[a.action] || a.action}{a.caseRef ? <> on <a href={href('case', a.caseRef)}>{a.caseRef}</a></> : ''} · {a.staffName}{a.result !== 'ok' ? ' · ' + a.result : ''}</li>)}</ul> : <p className="empty">None yet.</p>}
+          </section>
+          <section className="card">
             <h2 style={{ marginBottom: 10 }}>Staff notes</h2>
-            <textarea placeholder="Visible to staff only" disabled title="Comes with the Staff table" />
+            <textarea placeholder="Visible to staff only" disabled title="Comes in a later phase" />
           </section>
         </div>
       </div>

@@ -4,7 +4,7 @@ import { closestInvite, codeLimitEnds, fixDomainTypo, CODES_PER_HOUR } from '../
 import type { CaseData } from '../types.ts';
 import { clockOf } from './format.ts';
 
-export type FixId = 'clearLimit' | 'resendInvite' | 'linkEmail' | 'openPerson';
+export type FixId = 'clearLimit' | 'resendInvite' | 'askOrganiser' | 'openPerson';
 
 export interface CaseSummary {
   text: string;
@@ -33,7 +33,7 @@ export function summarise(d: CaseData): CaseSummary {
     if (failed.length) parts.push(`${failed.length === 1 ? 'A code email' : failed.length + ' code emails'} to it failed (Email log).`);
     if (limitHit) parts.push(`They reached the code limit (${CODES_PER_HOUR} an hour)${limitEnds ? `, which ends at ${clockOf(limitEnds)}` : ''}.`);
     if (meant) { fix = `ask them to use ${meant}${limitHit ? ', and clear their code limit' : ''}. No credit or trip change needed.`; fixes.push('resendInvite'); }
-    else if (c.trip && !onTrip) { fix = 'ask the organiser which email they invited, or link this one to their invite.'; fixes.push('linkEmail'); }
+    else if (c.trip && !onTrip) { fix = 'ask the organiser to add this address, or which one they invited.'; fixes.push('askOrganiser'); }
     else if (limitHit) fix = 'clear their code limit so they can ask for a new code now.';
     if (limitHit) fixes.unshift('clearLimit');
   } else if (c.source === 'Flag') {

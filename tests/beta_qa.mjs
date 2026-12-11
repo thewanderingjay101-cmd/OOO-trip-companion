@@ -419,14 +419,18 @@ await check('Worker API', 'Answers from the test D1', async () => {
 // and the page with no sign-in says "Sign in first". Reads nothing from the sheets, so it costs no Sheets reads.
 await check('Ops portal', 'Staff only, checked on the server', async () => {
   const fake = 'f'.repeat(64);
-  for (const fn of ['staffMe', 'opsToday', 'opsPerson', 'getSpend']) {
-    const res = await ctx.request.post(URL0 + 'api', { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, data: JSON.stringify({ fn, args: [fake, 'x@example.com'] }) });
+  // the writes (Worker, on D1, 11 Dec 2026) too: assign, close, reopen, reply, fixes and the Audit trail
+  const item = { key: 'JF-BETAQA', source: 'Help', email: 'x@example.com' };
+  const calls = [['staffMe', ['x@example.com']], ['opsToday', []], ['opsPerson', ['x@example.com']], ['getSpend', []], ['opsCase', ['JF-BETAQA']],
+    ['opsAssign', [item, '']], ['opsClose', [item, 'Fixed', '']], ['opsReopen', [item]], ['opsReply', [item, 'hi', false]], ['opsFix', [item, 'clearLimit', '']], ['opsAudit', [{}]]];
+  for (const [fn, rest] of calls) {
+    const res = await ctx.request.post(URL0 + 'api', { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, data: JSON.stringify({ fn, args: [fake, ...rest] }) });
     const j = await res.json();
     if (j.ok || j.error !== 'signin') throw new Error(fn + ' with a made-up session answered ' + (j.ok ? 'ok' : j.error));
   }
   await page.goto(URL0 + 'ops/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('text=Sign in first', { timeout: 15000 });
-  return { note: 'staffMe, opsToday, opsPerson and getSpend refuse a made-up session; /beta/ops/ asks to sign in' };
+  return { note: 'every portal call (reads, assign, close, reopen, reply, fixes, Audit) refuses a made-up session; /beta/ops/ asks to sign in' };
 });
 
 // 1. The demo trip: needs no PIN, so it runs on every PR

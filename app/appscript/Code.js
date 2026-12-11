@@ -282,6 +282,8 @@ var API_FNS = {
   opsCase: function (a) { return opsCase(a[0], a[1]); },
   opsPerson: function (a) { return opsPerson(a[0], a[1]); },
   opsSearch: function (a) { return opsSearch(a[0], a[1]); },
+  opsReply: function (a) { return opsReply(a[0], a[1], a[2]); },
+  opsFix: function (a) { return opsFix(a[0], a[1], a[2], a[3]); },
   // "Not right?" on a finished request (Feedback.js)
   flagRequest: function (a) { return flagRequest(a[0], a[1], a[2], a[3], a[4]); },
   postInbox: function (a) { return postInbox(a[0], a[1], a[2], a[3], a[4]); },
