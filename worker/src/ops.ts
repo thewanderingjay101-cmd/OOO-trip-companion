@@ -155,12 +155,18 @@ export const opsHandlers = {
     const tok = token(tokIn);
     const r = await appsScript<Record<string, unknown> & { items: Item[]; me: StaffMe }>(ctx, 'opsToday', [tok]);
     const names = await staffNames(ctx.db);
-    const since = Date.now() - 8 * 864e5;
-    const rows = await ctx.db.prepare('SELECT * FROM cases WHERE updated_at >= ?1 OR status = ?2').bind(since, 'open').all<CaseRow>();
-    const byKey = new Map(rows.results.map(c => [c.ref, c]));
+    const keyOf = (i: Item) => (i.source === 'Lockout' ? `${i.ref}@${i.until ?? i.due ?? 0}` : i.ref);
+    // the queue's own keys, however long ago the case was touched (D1 takes at most 100 bound values a statement)
+    const keys = [...new Set(r.items.map(keyOf))];
+    const byKey = new Map<string, CaseRow>();
+    for (let k = 0; k < keys.length; k += 90) {
+      const part = keys.slice(k, k + 90);
+      const rows = await ctx.db.prepare(`SELECT * FROM cases WHERE ref IN (${part.map((_, i) => '?' + (i + 1)).join(', ')})`).bind(...part).all<CaseRow>();
+      for (const c of rows.results) byKey.set(c.ref, c);
+    }
     const open: Item[] = [], closed: Item[] = [];
     for (const i of r.items) {
-      const key = i.source === 'Lockout' ? `${i.ref}@${i.until ?? i.due ?? 0}` : i.ref;
+      const key = keyOf(i);
       const c = byKey.get(key);
       const it = { ...i, key, state: c ? stateOf(c, names) : null };
       (c && c.status === 'closed' ? closed : open).push(it);
@@ -170,7 +176,7 @@ export const opsHandlers = {
 
   /** One case from Apps Script, with its owner, status and Audit lines from D1. */
   async opsCase(ctx: CallContext, tokIn: unknown, refIn: unknown) {
-    const tok = token(tokIn), ref = str(refIn, 60);
+    const tok = token(tokIn), ref = str(refIn, 120);
     const r = await appsScript<Record<string, unknown>>(ctx, 'opsCase', [tok, ref]);
     const names = await staffNames(ctx.db);
     const c = await ctx.db.prepare('SELECT * FROM cases WHERE ref = ?1').bind(ref).first<CaseRow>();
