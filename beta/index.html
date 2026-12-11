@@ -829,8 +829,16 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .gate .alt { text-align: center; font-size: 14px; margin: 2px 0 0; }
 .alt.gate { text-align: center; font-size: 14px; margin: 2px auto 0; }
 .gate .alt .linkbtn, .gate .alt a, .alt.gate .linkbtn, .alt.gate a { font-size: 14px; }
-#gate-foot { text-align: center; }
-#gate-foot, #gate-foot .linkbtn, #gate-foot a { font-size: 14px; }
+/* sign-in footer, decluttered (JY 11 Dec 2026): two small round buttons, Privacy policy as fine print below */
+.gate .alt.soft, .alt.gate.soft { color: var(--ink-3); }
+#si-alt { margin-top: 14px; }
+#gate-foot { display: block; text-align: center; margin: 24px auto 8px; }
+#gate-foot .row { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+#gate-foot .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; cursor: pointer; }
+#gate-foot .fine { margin-top: 14px; }
+#gate-foot .fine a { display: inline-block; padding: 6px; font-size: 12px; color: var(--ink-3); text-decoration: none; }
+#gate-foot[hidden] { display: none; }
+#si-sent .linkbtn { font-size: inherit; }
 /* passkeys (JY 9 Dec 2026): the "or" line on sign-in and the list in Me */
 .or { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 2px 0; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -842,6 +850,9 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .pk-row b { display: block; font-size: 15px; } .pk-row span { font-size: 12px; color: var(--ink-3); } .pk-row .linkbtn { margin-left: auto; }
 .nocard { background: var(--persimmon-soft); color: var(--persimmon); border-radius: var(--r); padding: 12px 14px; font-size: 14px; }
 .nocard b { display: block; font-size: 16px; margin-bottom: 2px; }
+.nocard .sifix b, .sifix b { display: inline; font-size: inherit; }
+.sifix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; padding: 10px 12px; border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 14px; border: 1px solid var(--line); }
+.sifix span { flex: 1 1 180px; }
 .okcard { background: var(--good-soft); color: var(--good); border-radius: var(--r); padding: 10px 14px; font-size: 14px; }
 .tripcard { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); text-decoration: none; color: var(--ink); }
 .tripcard:first-child { border-top: 0; }
@@ -6191,10 +6202,10 @@ function startApp(DATA) {
     '<label for="si-c" class="sr">6-digit code</label>' +
     '<input id="si-c" class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required>' +
     '<button type="submit" class="btn duck" id="si-go">Sign in</button>' +
-    '<p class="hint" id="si-cmsg" role="status" aria-live="polite"></p>' +
-    '<p class="alt">No email? Check spam. <button type="button" class="linkbtn" id="si-again">Send a new code</button> · <button type="button" class="linkbtn" id="si-other">Use a different email</button></p></form>' +
+    '<p class="hint" id="si-cmsg" role="status" aria-live="polite"></p><div id="si-fix" aria-live="polite"></div>' +
+    '<p class="alt soft">Not in your inbox? Check spam, or <button type="button" class="linkbtn" id="si-again">send a new code</button>.</p></form>' +
     '<div class="gate" id="si-none" hidden></div>' +
-    '<p class="alt gate" id="si-alt"><button type="button" class="linkbtn" id="to-pin">Have a trip PIN? Open with the PIN</button></p></div>' +
+    '<p class="alt gate soft" id="si-alt">Have a trip PIN? <button type="button" class="linkbtn" id="to-pin">Use the PIN</button></p></div>' +
     // the trip PIN (still works for trips that haven't moved to sign-in)
     '<form class="section gate" id="gate" autocomplete="off" hidden>' +
     '<h3>Open your trip</h3><p class="hint">Enter the PIN your organiser shared. We’ll remember it after that, so you can just follow.</p>' +
@@ -6205,7 +6216,8 @@ function startApp(DATA) {
     '<p class="alt"><button type="button" class="linkbtn" id="to-signin">Sign in with your email instead</button></p></form>' +
     '<div id="yourtrips" hidden></div>' +
     '<div id="gate-help" hidden></div>' +
-    '<p class="alt gate" id="gate-foot"><button type="button" class="linkbtn" id="gh-open">Trouble signing in?</button> · <a href="?demo=1">See a demo trip</a> · <a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy and terms</a></p>';
+    '<nav class="gate" id="gate-foot" aria-label="More"><div class="row"><button type="button" class="chip" id="gh-open"><span aria-hidden="true">💬</span> Get help</button><a class="chip" href="?demo=1"><span aria-hidden="true">👀</span> See a demo</a></div>' +
+    '<div class="fine"><a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy policy</a></div></nav>';
   var form = document.getElementById('gate'), input = document.getElementById('pin'), msg = document.getElementById('gate-msg'), btn = document.getElementById('unlock');
   var splash = document.getElementById('splash'), sub = document.getElementById('sub');
   var signin = document.getElementById('signin'), yourtrips = document.getElementById('yourtrips'), foot = document.getElementById('gate-foot');
@@ -6341,6 +6353,13 @@ function startApp(DATA) {
         showSplash(false);
         if (key === 'wrong' && want && pin.indexOf('k:') === 0) store('trip-' + want + '-pin', null);
         msg.textContent = key ? (auto && key === 'wrong' ? 'The saved PIN no longer works. Enter the new one, then add the page to your Home Screen again.' : MSG[key]) : 'Could not load the trip. Check your connection and try again.' + refText(err);
+        // when the pause ends (task 67 self-fixes)
+        var shown = msg.textContent;
+        if (key === 'locked' || key === 'lockedlong') siHelp('', want, function (h) {
+          if (!(h.lockUntil > Date.now()) || msg.textContent !== shown) return;  // a newer try has its own message
+          msg.textContent = (h.lockLong ? 'Typing a PIN for this trip is paused after a lot of wrong tries. Your organiser has been told. ' : 'Too many wrong tries. ') +
+            'You can try again at ' + siClock(h.lockUntil) + ' (' + siIn(h.lockUntil) + '). Signing in with your email works now.';
+        });
         input.focus();
       });
   }
@@ -6348,21 +6367,46 @@ function startApp(DATA) {
   form.addEventListener('submit', function (e) { e.preventDefault(); var v = input.value.trim(); if (v) attempt(v, false); });
 
   /* ---- email sign-in ---- */
-  var siEmail = '';
+  var siEmail = '', siAsked = '';  // siAsked: the last address a code was asked for, so a late answer for an older one is dropped
   function siMsg(t) { document.getElementById('si-msg').textContent = t || ''; }
   var SI_ERR = { bademail: 'Check the email address and try again.', toomany: 'Too many wrong codes. Ask for a new code.',
     codelimit: "You've asked for 5 codes in the last hour. Use the newest code you got, or try again in an hour.",
     busy: 'Lots of people are signing in right now. Try again in a minute.', mailcap: "We can't send more emails today. Try again tomorrow, or open the trip with its PIN.",
     signupbusy: 'Lots of new sign-ups today. Try again tomorrow, or ask a friend to invite you to their trip.',
     codeexpired: 'That code has expired. Send a new one.', badcode: "That code didn't work. Check it and try again." };
-  function siError(err, where) {
+  /* Sign-in self-fixes (task 67, 11 Dec 2026): signinHelp (SelfFix.js) says what went wrong and when a pause ends,
+     with no model call. It never breaks sign-in: if it fails, the plain message stays. */
+  function siClock(ms) { try { return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+  function siIn(ms) { var m = Math.max(1, Math.round((ms - Date.now()) / 60000)); return m < 60 ? 'in ' + m + (m === 1 ? ' minute' : ' minutes') : 'in about ' + Math.round(m / 60) + (Math.round(m / 60) === 1 ? ' hour' : ' hours'); }
+  function siHelp(email, trip, done) {
+    if (!canCallServer()) return;
+    callServer('signinHelp', [email || '', trip || ''], function (json) { try { done(JSON.parse(json)); } catch (e) {} }, function () {});
+  }
+  // "Did you mean …?" with a button that sends the code there; or a masked invite to type in full
+  function siFixHtml(h, email) {
+    if (h.typo) return '<div class="sifix"><span>Did you mean <b>' + esc(h.typo) + '</b>?</span><button type="button" class="btn small duck" data-si-use="' + esc(h.typo) + '">Use ' + esc(h.typo) + '</button></div>';
+    if (h.near) return '<div class="sifix"><span>There\'s an invite for <b>' + esc(h.near) + '</b>. If that\'s you, type that address in full.</span></div>';
+    return '';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-si-use]');
+    if (!b) return;
+    var v = b.getAttribute('data-si-use');
+    document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true;
+    document.getElementById('si-em').value = v; sendCode(v);
+  });
+  function siError(err, where, email) {
     var m = String(err && err.message || err);
     var t = SI_ERR[m] || 'Something went wrong. Check your connection and try again.' + refText(err);
-    if (where === 'code') document.getElementById('si-cmsg').textContent = t; else siMsg(t);
+    var put = function (x) { if (where === 'code') document.getElementById('si-cmsg').textContent = x; else siMsg(x); };
+    put(t);
+    if (m === 'codelimit' && email) siHelp(email, '', function (h) {
+      if (h.limitUntil > Date.now() && siAsked === email) put("That's 5 codes in an hour, the most we send. You can ask for a new one at " + siClock(h.limitUntil) + ' (' + siIn(h.limitUntil) + '). The newest code you got still works for 10 minutes after it was sent.');
+    });
   }
   function sendCode(email) {
     var b = document.getElementById('si-send');
-    b.disabled = true; siMsg('Sending…'); document.getElementById('si-none').hidden = true;
+    b.disabled = true; siMsg('Sending…'); document.getElementById('si-none').hidden = true; siAsked = email;
     callServer('requestCode', [email, navigator.userAgent.slice(0, 80)], function (json) {
       b.disabled = false; siMsg('');
       var r = JSON.parse(json);
@@ -6370,14 +6414,24 @@ function startApp(DATA) {
         var nb = document.getElementById('si-none');
         nb.innerHTML = boot.start ? '<div class="nocard"><b>Starting trips isn\'t open yet</b>New sign-ups are paused for now. You can still open the trip you have with its PIN.</div>' :
           '<div class="nocard"><b>No trips for this email yet</b>' + esc(email) + ' isn\'t on any trip. Ask your organiser to invite this address, or try the email your invite was sent to.</div>';
-        nb.hidden = false; return;
+        nb.hidden = false;
+        // the invite hint only looks at the trip in the link (want), never every trip
+        if (!boot.start) siHelp(email, want, function (h) { var f = siFixHtml(h, email); if (f && !nb.hidden && siAsked === email) nb.insertAdjacentHTML('beforeend', f); });
+        return;
       }
       siEmail = email;
       document.getElementById('si-email').hidden = true; document.getElementById('si-code').hidden = false;
-      document.getElementById('si-sent').innerHTML = 'We sent a 6-digit code to <b>' + esc(email) + '</b>. It works for 10 minutes.';
+      document.getElementById('si-sent').innerHTML = 'We sent a 6-digit code to <b>' + esc(email) + '</b> <button type="button" class="linkbtn" id="si-other">Change</button>. It works for 10 minutes.';
       document.getElementById('si-cmsg').textContent = '';
+      var fx = document.getElementById('si-fix'); fx.innerHTML = '';
+      // a code to a mistyped address never arrives: say so now, not after a wait
+      siHelp(email, '', function (h) {
+        if (siEmail !== email || siAsked !== email) return;
+        var f = siFixHtml({ typo: h.typo }, email);
+        if (f) fx.innerHTML = f.replace('<span>Did you mean', '<span>Check the address: did you mean');
+      });
       var c = document.getElementById('si-c'); c.value = ''; c.focus();
-    }, function (err) { b.disabled = false; siError(err, 'email'); });
+    }, function (err) { b.disabled = false; siError(err, 'email', email); });
   }
   document.getElementById('si-email').addEventListener('submit', function (e) {
     e.preventDefault(); var v = document.getElementById('si-em').value.trim().toLowerCase(); if (v) sendCode(v);
@@ -6458,7 +6512,7 @@ function startApp(DATA) {
     if (e.target.value.replace(/\D/g, '').length === 6) document.getElementById('si-go').click();
   });
   document.getElementById('si-again').addEventListener('click', function () { if (siEmail) { document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true; sendCode(siEmail); } });
-  document.getElementById('si-other').addEventListener('click', function () { document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true; document.getElementById('si-em').focus(); });
+  document.getElementById('si-sent').addEventListener('click', function (e) { if (!e.target.closest('#si-other')) return; document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true; document.getElementById('si-em').focus(); });
   document.getElementById('to-pin').addEventListener('click', function () { screen('pin'); input.focus(); });
   document.getElementById('to-signin').addEventListener('click', function () { screen('signin'); document.getElementById('si-em').focus(); });
 

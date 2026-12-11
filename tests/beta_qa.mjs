@@ -433,6 +433,20 @@ await check('Ops portal', 'Staff only, checked on the server', async () => {
   return { note: 'every portal call (reads, assign, close, reopen, reply, fixes, Audit) refuses a made-up session; /beta/ops/ asks to sign in' };
 });
 
+// 0c. Sign-in self-fix messages (task 67, 11 Dec 2026): signinHelp spots a domain typo without a sign-in, and the
+// decluttered sign-in footer shows Get help, See a demo and Privacy policy. One Members read.
+await check('Sign-in', 'Self-fix help and the footer', async () => {
+  const res = await ctx.request.post(URL0 + 'api', { headers: { 'Content-Type': 'text/plain;charset=utf-8' }, data: JSON.stringify({ fn: 'signinHelp', args: ['betaqa.nobody@gmial.com', ''] }) });
+  const j = await res.json();
+  if (!j.ok) throw new Error('signinHelp failed: ' + j.error);
+  const h = JSON.parse(j.result);
+  if (h.typo !== 'betaqa.nobody@gmail.com') throw new Error('expected the typo fix, got ' + JSON.stringify(h.typo));
+  if (h.near) throw new Error('a made-up address got an invite hint: ' + h.near);
+  await page.goto(URL0 + '?signin=', { waitUntil: 'domcontentloaded' });
+  for (const t of ['Get help', 'See a demo', 'Privacy policy', 'Use the PIN']) await page.locator('#signin, #gate-foot').getByText(t).first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => { throw new Error('"' + t + '" is missing on the sign-in screen'); });
+  return { note: 'gmial.com gets "Did you mean gmail.com"; footer has Get help, See a demo and Privacy policy' };
+});
+
 // 1. The demo trip: needs no PIN, so it runs on every PR
 runs.push('demo');
 if (await check('Demo trip', 'Opens', async () => {
