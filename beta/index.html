@@ -829,8 +829,13 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .gate .alt { text-align: center; font-size: 14px; margin: 2px 0 0; }
 .alt.gate { text-align: center; font-size: 14px; margin: 2px auto 0; }
 .gate .alt .linkbtn, .gate .alt a, .alt.gate .linkbtn, .alt.gate a { font-size: 14px; }
-#gate-foot { text-align: center; }
-#gate-foot, #gate-foot .linkbtn, #gate-foot a { font-size: 14px; }
+/* sign-in footer, decluttered (JY 11 Dec 2026): quiet grey links with space between, no dots */
+.gate .alt.soft, .alt.gate.soft { color: var(--ink-3); }
+#si-alt { margin-top: 14px; }
+#gate-foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 24px; margin: 28px auto 8px; }
+#gate-foot .linkbtn, #gate-foot a { font-size: 13px; color: var(--ink-3); text-decoration: none; padding: 8px 2px; }
+#gate-foot[hidden] { display: none; }
+#si-sent .linkbtn { font-size: inherit; }
 /* passkeys (JY 9 Dec 2026): the "or" line on sign-in and the list in Me */
 .or { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 2px 0; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -6195,9 +6200,9 @@ function startApp(DATA) {
     '<input id="si-c" class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required>' +
     '<button type="submit" class="btn duck" id="si-go">Sign in</button>' +
     '<p class="hint" id="si-cmsg" role="status" aria-live="polite"></p><div id="si-fix" aria-live="polite"></div>' +
-    '<p class="alt">No email? Check spam. <button type="button" class="linkbtn" id="si-again">Send a new code</button> · <button type="button" class="linkbtn" id="si-other">Use a different email</button></p></form>' +
+    '<p class="alt soft">Not in your inbox? Check spam, or <button type="button" class="linkbtn" id="si-again">send a new code</button>.</p></form>' +
     '<div class="gate" id="si-none" hidden></div>' +
-    '<p class="alt gate" id="si-alt"><button type="button" class="linkbtn" id="to-pin">Have a trip PIN? Open with the PIN</button></p></div>' +
+    '<p class="alt gate soft" id="si-alt">Have a trip PIN? <button type="button" class="linkbtn" id="to-pin">Use the PIN</button></p></div>' +
     // the trip PIN (still works for trips that haven't moved to sign-in)
     '<form class="section gate" id="gate" autocomplete="off" hidden>' +
     '<h3>Open your trip</h3><p class="hint">Enter the PIN your organiser shared. We’ll remember it after that, so you can just follow.</p>' +
@@ -6208,7 +6213,7 @@ function startApp(DATA) {
     '<p class="alt"><button type="button" class="linkbtn" id="to-signin">Sign in with your email instead</button></p></form>' +
     '<div id="yourtrips" hidden></div>' +
     '<div id="gate-help" hidden></div>' +
-    '<p class="alt gate" id="gate-foot"><button type="button" class="linkbtn" id="gh-open">Trouble signing in?</button> · <a href="?demo=1">See a demo trip</a> · <a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy and terms</a></p>';
+    '<nav class="gate" id="gate-foot" aria-label="More"><button type="button" class="linkbtn" id="gh-open">Need help?</button><a href="?demo=1">Demo trip</a><a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy</a></nav>';
   var form = document.getElementById('gate'), input = document.getElementById('pin'), msg = document.getElementById('gate-msg'), btn = document.getElementById('unlock');
   var splash = document.getElementById('splash'), sub = document.getElementById('sub');
   var signin = document.getElementById('signin'), yourtrips = document.getElementById('yourtrips'), foot = document.getElementById('gate-foot');
@@ -6410,7 +6415,7 @@ function startApp(DATA) {
       }
       siEmail = email;
       document.getElementById('si-email').hidden = true; document.getElementById('si-code').hidden = false;
-      document.getElementById('si-sent').innerHTML = 'We sent a 6-digit code to <b>' + esc(email) + '</b>. It works for 10 minutes.';
+      document.getElementById('si-sent').innerHTML = 'We sent a 6-digit code to <b>' + esc(email) + '</b> <button type="button" class="linkbtn" id="si-other">Change</button>. It works for 10 minutes.';
       document.getElementById('si-cmsg').textContent = '';
       var fx = document.getElementById('si-fix'); fx.innerHTML = '';
       // a code to a mistyped address never arrives: say so now, not after a wait
@@ -6502,7 +6507,7 @@ function startApp(DATA) {
     if (e.target.value.replace(/\D/g, '').length === 6) document.getElementById('si-go').click();
   });
   document.getElementById('si-again').addEventListener('click', function () { if (siEmail) { document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true; sendCode(siEmail); } });
-  document.getElementById('si-other').addEventListener('click', function () { document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true; document.getElementById('si-em').focus(); });
+  document.getElementById('si-sent').addEventListener('click', function (e) { if (!e.target.closest('#si-other')) return; document.getElementById('si-email').hidden = false; document.getElementById('si-code').hidden = true; document.getElementById('si-em').focus(); });
   document.getElementById('to-pin').addEventListener('click', function () { screen('pin'); input.focus(); });
   document.getElementById('to-signin').addEventListener('click', function () { screen('signin'); document.getElementById('si-em').focus(); });
 
