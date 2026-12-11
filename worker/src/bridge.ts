@@ -420,6 +420,9 @@ export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage
         // on live, replacing what is there (a copy that stopped halfway, before the switch) needs the copy's own confirm;
         // Apps Script sends it only while that project's DATA_STORE isn't d1 yet (copyToD1Again in Store.js)
         if (n > 0 && stage !== 'test' && body.confirm !== 'replace before switch') throw new BridgeError('notempty', 409);
+        // the credit ledger is never wiped on live, not even by a copy redone: rows written in D1 after a switch (and a
+        // roll-back) exist nowhere else. A live ledger copy that stopped halfway is emptied by hand in the D1 console.
+        if (n > 0 && stage !== 'test' && s.appendOnly) throw new BridgeError('notempty', 409);
         if (n > 0) await db.prepare('DELETE FROM ' + s.table + (s.source ? ' WHERE source = ?1' : '')).bind(...(s.source ? [s.source] : [])).run();
       }
       return { ids: await insertRows(db, s, rows, pinKey) };

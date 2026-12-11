@@ -2832,6 +2832,22 @@ function tripsSheet(world, withOrganiser) {
   check(!w.ctx.longLocked_('pin-fails-t-one') && !bridge.sql('SELECT * FROM lockouts').length, 'an ended pause is ignored and deleted');
   w.ctx.lockedOut_('pin-fails-t-one', null); w.ctx.lockedOut_('pin-fails-t-one', null); w.ctx.lockedOut_('pin-fails-t-one', null);
   check(w.ctx.longLocked_('pin-fails-t-one') && !Object.keys(w.props).some(k => /^LOCK_/.test(k)), 'a new pause is a D1 row, not a script property');
+  // review fixes: a pause that started between the copy and the switch still counts; D1 down never blocks a right PIN;
+  // a pause that can't be stored keeps the lockout count, so the next lockout tries again
+  w.props['LOCK_pin-fails-t-two'] = String(Date.now() + 3600e3); w.ctx.membersMemoClear_();
+  check(api('openTrip', ['t-two', '2222', {}, false]).error === 'lockedlong', 'a LOCK_ property still running counts after the switch');
+  check(w.ctx.clearLocks().length >= 1 && !w.props['LOCK_pin-fails-t-two'], 'clearLocks lifts it on both stores');
+  const goodFetch = w.ctx.UrlFetchApp.fetch;
+  w.ctx.UrlFetchApp = { fetch(url, o) { if (/\/api\/bridge$/.test(url) && /Lockouts/.test(o.payload)) throw new Error('timeout'); return goodFetch(url, o); } };
+  w.ctx.membersMemoClear_();
+  check(w.ctx.lockoutUntil_('pin-fails-t-two') === 0, 'D1 unreachable: the pause check lets a right PIN through (the 10-minute window still applies)');
+  w.cacheStore['lockouts-pin-fails-t-two'] = '2|' + (Date.now() + 3600e3);
+  w.ctx.lockedOut_('pin-fails-t-two', null);
+  check(/^2\|/.test(w.cacheStore['lockouts-pin-fails-t-two'] || ''), 'a pause that can\'t be stored keeps the lockout count (the next lockout tries again)');
+  w.ctx.UrlFetchApp = { fetch: goodFetch };
+  w.ctx.lockoutSet_('pin-fails-old', Date.now() - 5000);
+  w.ctx.lockoutsActive_();
+  check(!bridge.sql("SELECT * FROM lockouts WHERE lock_key = 'pin-fails-old'").length, 'ended pauses are deleted when the list is read');
   check(sheets62() === before, 'with DATA_STORE_CREDITS = d1 the credit tabs on the sheet are left as they were (a read-only backup)');
   // DATA_STORE_CREDITS alone does nothing: the sign-in move comes first
   delete w.props.DATA_STORE; w.ctx.membersMemoClear_();

@@ -171,6 +171,9 @@ const raw = (sql, db = env.DB_TEST) => db.raw.prepare(sql).all();
   check(pr.Id === 'pass' && pr.From === '2027-03-01' && pr.For === 'founders' && pr['On sale'] === 'yes', 'Prices keep From and For');
   await call({ op: 'append', tab: 'Saves', rows: [{ Email: 'a@example.com', Trip: 't-one', Kind: 'food', Name: 'Ramen', From: 'Plan', Marked: '' }] });
   check((await call({ op: 'rows', tab: 'Saves', where: { Email: 'a@example.com' } })).rows[0].From === 'Plan', 'Saves');
+  await call({ op: 'append', tab: 'Credit log', rows: [{ Email: 'b@example.com', Change: '+5', Reference: 'L-1' }] }, { path: '/api/bridge', secret: SECRET_L });
+  const wipe = await call({ op: 'import', tab: 'Credit log', rows: [], first: true, replace: true, confirm: 'replace before switch' }, { path: '/api/bridge', secret: SECRET_L });
+  check(wipe.error === 'notempty' && raw('SELECT COUNT(*) AS n FROM credit_log', env.DB)[0].n === 1, 'on live, not even a copy redone can wipe the credit ledger');
   const l = await call({ op: 'append', tab: 'Lockouts', rows: [{ Key: 'pin-fails-t-one', Until: Date.now() + 3600e3, Created: 'now' }] });
   check((await call({ op: 'rows', tab: 'Lockouts', where: { Key: 'pin-fails-t-one' } })).rows.length === 1 &&
     (await call({ op: 'remove', tab: 'Lockouts', rows: l.ids })).removed === 1, 'a PIN-entry pause can be read and lifted');

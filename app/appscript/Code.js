@@ -524,9 +524,10 @@ function lockedOut_(key, trip) {
     if (!(until > now)) { n = 0; until = now + 21600 * 1000; }
     n++;
     if (n < LOCKOUTS_BEFORE_LONG) { cache.put(ck, n + '|' + until, Math.max(1, Math.ceil((until - now) / 1000))); return; }
-    cache.remove(ck);
     var hours = trip ? LONG_LOCK_HOURS : ANY_LONG_LOCK_HOURS;
+    // the pause is stored first: if that fails (D1 unreachable) the count stays, so the next lockout tries again
     lockoutSet_(key, now + hours * 3600 * 1000);
+    cache.remove(ck);
     var admin = normEmail_(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL'));
     var to = (trip && trip.organiser) || admin;
     if (!to) return;

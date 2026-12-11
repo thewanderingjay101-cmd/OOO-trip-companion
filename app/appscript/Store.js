@@ -371,31 +371,49 @@ function propLockouts_() {
   return out;
 }
 
-/** When the long pause on a wrong-try counter ends (ms), or 0. An ended one is cleared. D1 Lockouts or LOCK_<key>. */
+/**
+ * When the long pause on a wrong-try counter ends (ms), or 0. An ended one is cleared. D1 Lockouts with
+ * DATA_STORE_CREDITS = d1, else LOCK_<key>; a LOCK_ property still running counts in D1 mode too (a pause that started
+ * between copyToD1 and the switch). If D1 can't be read, only the property and the 10-minute window apply: a bridge
+ * hiccup never stops a right PIN from working.
+ */
+var LOCKOUT_MEMO_ = {};
 function lockoutUntil_(key) {
-  var now = Date.now();
-  if (!d1CreditsOn_()) {
-    var props = PropertiesService.getScriptProperties(), until = Number(props.getProperty('LOCK_' + key) || 0);
-    if (until && !(until > now)) { try { props.deleteProperty('LOCK_' + key); } catch (err) { /* cleared next time */ } }
-    return until > now ? until : 0;
+  var now = Date.now(), props = PropertiesService.getScriptProperties(), prop = Number(props.getProperty('LOCK_' + key) || 0);
+  if (prop && !(prop > now)) { try { props.deleteProperty('LOCK_' + key); } catch (err) { /* cleared next time */ } prop = 0; }
+  if (!d1CreditsOn_()) return prop;
+  if (LOCKOUT_MEMO_.hasOwnProperty(key)) return Math.max(prop, LOCKOUT_MEMO_[key]);
+  var best = 0, ended = [];
+  try {
+    d1Rows_('Lockouts', { 'Key': key }).forEach(function (r) { var u = Number(r.Until) || 0; if (u > now) best = Math.max(best, u); else ended.push(r._row); });
+  } catch (err) {
+    console.error('lockoutUntil: ' + err.message);
+    return prop;
   }
-  var rows = d1Rows_('Lockouts', { 'Key': key }), best = 0, ended = [];
-  rows.forEach(function (r) { var u = Number(r.Until) || 0; if (u > now) best = Math.max(best, u); else ended.push(r._row); });
   if (ended.length) { try { d1Remove_('Lockouts', ended); } catch (err) { /* cleared next time */ } }
-  return best;
+  LOCKOUT_MEMO_[key] = best;
+  return Math.max(prop, best);
 }
 
-/** Starts a long pause on a wrong-try counter until the given time (ms). */
+/** Starts a long pause on a wrong-try counter until the given time (ms). Throws if it can't be stored. */
 function lockoutSet_(key, until) {
+  delete LOCKOUT_MEMO_[key];
   if (!d1CreditsOn_()) { PropertiesService.getScriptProperties().setProperty('LOCK_' + key, String(until)); return; }
   d1Append_('Lockouts', [{ 'Key': key, 'Until': until, 'Created': nowText_() }]);
 }
 
-/** Every pause running now: [{key, until}] (for the Ops portal and the sign-in self-fix). */
+/** Every pause running now: [{key, until}] (for the Ops portal and clearLocks). Ended D1 rows are deleted here. */
 function lockoutsActive_() {
-  if (!d1CreditsOn_()) return propLockouts_();
-  var now = Date.now(), best = {};
-  d1Rows_('Lockouts').forEach(function (r) { var u = Number(r.Until) || 0; if (u > now && !(best[r.Key] >= u)) best[String(r.Key)] = u; });
+  var best = {};
+  propLockouts_().forEach(function (l) { best[l.key] = l.until; });
+  if (d1CreditsOn_()) {
+    var now = Date.now(), ended = [];
+    d1Rows_('Lockouts').forEach(function (r) {
+      var u = Number(r.Until) || 0, k = String(r.Key);
+      if (u > now) { if (!(best[k] >= u)) best[k] = u; } else ended.push(r._row);
+    });
+    if (ended.length) { try { d1Remove_('Lockouts', ended); } catch (err) { /* cleared next time */ } }
+  }
   return Object.keys(best).map(function (k) { return { key: k, until: best[k] }; });
 }
 
@@ -405,14 +423,14 @@ function lockoutsActive_() {
  * someone shouldn't wait. One pause by hand instead: D1 console, DELETE FROM lockouts WHERE lock_key = 'pin-fails-<trip key>';
  */
 function clearLocks() {
-  var gone = lockoutsActive_();
+  var gone = lockoutsActive_(), props = PropertiesService.getScriptProperties();
   if (d1CreditsOn_()) {
     var ids = d1Rows_('Lockouts').map(function (r) { return r._row; });
     if (ids.length) d1Remove_('Lockouts', ids);
-  } else {
-    var props = PropertiesService.getScriptProperties();
-    gone.forEach(function (l) { props.deleteProperty('LOCK_' + l.key); });
   }
+  // LOCK_ properties go too, on either store, so a roll-back of the switch can't bring a lifted pause back
+  propLockouts_().forEach(function (l) { props.deleteProperty('LOCK_' + l.key); });
+  LOCKOUT_MEMO_ = {};
   Logger.log(gone.length ? 'Lifted: %s' : 'No PIN-entry pause was running%s', gone.map(function (l) { return l.key + ' (until ' + new Date(l.until).toISOString() + ')'; }).join(', '));
   return gone;
 }
