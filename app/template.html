@@ -755,11 +755,14 @@ body.tour-spot[data-tour-ring] .chatbar .chat-box { box-shadow: none; }
 .gate .alt { text-align: center; font-size: 14px; margin: 2px 0 0; }
 .alt.gate { text-align: center; font-size: 14px; margin: 2px auto 0; }
 .gate .alt .linkbtn, .gate .alt a, .alt.gate .linkbtn, .alt.gate a { font-size: 14px; }
-/* sign-in footer, decluttered (JY 11 Dec 2026): quiet grey links with space between, no dots */
+/* sign-in footer, decluttered (JY 11 Dec 2026): two small round buttons, Privacy policy as fine print below */
 .gate .alt.soft, .alt.gate.soft { color: var(--ink-3); }
 #si-alt { margin-top: 14px; }
-#gate-foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 24px; margin: 28px auto 8px; }
-#gate-foot .linkbtn, #gate-foot a { font-size: 13px; color: var(--ink-3); text-decoration: none; padding: 8px 2px; }
+#gate-foot { display: block; text-align: center; margin: 24px auto 8px; }
+#gate-foot .row { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+#gate-foot .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; cursor: pointer; }
+#gate-foot .fine { margin-top: 14px; }
+#gate-foot .fine a { display: inline-block; padding: 6px; font-size: 12px; color: var(--ink-3); text-decoration: none; }
 #gate-foot[hidden] { display: none; }
 #si-sent .linkbtn { font-size: inherit; }
 /* passkeys (JY 9 Dec 2026): the "or" line on sign-in and the list in Me */
@@ -6155,7 +6158,8 @@ function startApp(DATA) {
     '<p class="alt"><button type="button" class="linkbtn" id="to-signin">Sign in with your email instead</button></p></form>' +
     '<div id="yourtrips" hidden></div>' +
     '<div id="gate-help" hidden></div>' +
-    '<nav class="gate" id="gate-foot" aria-label="More"><button type="button" class="linkbtn" id="gh-open">Need help?</button><a href="?demo=1">Demo trip</a><a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy</a></nav>';
+    '<nav class="gate" id="gate-foot" aria-label="More"><div class="row"><button type="button" class="chip" id="gh-open"><span aria-hidden="true">💬</span> Get help</button><a class="chip" href="?demo=1"><span aria-hidden="true">👀</span> See a demo</a></div>' +
+    '<div class="fine"><a href="' + POLICIES + '" target="_blank" rel="noopener">Privacy policy</a></div></nav>';
   var form = document.getElementById('gate'), input = document.getElementById('pin'), msg = document.getElementById('gate-msg'), btn = document.getElementById('unlock');
   var splash = document.getElementById('splash'), sub = document.getElementById('sub');
   var signin = document.getElementById('signin'), yourtrips = document.getElementById('yourtrips'), foot = document.getElementById('gate-foot');
