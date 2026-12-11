@@ -453,6 +453,21 @@ if (await check('Demo trip', 'Opens', async () => {
     if (!(await page.locator('#sheet').isHidden())) throw new Error('Let\'s go did not close the tour');
     return null;
   });
+  // the React app shell (task 71): beta draws the header, chat bar and tabs from web/, and Night mode on Me goes
+  // through its theme code, kept under the beta storage prefix
+  await check('Demo trip', 'Runs on the React app shell, Night mode included', async () => {
+    if (!(await page.evaluate(() => !!(window.JFShell && window.JFShell.react)))) throw new Error('the page is not on the React shell');
+    await tab('me');
+    await page.click('[data-theme-set="dark"]');
+    await page.waitForTimeout(300);
+    const dark = await page.evaluate(() => [document.documentElement.getAttribute('data-theme'), localStorage.getItem('jfbeta:jf-theme'), localStorage.getItem('jf-theme')]);
+    await page.click('[data-theme-set="auto"]');
+    await page.waitForTimeout(300);
+    const auto = await page.evaluate(() => [document.documentElement.getAttribute('data-theme'), localStorage.getItem('jfbeta:jf-theme')]);
+    if (dark[0] !== 'dark' || dark[1] !== 'dark' || dark[2] !== null) throw new Error('Dark did not apply or save under jfbeta: (' + dark.join(', ') + ')');
+    if (auto[0] !== null || auto[1] !== null) throw new Error('Auto did not clear the choice');
+    return null;
+  });
   await tour('Demo trip');
 }
 

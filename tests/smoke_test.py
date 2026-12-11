@@ -101,5 +101,25 @@ with tempfile.TemporaryDirectory() as tmp:
     for i, s in enumerate(re.findall(r'<script(?![^>]*type="application/json")[^>]*>(.*?)</script>', beta, re.S)):
         node_check(s, 'beta page script %d parses' % (i + 1))
 
+    # React app shell (task 71): beta draws the shell from beta/shell/shell.js (built from web/), live keeps the template's
+    import hashlib
+    sj = os.path.join(root, 'beta', 'shell', 'shell.js')
+    check(os.path.exists(sj), 'beta/shell/shell.js is built (npm run build in web/)')
+    if os.path.exists(sj):
+        v = hashlib.sha256(open(sj, 'rb').read()).hexdigest()[:10]
+        sjs = read(root, 'beta', 'shell', 'shell.js')
+        check('<script src="shell/shell.js?v=' + v + '"></script>' in beta, 'beta page loads the current shell.js (its hash in the link)')
+        check('__jfls' in sjs and 'jf-theme' in sjs and '__setTheme' in sjs, 'the shell keeps Night mode under the beta storage prefix')
+        check('import.meta' not in sjs and not re.search(r'^\s*(import|export)\s', sjs, re.M), 'shell.js is a plain script (no modules), so it runs before the page scripts after it')
+    mount = beta.find('<div id="jf-shell"')
+    check(mount != -1 and mount < beta.find('<script src="shell/shell.js') < beta.find('function startApp('), 'beta mounts the shell before the old screens\' scripts run')
+    fb = beta[mount:beta.find('<script src="shell/shell.js')]
+    check(beta.count('<header class="top">') == 1 and '<header class="top">' in fb and '<nav class="tabbar"' in fb,
+          'beta keeps the template shell only inside #jf-shell, as the fallback React replaces')
+    check('window.__setTheme = function' not in beta and "var t = localStorage" not in beta, 'beta has no old Night mode script and no global from the theme guard')
+    check('<header class="top">' in live and '<nav class="tabbar"' in live and 'id="jf-shell"' not in live,
+          'live keeps the template shell until the live switch')
+    check('id="jf-shell"' not in read(root, 'app', 'appscript', 'Index.html'), 'the Apps Script page keeps the template shell')
+
 print('\n%d failed' % len(fails) if fails else '\nall passed')
 sys.exit(1 if fails else 0)

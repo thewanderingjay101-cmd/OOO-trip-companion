@@ -98,7 +98,7 @@ jobs:
             f=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100&page=$pg" --jq '.[].filename')
             [ -z "$f" ] && break; files="$files"$'\n'"$f"
           done
-          if printf '%s\n' "$files" | grep -qE '^(app/|index\.html|beta/|admin/|worker/|shared/|package(-lock)?\.json|policies/|manifest\.webmanifest|wrangler\.jsonc|tests/beta_qa\.mjs|\.github/workflows/(backend|preview)\.yml)'; then
+          if printf '%s\n' "$files" | grep -qE '^(app/|index\.html|beta/|admin/|worker/|web/|shared/|package(-lock)?\.json|policies/|manifest\.webmanifest|wrangler\.jsonc|tests/beta_qa\.mjs|\.github/workflows/(backend|preview)\.yml)'; then
             echo "app=yes" >> "$GITHUB_OUTPUT"
           else
             echo "app=no" >> "$GITHUB_OUTPUT"; echo "This PR doesn't change the app, so the test backend and Beta QA are skipped." | tee -a "$GITHUB_STEP_SUMMARY"
