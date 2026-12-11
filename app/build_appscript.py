@@ -3,7 +3,8 @@
 
 Writes:
   index.html                        the live front end (GitHub Pages), calls the live Apps Script /exec link
-  beta/index.html                   the beta front end, calls the Worker API /beta/api (which uses the TEST /exec link in app/beta.json)
+  beta/index.html                   the beta front end, calls the Worker API /beta/api (which uses the TEST /exec link in app/beta.json),
+                                    with the React app shell (beta/shell/shell.js, built from web/ by `npm run build` there first)
   admin/index.html, beta/admin/index.html  the Claude spend page (app/admin.html) against the live / test backend
   app/appscript/Index.html          the Apps Script page (paste into the editor as "Index")
   app/appscript/project-import.json all four Apps Script files in one JSON (not committed)
@@ -139,8 +140,29 @@ def manifest(name, icons):
     }, indent=2) + '\n'
 
 
-def pages(api):
+# React app shell (task 71, JY 11 Dec 2026): on the beta page the shell block of the template (header, chat bar, tab bar,
+# Night mode, between the JF-SHELL comments) is drawn by web/ (React + TypeScript), built by Vite into beta/shell/shell.js.
+# It is a plain blocking script, so the shell is on the page before the old screens' scripts below it run, with the
+# same ids and classes. The one-line theme guard keeps Night mode from flashing while shell.js loads. Live and the
+# Apps Script page keep the template's own markup until the live switch.
+SHELL_START, SHELL_END = '<!--JF-SHELL:', '<!--/JF-SHELL-->'
+SHELL_JS = os.path.join(root, 'beta', 'shell', 'shell.js')
+
+
+def react_shell(page):
+    import hashlib
+    a, b = page.index(SHELL_START), page.index(SHELL_END) + len(SHELL_END)
+    v = hashlib.sha256(open(SHELL_JS, 'rb').read()).hexdigest()[:10]
+    mount = ('<div id="jf-shell" style="display:contents"></div>\n'
+             '<script>try { var t = localStorage.getItem(\'jf-theme\'); if (t === \'light\' || t === \'dark\') document.documentElement.setAttribute(\'data-theme\', t); } catch (e) {}</script>\n'
+             '<script src="shell/shell.js?v=' + v + '"></script>')
+    return page[:a] + mount + page[b:]
+
+
+def pages(api, shell=False):
     body = tpl.replace('/*__DATA__*/', 'null').replace('/*__BOOT__*/', json.dumps({'api': api}))
+    if shell:
+        body = react_shell(body)
     # template.html starts with head content and has no <body>; browsers put the markup in place either way
     return HEAD + body + '\n</html>\n'
 
@@ -168,7 +190,7 @@ BETA_SHIM = '''<script>
 <style>#jf-beta{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:9999;background:#B23E1C;color:#fff;font:700 10px/1 Inter,system-ui,sans-serif;letter-spacing:.02em;padding:4px 8px;border-radius:999px;pointer-events:none;opacity:.9}</style>
 '''
 if BETA_URL:
-    beta = pages(BETA_PAGE_API)
+    beta = pages(BETA_PAGE_API, shell=True)
     beta = beta.replace('localStorage', '__jfls')  # every storage call goes through the prefixed shim below
     beta = beta.replace('<meta name="apple-mobile-web-app-title" content="Just Follow">',
                         '<meta name="apple-mobile-web-app-title" content="JF Beta">')
