@@ -98,6 +98,9 @@ with tempfile.TemporaryDirectory() as tmp:
     check("var P = 'jfbeta:'" in beta, 'beta page prefixes its storage keys')
     check('S = __jfls' in beta and beta.index('S = __jfls') > shim_end, 'beta move script hands over only the beta storage')
     check('id="jf-beta">Beta version<' in beta and '../just-follow-180.png' in beta, 'beta page is labelled and finds the icons')
+    badge = re.search(r'#jf-beta\{([^}]*)\}', beta)
+    check(badge is not None and 'left:50%' in badge.group(1) and 'right:' not in badge.group(1),
+          'the Beta badge is centred at the top, not in the corner where the Saved button sits')
     for i, s in enumerate(re.findall(r'<script(?![^>]*type="application/json")[^>]*>(.*?)</script>', beta, re.S)):
         node_check(s, 'beta page script %d parses' % (i + 1))
 
