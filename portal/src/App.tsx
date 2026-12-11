@@ -8,6 +8,7 @@ import { CaseScreen } from './screens/Case.tsx';
 import { PersonScreen } from './screens/Person.tsx';
 import { PeopleScreen } from './screens/People.tsx';
 import { SpendScreen } from './screens/Spend.tsx';
+import { AuditScreen } from './screens/Audit.tsx';
 
 /** Hash routes, so the static files need no server rewrites: #/today, #/cases, #/case/JF-…, #/person/<email>, #/spend */
 export function useRoute(): string[] {
@@ -23,22 +24,24 @@ export function useRoute(): string[] {
 
 export const href = (...parts: string[]) => '#/' + parts.map(encodeURIComponent).join('/');
 
-/** Loads a server call; re-runs when deps change. */
-export function useCall<T>(fn: string, args: unknown[]): { data: T | null; error: ApiError | null; reload: () => void } {
+/** Loads a server call; re-runs when deps change. A reload keeps showing the last answer until the new one arrives. */
+export function useCall<T>(fn: string, args: unknown[]): { data: T | null; error: ApiError | null; reload: () => void; set: (d: T) => void } {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [n, setN] = useState(0);
   const key = JSON.stringify(args);
+  const [shown, setShown] = useState(fn + key);
   useEffect(() => {
     let live = true;
-    setData(null); setError(null);
+    if (shown !== fn + key) { setData(null); setShown(fn + key); }
+    setError(null);
     call<T>(fn, ...args)
       .then(d => { if (live) setData(d); })
       .catch(e => { if (live) setError(e instanceof ApiError ? e : new ApiError('network')); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fn, key, n]);
-  return { data, error, reload: () => setN(x => x + 1) };
+  return { data, error, reload: () => setN(x => x + 1), set: setData };
 }
 
 const Duck = () => (
@@ -54,6 +57,7 @@ export function Problem({ error, what }: { error: ApiError; what?: string }) {
     notstaff: ['Staff only', 'This portal is for the Just Follow team. Your email isn\'t on the staff list (script property ADMIN_EMAILS, or ADMIN_EMAIL, on the test backend).'],
     notadmin: ['Staff only', 'Your email isn\'t on the admin list (ADMIN_EMAILS).'],
     nothing: ['Not found', `There's no ${what || 'record'} with that reference.`],
+    noserver: ['Backend not set up', 'This stage has no backend link yet.'],
     bademail: ['Not an email', 'That doesn\'t look like an email address.']
   };
   const [h, p] = m[error.code] || ['Couldn\'t load', `The server said "${error.code}"${error.ref ? ` (Ref ${error.ref})` : ''}. Reload to try again.`];
@@ -108,6 +112,7 @@ function Nav({ route, today }: { route: string[]; today: TodayData | null }) {
       {later('Operators', 'PILOT')}
       {later('Errors')}
       {item('spend', 'Spend')}
+      {item('audit', 'Audit')}
     </nav>
   );
 }
@@ -117,6 +122,13 @@ export function App() {
   const [me, setMe] = useState<StaffMe | null>(null);
   const [err, setErr] = useState<ApiError | null>(sessionToken() ? null : new ApiError('signin'));
   const today = useCall<TodayData>('opsToday', []);
+  // back on Today or Cases after acting on a case: fetch the queue again so owners and closed items are current
+  const at = route[0] || 'today';
+  const [lastAt, setLastAt] = useState(at);
+  useEffect(() => {
+    if (at !== lastAt) { setLastAt(at); if (at === 'today' || at === 'cases' || at === 'audit') today.reload(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at]);
 
   useEffect(() => {
     if (!sessionToken()) return;
@@ -129,10 +141,11 @@ export function App() {
   let screen: ReactNode;
   switch (route[0]) {
     case 'case': screen = <CaseScreen refId={route[1] || ''} me={me} />; break;
-    case 'person': screen = <PersonScreen email={route[1] || ''} />; break;
+    case 'person': screen = <PersonScreen email={route[1] || ''} me={me} />; break;
     case 'people': screen = <PeopleScreen />; break;
     case 'spend': screen = <SpendScreen runId={route[1] === 'run' ? route[2] || '' : ''} />; break;
     case 'cases': screen = <Today me={me} state={today} cases />; break;
+    case 'audit': screen = <AuditScreen />; break;
     default: screen = <Today me={me} state={today} />;
   }
   return (

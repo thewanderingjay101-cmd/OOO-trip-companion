@@ -10,6 +10,7 @@
 import type { ApiAnswer, ApiRequest } from '../../shared/calls.ts';
 import type { Env, Stage } from './env.ts';
 import { handlers, isWorkerCall } from './calls.ts';
+import { CallError } from './ops.ts';
 
 /** Biggest request passed on: a 5 MB upload as base64 is about 7 MB, plus the rest of the call. */
 export const API_MAX_BYTES = 12 * 1024 * 1024;
@@ -52,10 +53,13 @@ export async function apiRoute(request: Request, env: Env, stage: Stage): Promis
     try { req = parseCall(new TextDecoder().decode(body)); } catch { return answer({ ok: false, error: 'badcall' }, 400); }
     const db = stage === 'live' ? env.DB : env.DB_TEST;
     try {
-      // calls.ts checks each call's own arguments (req.args); apiHealth has none
-      const result = await handlers[fn]({ env, stage, db });
+      // each handler checks its own arguments (req.args come from the page, so they are never trusted)
+      const run = handlers[fn] as (ctx: { env: Env; stage: Stage; db: D1Database }, ...args: unknown[]) => Promise<unknown>;
+      const result = await run({ env, stage, db }, ...req.args.slice(0, 8));
       return answer({ ok: true, result: JSON.stringify(result) });
     } catch (err) {
+      // a known code (signin, notstaff, nothing, …), often Apps Script's own, reaches the page as it is
+      if (err instanceof CallError) return answer(err.ref ? { ok: false, error: err.code, ref: err.ref } : { ok: false, error: err.code });
       const ref = 'JF-' + crypto.randomUUID().slice(0, 6).toUpperCase();
       console.error(ref, req.fn, err instanceof Error ? err.stack || err.message : String(err));
       return answer({ ok: false, error: 'error', ref });

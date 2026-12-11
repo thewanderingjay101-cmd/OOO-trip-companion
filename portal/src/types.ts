@@ -1,4 +1,7 @@
-// What the Ops portal's server calls send back (app/appscript/Staff.js and Spend.js). Times are ms since 1970.
+// What the Ops portal's server calls send back (app/appscript/Staff.js and Spend.js; opsToday and opsCase come
+// through the Worker, worker/src/ops.ts, which adds each case's owner, status and Audit lines from D1). Times are ms since 1970.
+import type { AuditEntry, CaseState } from '../../shared/ops.ts';
+export type { AuditEntry, CaseState };
 // These calls are still answered by Apps Script (the Worker passes them through). When they move to the Worker with
 // their D1 tables (tasks 61 and 62), these shapes move into shared/calls.ts (WorkerCalls), the single call list.
 
@@ -27,6 +30,9 @@ export interface QueueItem {
   until?: number;
   status: string;
   run?: string;
+  /** The case key (shared/ops.ts caseKey) and what staff have set on it; null until someone acts. */
+  key: string;
+  state: CaseState | null;
 }
 
 export interface TripInfo {
@@ -56,6 +62,10 @@ export interface TodayData {
   onRoad: OnRoad[];
   env: 'live' | 'test';
   tiles: { failed24: number; emailsToday: number; emailCap: number; emailReserve: number };
+  /** Closed in the last week (they leave the queue). */
+  closed: QueueItem[];
+  /** Staff emails to names. */
+  staff: Record<string, string>;
 }
 
 export interface CaseRecord {
@@ -88,6 +98,9 @@ export interface CaseData {
   records: CaseRecord[];
   invites: string[];
   codeTimes: number[];
+  state: CaseState | null;
+  history: AuditEntry[];
+  staff: Record<string, string>;
 }
 
 export interface PersonData {

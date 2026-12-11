@@ -23,12 +23,18 @@ test('masked emails keep enough to tell people apart', () => {
   assert.equal(money(null, 'USD', 1), '–');
 });
 
-const item = (o: Partial<QueueItem>): QueueItem => ({ ref: 'r', source: 'Help', kind: 'bug', what: '', trip: '', who: '', email: '', time: NOW, due: NOW + 5 * H, status: '', ...o });
+const item = (o: Partial<QueueItem>): QueueItem => ({ ref: 'r', source: 'Help', kind: 'bug', what: '', trip: '', who: '', email: '', time: NOW, due: NOW + 5 * H, status: '', key: o.ref || 'r', state: null, ...o });
+const owned = (owner: string, status: 'open' | 'closed' = 'open', closedAt: number | null = null) => ({ key: 'k', owner, ownerName: owner, status, closedAt, closedReason: '', lastReplyAt: null, updatedAt: NOW });
 
-test('queue filters: urgent is overdue, due within the hour, or sign-in trouble; mine is empty until owners exist', () => {
+test('queue filters: urgent is overdue, due within the hour, or sign-in trouble; mine and unassigned follow the owner', () => {
   const items = [item({ ref: 'a', kind: 'access' }), item({ ref: 'b', due: NOW + 30 * 60e3 }), item({ ref: 'c', source: 'Lockout' }), item({ ref: 'd', source: 'Flag' })];
   assert.deepEqual(filterQueue(items, 'urgent', NOW).map(i => i.ref), ['a', 'b']);
-  assert.deepEqual(filterQueue(items, 'mine', NOW), []);
+  assert.deepEqual(filterQueue(items, 'mine', NOW), [], 'nothing is mine with no owners');
+  items[1]!.state = owned('jy@x.com'); items[3]!.state = owned('sam@x.com');
+  assert.deepEqual(filterQueue(items, 'mine', NOW, false, 'jy@x.com').map(i => i.ref), ['b']);
+  assert.deepEqual(filterQueue(items, 'unassigned', NOW).map(i => i.ref), ['a', 'c']);
+  const closed = [item({ ref: 'x', state: owned('', 'closed', NOW - H) }), item({ ref: 'y', state: owned('', 'closed', NOW) }), item({ ref: 'z', source: 'Lockout', state: owned('', 'closed', NOW) })];
+  assert.deepEqual(filterQueue(items, 'closed', NOW, true, '', closed).map(i => i.ref), ['y', 'x'], 'Closed: newest first, cases only on Cases');
   assert.deepEqual(filterQueue(items, 'all', NOW, true).map(i => i.ref), ['a', 'b', 'd'], 'Cases shows help and flags only');
   assert.deepEqual(counts(items, NOW), { all: 4, overdue: 0, urgent: 2, cases: 3 });
 });
@@ -74,7 +80,7 @@ const kase = (o: Partial<CaseData> = {}): CaseData => ({
   case: { ref: 'JF-1', source: 'Help', kind: 'access', message: 'no code', details: '', trip: 't', name: 'Mei T.', email: 'mei.t@work.com', time: NOW - H, status: '' },
   trip: { name: 'Danang', start: '', end: '', tz: '', place: '' },
   records: [{ time: NOW - 2 * H, where: 'Email log', what: 'code', status: 'Failed: bounced', email: 'mei.t@work.com' }],
-  invites: ['mei.tan@work.com', 'org@work.com'], codeTimes: [1, 2, 3, 4, 5].map(i => NOW - i * 5 * 60e3), ...o
+  invites: ['mei.tan@work.com', 'org@work.com'], codeTimes: [1, 2, 3, 4, 5].map(i => NOW - i * 5 * 60e3), state: null, history: [], staff: {}, ...o
 });
 
 test('case summary: the bounced address and the invite it was meant to be', () => {

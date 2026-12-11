@@ -4,6 +4,7 @@
 import type { WorkerCalls, WorkerCallName } from '../../shared/calls.ts';
 import type { Env, Stage } from './env.ts';
 import { migrationCount } from './db.ts';
+import { opsHandlers } from './ops.ts';
 
 export interface CallContext {
   env: Env;
@@ -20,7 +21,9 @@ export const handlers: Handlers = {
     // throws (an error answer with a JF- reference) if D1 can't be reached
     const migrations = await migrationCount(ctx.db);
     return { stage: ctx.stage, db: true, migrations };
-  }
+  },
+  // the Ops portal (task 67): they check every argument themselves, so the page's values are typed unknown there
+  ...opsHandlers
 };
 
 export function isWorkerCall(fn: string): fn is WorkerCallName {

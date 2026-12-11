@@ -220,3 +220,91 @@ function opsSearch(token, q) {
   membersRows_('Error log').forEach(function (r) { if (String(r.Ref || '').toLowerCase() === q) add({ kind: 'error', id: String(r.Ref), label: String(r.Ref), sub: opsCut_(r.Function, 40) + ' · ' + opsCut_(r.Message, 80) }); });
   return JSON.stringify({ results: out });
 }
+
+/*
+ * Ops portal actions (task 67, 11 Dec 2026): the reply and the fix buttons. The portal calls the Worker (opsReply,
+ * opsFix in worker/src/ops.ts), which passes them here and then writes the case and Audit rows in D1. Each one checks
+ * the staff role itself, so calling it directly does no more than the portal can. They only use the app's own safe
+ * paths (sendEmail_, sendInvite_, endAllSessions_, the code limit's cache keys) and never touch a trip's doc or sheet.
+ */
+var OPS_REPLY_MAX = 2000;
+
+/** The Support or Feedback row for a reference: {email, name, trip}, or throws 'nothing'. */
+function opsCaseRow_(ref) {
+  ref = String(ref || '').trim();
+  var hit = null;
+  ['Support', 'Feedback'].some(function (tab) {
+    return membersRows_(tab).some(function (r) {
+      if (!ref || String(r.Ref) !== ref) return false;
+      hit = { email: normEmail_(r.Email), name: String(r.Name || ''), trip: String(r.Trip || '') };
+      return true;
+    });
+  });
+  if (!hit || !hit.email) throw new Error('nothing');
+  return hit;
+}
+
+/** API: emails a reply to the person who opened the case, from hello@ (EMAIL_FROM). Returns {to, provider, by, role}. */
+function opsReply(token, ref, text) {
+  var me = staffCheck_(token);
+  var c = opsCaseRow_(ref);
+  text = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!text) throw new Error('empty');
+  if (text.length > OPS_REPLY_MAX) throw new Error('toolong');
+  var sent = sendEmail_({ to: c.email, kind: 'reply', trip: c.trip, subject: 'Re: your Just Follow help request (' + ref + ')', text: text });
+  return JSON.stringify({ to: c.email, provider: sent.provider, by: me.email, role: me.role });
+}
+
+/**
+ * API: one fix from the Case or Person screen. fix and what it needs:
+ * - clearLimit (email): lets them ask for a sign-in code again now (the 5-an-hour limit's counter is dropped).
+ * - sendCode (email): sends a sign-in code, as if they had asked on the sign-in screen (same limits).
+ * - resendInvite (email, trip): sends the trip's invite to an address already on that trip.
+ * - askOrganiser (email, trip): emails the trip's organisers that this address asked for help getting in and isn't on
+ *   the trip. Staff never add people to a trip themselves: that is the organiser's call (concept page section 8).
+ * - signOutAll (email): ends every session of the email (all phones). They sign back in with a new code.
+ * Returns {done, note, by, role} (by: the staff email, for the Audit line).
+ */
+function opsFix(token, fix, email, tripKey) {
+  var me = staffCheck_(token), done = function (note) { return JSON.stringify({ done: true, note: note, by: me.email, role: me.role }); };
+  email = normEmail_(email);
+  if (!email || email.indexOf('@') < 0) throw new Error('bademail');
+  var cache = CacheService.getScriptCache();
+  if (fix === 'clearLimit') {
+    cache.removeAll(['code-rate-' + emailHash_(email), 'code-rate-' + emailHash_(canonEmail_(email))]);
+    return done('Code limit cleared');
+  }
+  if (fix === 'sendCode') {
+    var r = JSON.parse(requestCode(email, 'Ops portal'));
+    if (!r.sent) throw new Error(r.reason || 'notrips');
+    return done('Sign-in code sent');
+  }
+  if (fix === 'signOutAll') {
+    var n = endAllSessions_(email);
+    return done(n + (n === 1 ? ' phone' : ' phones') + ' signed out');
+  }
+  var trip = findTrip_(String(tripKey || ''));
+  if (!trip) throw new Error('badtrip');
+  var rows = tripRows_(trip.key);
+  if (fix === 'resendInvite') {
+    var m = rows.filter(function (x) { return normEmail_(x.Email) === email && String(x.Status) !== 'Removed'; })[0];
+    if (!m) throw new Error('nomember');
+    rateLimit_('resend-' + trip.key + '-' + emailHash_(email), 3, 3600, 'toomany');
+    sendInvite_(trip, email, 'The Just Follow team');
+    return done('Invite sent to ' + email);
+  }
+  if (fix === 'askOrganiser') {
+    if (rows.some(function (x) { return normEmail_(x.Email) === email && String(x.Status) !== 'Removed'; })) throw new Error('taken');
+    var orgs = rows.filter(function (x) { return String(x.Role) === 'Organiser' && String(x.Status) !== 'Removed'; }).map(function (x) { return normEmail_(x.Email); }).filter(String);
+    if (!orgs.length) throw new Error('nomember');
+    rateLimit_('ask-org-' + trip.key + '-' + emailHash_(email), 2, 86400, 'toomany');
+    orgs.slice(0, 3).forEach(function (o) {
+      sendEmail_({ to: o, kind: 'ops', trip: trip.key, subject: 'Someone is trying to join ' + trip.name,
+        text: 'Someone asked us for help getting into ' + trip.name + ' with ' + email + ', which isn\'t on the trip\'s people list.\n\n' +
+          'If that\'s one of your group, add the address in Group > Manage people and they can sign in straight away. If you don\'t know it, you can ignore this email.\n\nThe Just Follow team',
+        button: { label: 'Open the trip', url: appUrl_() + '?trip=' + encodeURIComponent(trip.key) } });
+    });
+    return done('Organiser asked to add ' + email);
+  }
+  throw new Error('badvalue');
+}
