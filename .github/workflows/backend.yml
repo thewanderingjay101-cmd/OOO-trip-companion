@@ -49,6 +49,8 @@ jobs:
         run: node tests/api_test.mjs
       - name: Ops portal writes test (owners, closing, replies, fixes, Audit on D1, task 67)
         run: node tests/ops_test.mjs
+      - name: Sign-in self-fix parity (SelfFix.js matches shared/selffix.ts, task 67)
+        run: node tests/selffix_parity_test.mjs
       - name: Backend test (in-memory fakes, no real files)
         run: node tests/backend_test.js
       - name: Parser parity (Parser.js and build_data.py agree on a made-up doc)
