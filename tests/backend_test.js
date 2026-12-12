@@ -2855,5 +2855,60 @@ function tripsSheet(world, withOrganiser) {
   bridge.close();
 }
 
+// 17. Questions on the API engine (task 34, Engine.js): with ASK_ENGINE = on, a question goes to the Worker's engine
+// (the real Worker, on the mock model: no gateway is set), and the next inbox read writes its answer into the row.
+{
+  const SECRET = 'e'.repeat(40);
+  const { syncBridge } = require('./helpers/d1_bridge_sync.cjs');
+  const engine = syncBridge({ BRIDGE_SECRET_TEST: SECRET, LIVE_HOSTS: 'justfollow.app' });
+  const w = makeWorld({ APP_ENV: 'test', BRIDGE_SECRET: SECRET });
+  const calls = [], fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    if (/\/beta\/api\/engine$/.test(url)) { calls.push(JSON.parse(o.payload)); return engine.fetch(url, o); }
+    fired.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_q"}' };
+  } };
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  M.Members.push(['t-one', 'ev@example.com', 'Can edit', 'KA', '', '', 'Active']);
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  w.ctx.getTripData_ = () => ({ plan: { days: [{ date: '2026-11-12', rows: [{ time: '19:00', what: 'Dinner at Kani Doraku' }] }] }, meta: { key: 't-one', name: 'Trip One' }, trip: {}, expenses: {}, mode: 'live' });
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x');
+  check(api('askQuestion', ['t-one', E, 'KA', 'What time is dinner?']).error === 'askoff', 'engine off and no question task: still "askoff"');
+  w.props.ASK_ENGINE = 'on';
+  check(res(api('openTrip', ['t-one', E, {}, false])).ask === true, 'ASK_ENGINE = on turns Ask a question on, with no question task set up');
+  let r = res(api('askQuestion', ['t-one', E, 'KA', 'What time is dinner?']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), ib = w.ctx.inboxId_(trip, false);
+  const inbox = () => w.files[ib].tabs.Inbox;
+  const start = calls.find(c => c.op === 'start');
+  check(r.status === 'Started' && fired.length === 0 && start && start.job === 'ask' && start.trip === 't-one', 'the question goes to the engine, not the question task');
+  check(start.input.questions.length === 1 && start.input.questions[0].text === 'What time is dinner?' && start.input.questions[0].from === 'KA', 'the engine gets the Asking row with its sender');
+  check(/Kani Doraku/.test(JSON.stringify(start.input.data)) && !('mode' in start.input.data) && start.input.trip.tz === trip.tz, 'with the trip\'s data (plan, expenses, meta) and time zone, nothing else');
+  check(start.by === 'ev@example.com', 'who asked: the signed-in email');
+  const q = M.Questions[M.Questions.length - 1];
+  check(/^engine:ENG-/.test(q[8]) && q[7] === 'Started', 'the Questions row\'s Session is the engine run');
+  const row = inbox().length;
+  check(inbox()[row - 1][3] === 'Asking', 'the row stays Asking until the answer is picked up');
+  r = res(api('askQuestion', ['t-one', E, 'KA', 'Is breakfast included?']));
+  const starts = calls.filter(c => c.op === 'start');
+  check(r.status === 'Started' && starts.length === 2 && starts[1].input.questions.length === 1 && starts[1].input.questions[0].text === 'Is breakfast included?', 'on the engine a second question is its own run (only its own row), nothing joins');
+  const list = res(api('getInbox', ['t-one', E]));
+  const answered = list.find(m => m.text === 'What time is dinner?');
+  check(answered.status === 'Done' && /mock model/.test(answered.reply) && inbox()[row - 1][3] === 'Done' && /mock model/.test(inbox()[row - 1][4]) && inbox()[row - 1][5], 'the next inbox read writes the answer: Done, Reply and Done at, and shows it at once');
+  check(list.find(m => m.text === 'Is breakfast included?').status === 'Done', 'both questions answered');
+  const qrow = M.Questions.find(x => x[8] === q[8]);
+  const head = M.Questions[0];
+  check(qrow[head.indexOf('Model')] === 'claude-haiku-5-5' && Number(qrow[head.indexOf('Steps')]) === 1 && qrow[head.indexOf('Collected at')], 'the Questions row gets the engine\'s usage (model, steps, collected at)');
+  check(calls.some(c => c.op === 'collected' && c.ids.length === 2), 'the runs are marked picked up');
+  const n = calls.length;
+  res(api('getInbox', ['t-one', E]));
+  check(calls.length === n, 'with nothing Asking, an inbox read does not call the engine');
+  w.props.ASK_ENGINE = 'off';
+  check(api('askQuestion', ['t-one', E, 'KA', 'Third?']).error === 'askoff' && fired.length === 0, 'engine off again (and no question task): "askoff", nothing started');
+  delete w.props.ASK_ENGINE;
+  engine.close();
+}
+
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
 process.exit(fails ? 1 : 0);

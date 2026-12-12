@@ -56,7 +56,7 @@ function readRows_(rows) {
  */
 function uploadFile(key, cred, from, name, mime, data, note, kind) {
   var trip = checkAccess_(key, cred);
-  if (!askOn_()) throw new Error('readoff');
+  if (!askTaskOn_()) throw new Error('readoff');  // reading a file needs the question routine (the API engine can't yet)
   from = String(writeAs_(from) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
   if (!from) throw new Error('empty');
   mime = String(mime || '').toLowerCase().trim();

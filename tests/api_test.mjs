@@ -174,7 +174,9 @@ check(apiStage('/beta/') === null && apiStage('/api/x') === null && apiStage('/a
   check(d1.DB && d1.DB.migrations_dir === 'worker/migrations' && d1.DB_TEST.migrations_dir === 'worker/migrations', 'both use worker/migrations');
   const hosts = String(cfg.vars.LIVE_HOSTS).split(',');
   check(hosts.includes('justfollow.app') && hosts.every((h) => !/^pr-|\*/.test(h)), 'LIVE_HOSTS lists justfollow.app and no preview pattern');
-  check(cfg.main === 'worker/src/index.ts', 'wrangler.jsonc runs the TypeScript Worker');
+  check(cfg.main === 'worker/src/main.ts', 'wrangler.jsonc runs the TypeScript Worker (main.ts: index.ts plus the engine Workflow)');
+  const flow = (cfg.workflows || []).find((w) => w.binding === 'ENGINE_FLOW');
+  check(flow && flow.class_name === 'EngineFlow', 'wrangler.jsonc binds the engine Workflow (task 34)');
 }
 
 // 9. PR previews are uploaded with a config that has no live database or live link (worker/preview-config.mjs)
@@ -189,6 +191,7 @@ check(apiStage('/beta/') === null && apiStage('/api/x') === null && apiStage('/a
   check(p.d1_databases.find((d) => d.binding === 'DB').database_name === 'justfollow-test' && ids.length === 2, 'preview config: DB is bound to justfollow-test');
   check(p.vars.LIVE_API === live.vars.TEST_API && p.vars.LIVE_HOSTS === '' && !JSON.stringify(p).includes(live.vars.LIVE_API), 'preview config: no live Apps Script link, live /api answers nowhere');
   check(p.name === live.name && p.main === live.main && p.assets.directory === live.assets.directory, 'preview config: same Worker, code and files');
+  check(!p.workflows, 'preview config: no engine Workflow (a preview runs engine jobs inline with its own code)');
 }
 
 console.log(fails ? '\n' + fails + ' failed' : '\nall passed');
