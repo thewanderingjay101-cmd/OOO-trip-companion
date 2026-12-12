@@ -23,6 +23,13 @@ export interface Env {
   /** The keys PINs are sealed and hashed with in D1 (task 61), one per stage; Worker secrets, set once and never changed. */
   PIN_KEY_TEST?: string;
   PIN_KEY_LIVE?: string;
+  /**
+   * Private R2 buckets for photos, files and booking emails (task 63): FILES is "justfollow-files" (live hosts only),
+   * FILES_TEST "justfollow-files-test" (/beta/ and every PR preview; previews bind FILES to the test bucket too).
+   * Optional so a missing binding answers 'nofiles' instead of failing.
+   */
+  FILES?: R2Bucket;
+  FILES_TEST?: R2Bucket;
 }
 
 /** Which backend a request belongs to: live (/api) or test (/beta/api). */

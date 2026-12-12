@@ -5,6 +5,7 @@ import type { WorkerCalls, WorkerCallName } from '../../shared/calls.ts';
 import type { Env, Stage } from './env.ts';
 import { migrationCount } from './db.ts';
 import { opsHandlers } from './ops.ts';
+import { logSignal } from './signals.ts';
 
 export interface CallContext {
   env: Env;
@@ -22,6 +23,7 @@ export const handlers: Handlers = {
     const migrations = await migrationCount(ctx.db);
     return { stage: ctx.stage, db: true, migrations };
   },
+  logSignal,
   // the Ops portal (task 67): they check every argument themselves, so the page's values are typed unknown there
   ...opsHandlers
 };

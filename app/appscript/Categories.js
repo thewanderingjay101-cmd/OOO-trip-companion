@@ -137,8 +137,7 @@ function categorySort_(trip, name, from) {
   try {
     var id = inboxId_(trip, true), text = categorySortText_(name);
     var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
-    Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Waiting', '', '', '']] }, id, 'Inbox!A:G',
-      { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+    inboxAppend_(id, { time: now, from: from, text: text, status: 'Waiting' });
     var mine = inboxRows_(id).filter(function (m) { return m.text === text && String(m.status).toLowerCase() === 'waiting'; });
     if (!mine.length) return 'Failed';
     var row = mine[mine.length - 1].row, texts = {};

@@ -26,6 +26,12 @@
     { "binding": "DB", "database_name": "justfollow-live", "database_id": "478910aa-b59d-40e6-983c-3f191b2008b9", "migrations_dir": "worker/migrations" },
     { "binding": "DB_TEST", "database_name": "justfollow-test", "database_id": "5d1d9570-a9f3-4bf7-9003-bd662cd2883b", "migrations_dir": "worker/migrations" }
   ],
+  // R2 (task 63): private buckets for photos, files and booking emails. FILES (live) is only used on the live hosts;
+  // /beta/ and every PR preview use FILES_TEST (previews bind FILES to the test bucket too, worker/preview-config.mjs).
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "justfollow-files" },
+    { "binding": "FILES_TEST", "bucket_name": "justfollow-files-test" }
+  ],
   "routes": [
     { "pattern": "justfollow.app", "custom_domain": true }
   ],

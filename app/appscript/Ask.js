@@ -37,9 +37,9 @@ function askRows_(rows) {
 function fireAsk_(trip, inbox, rows, reading) {
   reading = reading || [];
   var out = fireTask_('ASK_FIRE_URL', 'ASK_FIRE_TOKEN', 'Questions from the Just Follow app (' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
-    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
+    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). ' + taskInboxText_(trip, inbox, 'ask', newRef_('ASKRUN'), rows.concat(reading)) + ' Itinerary doc id: ' + (trip.doc || '') +
     '. Expense sheet id: ' + (trip.sheet || '') + '. Asking rows: ' + (rows.length ? rows.join(', ') : 'none') + '. ' +
-    (reading.length ? 'Reading rows (a photo or file to read, Status Reading, its Drive link in column H): ' + reading.join(', ') + '. ' +
+    (reading.length ? 'Reading rows (a photo or file to read, Status Reading, its file in column H' + (inboxD1Trip_(inbox) ? ', or op=file on the inbox link' : '') + '): ' + reading.join(', ') + '. ' +
       'For each Reading row: open the file, write what it says that matters for the trip into Reply as one short request of at most 400 characters ' +
       '(for a booking: what, where, dates and times, booking ref; for a receipt: what, amount, currency, who paid; for a place: its name and what the ' +
       'sender\'s note asks, or where it could fit in the plan), then set Status to Read. ' +
@@ -142,10 +142,8 @@ function askQuestion(key, cred, from, text) {
     }
     var id = inboxId_(trip, true);
     var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
-    Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Asking', '', '', '']] }, id, 'Inbox!A:G',
-      { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+    var row = inboxAppend_(id, { time: now, from: from, text: text, status: 'Asking' });
     var rows = inboxRows_(id), status = 'Started', session = '', note = '';
-    var row = rows.length ? rows[rows.length - 1].row : '';
     if (Date.now() - lastAskStart_(trip, asked) < ASK_BATCH_MS) { status = 'Joined'; note = 'Picked up by the run started just before'; }
     else {
       claimAskFire_(trip);

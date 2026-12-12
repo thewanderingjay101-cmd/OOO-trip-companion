@@ -4,6 +4,7 @@
 //        only reaches here when no file matches. Then:
 //          POST /api, /beta/api  the Worker API (api.ts): calls moved to D1 are answered here, the rest go to Apps Script
 //          POST /api/bridge, /beta/api/bridge  the D1 bridge Apps Script uses for sign-in, trips and members (bridge.ts)
+//          GET/POST /api/task, /beta/api/task  the Claude tasks' door to one trip's inbox and files (task.ts, task 63)
 //          POST /passkey/check   the passkey signature check (passkey.ts)
 //          anything else         handed back to the assets (the same 404 as before)
 // email: booking emails (email.ts).
@@ -16,6 +17,7 @@ import { apiRoute, apiStage } from './api.ts';
 import { bridgeRoute, bridgeStage } from './bridge.ts';
 import { bookingEmail } from './email.ts';
 import { passkeyRoute } from './passkey.ts';
+import { taskRoute, taskStage } from './task.ts';
 
 export default {
   async fetch(request, env) {
@@ -24,6 +26,8 @@ export default {
     if (stage) return apiRoute(request, env, stage);
     const bridge = bridgeStage(url.pathname);
     if (bridge) return bridgeRoute(request, env, bridge);
+    const task = taskStage(url.pathname);
+    if (task) return taskRoute(request, env, task);
     if (url.pathname === '/passkey/check') return passkeyRoute(request);
     return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
   },

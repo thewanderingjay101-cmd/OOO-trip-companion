@@ -460,7 +460,7 @@ function fireRun_(trip, runId, rows, email, only, auto, expenses) {
   var inbox = inboxId_(trip, false);
   return fireTask_(expenses ? 'EXPENSE_FIRE_URL' : 'RUN_FIRE_URL', expenses ? 'EXPENSE_FIRE_TOKEN' : 'RUN_FIRE_TOKEN',
     (expenses ? 'Expenses from Apply now in the Just Follow app (run ' : 'Apply now from the Just Follow app (run ') + runId + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
-    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
+    'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). ' + taskInboxText_(trip, inbox, expenses ? 'expense' : 'apply', runId, rows) + ' Itinerary doc id: ' + (trip.doc || '') +
     '. Expense sheet id: ' + (trip.sheet || '') + '. Waiting rows: ' + rows.join(', ') + '. ' +
     (only ? 'Apply only these rows: leave every other Waiting row as it is, and do not pick up rows that turn Waiting during the run. ' : '') +
     (auto ? 'Started by auto-apply at ' + RUN_BATCH + ' waiting requests, paid with ' + RUN_COST + ' credit of a member who switched it on. '

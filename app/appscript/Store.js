@@ -12,6 +12,8 @@
  *   DATA_STORE     d1 to use D1 (only after copyToD1 and checkD1Copy have run on that project)
  *   DATA_STORE_CREDITS  d1 to keep the D1_CREDIT_TABS in D1 too (task 62; only with DATA_STORE = d1, and only after
  *                  copyToD1 and checkD1Copy have run for them)
+ *   DATA_STORE_INBOX  d1 to keep each trip's inbox, the Bookings and Other emails tabs and the inbox files in D1 and R2
+ *                  too (task 63; only with DATA_STORE_CREDITS = d1, and only after copyToD1 and checkD1Copy have run for it)
  *   BRIDGE_SECRET  the same value as the Worker secret BRIDGE_SECRET_TEST (test project) or BRIDGE_SECRET_LIVE (live)
  *   BRIDGE_URL     optional: another bridge address, e.g. a PR's preview (https://pr-<n>-justfollow…/beta/api/bridge)
  *
@@ -24,10 +26,13 @@ var D1_COPY_TABS = ['People', 'Members', 'Sessions', 'Trip settings', 'Join requ
 // task 62 (backend move 3): credits, questions, votes, saves, feedback and the PIN lockouts, behind DATA_STORE_CREDITS
 var D1_CREDIT_TABS = ['Credit log', 'Prices', 'Runs', 'Questions', 'Feedback', 'Votes', 'Ballots', 'Saves', 'Profiles', 'Lockouts'];
 var D1_CREDIT_COPY_TABS = ['Credit log', 'Prices', 'Runs', 'Questions', 'Feedback', 'Votes', 'Ballots', 'Saves', 'Profiles'];
+// task 63 (backend move 4): the trip inboxes (their own ops), booking emails and other addresses, behind DATA_STORE_INBOX
+var D1_INBOX_TABS = ['Bookings', 'Other emails'];
 var D1_CHUNK = 200;
 var D1_CHUNK_BYTES = 1000000;
 var D1_ON_ = null;
 var D1_CREDITS_ON_ = null;
+var D1_INBOX_ON_ = null;
 
 /** Whether this project keeps sign-in, trips and members in D1 (DATA_STORE = d1). Read once per request. */
 function d1On_() {
@@ -45,19 +50,30 @@ function d1CreditsOn_() {
 }
 
 /**
+ * Whether this project keeps the trip inboxes, booking emails and inbox files in D1 and R2 (task 63):
+ * DATA_STORE_INBOX = d1, only together with the credits move. Read once per request.
+ */
+function d1InboxOn_() {
+  if (D1_INBOX_ON_ === null) D1_INBOX_ON_ = d1CreditsOn_() && String(PropertiesService.getScriptProperties().getProperty('DATA_STORE_INBOX') || '').trim().toLowerCase() === 'd1';
+  return D1_INBOX_ON_;
+}
+
+/**
  * The moves, in order: which switch turns each on, which tabs then live in D1, and which of them the one-time copy
  * takes from the Members sheet. copyToD1, copyToD1Again and checkD1Copy work on the moves not switched on yet.
  */
 function d1Moves_() {
   return [
     { name: 'sign-in', prop: 'DATA_STORE', on: d1On_(), copy: D1_COPY_TABS, tripsSheet: true },
-    { name: 'credits', prop: 'DATA_STORE_CREDITS', on: d1CreditsOn_(), copy: D1_CREDIT_COPY_TABS, lockouts: true }
+    { name: 'credits', prop: 'DATA_STORE_CREDITS', on: d1CreditsOn_(), copy: D1_CREDIT_COPY_TABS, lockouts: true },
+    { name: 'inbox', prop: 'DATA_STORE_INBOX', on: d1InboxOn_(), copy: D1_INBOX_TABS, inboxes: true }
   ];
 }
 
 /** Whether a Members sheet tab lives in D1 on this project. */
 function d1Tab_(tab) {
-  return (d1On_() && D1_TABS.indexOf(tab) > -1) || (d1CreditsOn_() && D1_CREDIT_TABS.indexOf(tab) > -1);
+  return (d1On_() && D1_TABS.indexOf(tab) > -1) || (d1CreditsOn_() && D1_CREDIT_TABS.indexOf(tab) > -1) ||
+    (d1InboxOn_() && D1_INBOX_TABS.indexOf(tab) > -1);
 }
 
 /** The bridge address: BRIDGE_URL if set (only justfollow.app or the Worker's own workers.dev addresses), else the stage's own. */
@@ -77,7 +93,7 @@ function bridge_(op, body) {
   if (secret.length < 32) throw new Error('d1 nosecret');
   var url = bridgeUrl_(), payload = JSON.stringify(Object.assign({ op: op }, body || {}));
   // only reads are tried again: a write that timed out may already be in D1, and sending it twice would add it twice
-  var tries = /^(rows|many|counts)$/.test(op) ? 2 : 1;
+  var tries = /^(rows|many|counts|inboxRows|inboxCounts|fileGet|fileList|draftRows)$/.test(op) ? 2 : 1;
   var res = null, code = 0;
   for (var i = 0; i < tries; i++) {
     if (i) Utilities.sleep(300);
@@ -269,12 +285,12 @@ function sheetTripsRowsForCopy_() {
 function copyToD1() { return copyToD1_(false); }
 function copyToD1Again() {
   // replaces what D1 has for these tabs: a dry run again on test, or a copy that stopped halfway before the live switch
-  if (!d1Moves_().some(function (m) { return !m.on; })) throw new Error('copyToD1Again replaces what is in D1: only before DATA_STORE = d1 / DATA_STORE_CREDITS = d1 (delete it first, and only if nothing has been written to D1 since)');
+  if (!d1Moves_().some(function (m) { return !m.on; })) throw new Error('copyToD1Again replaces what is in D1: only before DATA_STORE = d1 / DATA_STORE_CREDITS = d1 / DATA_STORE_INBOX = d1 (delete it first, and only if nothing has been written to D1 since)');
   return copyToD1_(true);
 }
 function copyToD1_(replace) {
   var moves = d1Moves_().filter(function (m) { return !m.on; });
-  if (!moves.length) throw new Error('copyToD1: every move is already switched on (DATA_STORE and DATA_STORE_CREDITS are d1); nothing to copy');
+  if (!moves.length) throw new Error('copyToD1: every move is already switched on (DATA_STORE, DATA_STORE_CREDITS and DATA_STORE_INBOX are d1); nothing to copy');
   var done = {};
   moves.forEach(function (m) {
     m.copy.forEach(function (tab) {
@@ -282,6 +298,8 @@ function copyToD1_(replace) {
       // a blank row in the sheet (every cell empty) isn't copied
       rows = rows.filter(function (o) { return Object.keys(o).some(function (k) { return String(o[k]) !== ''; }); });
       if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
+      // booking files are copied from Drive to R2 and the row points at the copies (Drive's own files stay as they are)
+      if (tab === 'Bookings') rows.forEach(function (o) { o.Files = bookingFilesToR2_(o); });
       d1Import_(tab, rows, replace);
       done[tab] = rows.length;
     });
@@ -292,6 +310,7 @@ function copyToD1_(replace) {
       var s = bridge_('sync', { tab: 'Trips sheet', rows: trips });
       done['Trips sheet'] = trips.length + ' (' + s.added + ' added, ' + s.changed + ' changed)';
     }
+    if (m.inboxes) done.Inboxes = copyInboxes_(replace);
     if (m.lockouts) {
       // PIN-entry pauses running now (LOCK_<key> script properties) carry over, so a pause doesn't end at the switch
       var locks = propLockouts_().map(function (l) { return { 'Key': l.key, 'Until': l.until, 'Created': nowText_() }; });
@@ -331,6 +350,7 @@ function checkD1Copy() {
     sheetRows.slice(0, d1rows.length).forEach(function (r, i) {
       Object.keys(r).forEach(function (h) {
         if (h === '_row' || h === '') return;
+        if (tab === 'Bookings' && h === 'Files') return;  // the copy points them at R2 (task 63)
         if (!same(r[h], d1rows[i][h])) problems.push(tab + ' row ' + (i + 2) + ' ' + h + ': sheet "' + String(r[h]).slice(0, 40) + '", D1 "' + String(d1rows[i][h]).slice(0, 40) + '"');
       });
     });
@@ -341,6 +361,7 @@ function checkD1Copy() {
       if (tab === 'Trips') rows = rows.filter(function (o) { return String(o.Key || '').trim(); });
       compare(tab, rows, d1Rows_(tab));
     });
+    if (m.inboxes) checkInboxes_(problems);
     if (m.lockouts) {
       var have = {};
       d1Rows_('Lockouts').forEach(function (r) { have[String(r.Key)] = Number(r.Until) || 0; });
@@ -433,4 +454,97 @@ function clearLocks() {
   LOCKOUT_MEMO_ = {};
   Logger.log(gone.length ? 'Lifted: %s' : 'No PIN-entry pause was running%s', gone.map(function (l) { return l.key + ' (until ' + new Date(l.until).toISOString() + ')'; }).join(', '));
   return gone;
+}
+
+/* ---------- the trip inboxes and their files (task 63) ---------- */
+
+/** Every trip that has an inbox spreadsheet (script property INBOX_<key>): [{key, id, trip}]. */
+function sheetInboxes_() {
+  var props = PropertiesService.getScriptProperties().getProperties(), trips = {};
+  getTrips_(true).forEach(function (t) { trips[t.key] = t; });
+  return Object.keys(props).filter(function (k) { return /^INBOX_/.test(k) && props[k]; }).sort().map(function (k) {
+    var key = k.slice(6);
+    return { key: key, id: props[k], trip: trips[key] || { key: key } };
+  });
+}
+
+/** The Drive file id in a Drive link or a bare id, or ''. */
+function driveIdOf_(s) {
+  s = String(s || '').trim();
+  var m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(s) || /[?&]id=([A-Za-z0-9_-]{20,})/.exec(s) || /^([A-Za-z0-9_-]{20,})$/.exec(s);
+  return m ? m[1] : '';
+}
+
+/**
+ * Copies one Drive file to R2 for the trip and returns "r2:<id>", or '' when it can't (gone, too big, a kind R2 doesn't
+ * keep, such as a Word file). The same Drive file is only ever copied once (the bridge remembers its id).
+ */
+function driveToR2_(tripKey, kind, driveId, name) {
+  try {
+    var blob = DriveApp.getFileById(driveId).getBlob(), mime = String(blob.getContentType() || '').toLowerCase();
+    if (!UPLOAD_TYPES[mime] && mime !== 'text/plain') return '';
+    var bytes = blob.getBytes();
+    if (!bytes.length || bytes.length > UPLOAD_MAX_BYTES) return '';
+    var r = bridge_('filePut', { trip: tripKey, kind: kind, name: String(name || blob.getName() || 'file').slice(0, 120), mime: mime,
+      data: Utilities.base64Encode(bytes), drive: driveId });
+    return 'r2:' + r.id;
+  } catch (err) {
+    console.error('copy file ' + driveId + ' to R2: ' + err.message);
+    return '';
+  }
+}
+
+/** A Bookings row's Files JSON with each Drive file copied to R2 (a file that can't be copied keeps its Drive id). */
+function bookingFilesToR2_(o) {
+  var fl = [];
+  try { fl = JSON.parse(o.Files || '[]'); } catch (err) { return o.Files; }
+  if (!Array.isArray(fl) || !fl.length || String(o.Status) === 'Removed') return o.Files;
+  return JSON.stringify(fl.map(function (f) {
+    if (!f || !f.id || r2Id_(f.id)) return f;
+    var ref = driveToR2_(String(o.Trip), 'booking', f.id, f.name);
+    return ref ? Object.assign({}, f, { id: ref }) : f;
+  }));
+}
+
+/** One inbox sheet's rows as the copy sends them, keeping each row's number, with Drive files copied to R2. */
+function inboxCopyRows_(ib) {
+  return inboxRows_(ib.id).map(function (m) {
+    var file = String(m.file || '').split(/\n+/).filter(Boolean).map(function (line) {
+      var d = driveIdOf_(line), st = String(m.status).trim().toLowerCase();
+      // a first draft's own plan files stay in Drive (the draft task reads them there; plans move with task 64)
+      if (!d || st === 'drafting' || DRAFT_ROW_RE.test(m.text)) return line;
+      return driveToR2_(ib.key, /^add this booking/i.test(m.text) ? 'booking' : 'upload', d, '') || line;
+    }).join('\n');
+    return { row: m.row, time: m.time, from: m.from, text: m.text, status: m.status, reply: m.reply, done: m.done, re: m.re || '', file: file };
+  });
+}
+
+/** copyToD1's part for the inboxes: every trip's inbox sheet, in chunks. Returns {trip key: rows}. */
+function copyInboxes_(replace) {
+  var done = {};
+  sheetInboxes_().forEach(function (ib) {
+    var rows = inboxCopyRows_(ib);
+    for (var i = 0, first = true; first || i < rows.length; i += D1_CHUNK, first = false) {
+      bridge_('inboxImport', { trip: ib.key, rows: rows.slice(i, i + D1_CHUNK), first: first, replace: replace, confirm: replace ? 'replace before switch' : '' });
+    }
+    done[ib.key] = rows.length;
+  });
+  return done;
+}
+
+/** checkD1Copy's part for the inboxes: every row and cell (but the files, which point at R2 now) of every inbox. */
+function checkInboxes_(problems) {
+  var keys = ['row', 'time', 'from', 'text', 'status', 'reply', 'done', 're'];
+  sheetInboxes_().forEach(function (ib) {
+    var sheet = inboxRows_(ib.id), d1 = bridge_('inboxRows', { trip: ib.key }).rows || [], byRow = {};
+    d1.forEach(function (m) { byRow[m.row] = m; });
+    if (sheet.length !== d1.length) problems.push('Inbox ' + ib.key + ': ' + sheet.length + ' rows on the sheet, ' + d1.length + ' in D1');
+    sheet.forEach(function (m) {
+      var o = byRow[m.row];
+      if (!o) { problems.push('Inbox ' + ib.key + ' row ' + m.row + ': not in D1'); return; }
+      keys.forEach(function (k) {
+        if (String(m[k] == null ? '' : m[k]) !== String(o[k] == null ? '' : o[k])) problems.push('Inbox ' + ib.key + ' row ' + m.row + ' ' + k + ': sheet "' + String(m[k]).slice(0, 40) + '", D1 "' + String(o[k]).slice(0, 40) + '"');
+      });
+    });
+  });
 }

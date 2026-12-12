@@ -188,6 +188,7 @@ check(apiStage('/beta/') === null && apiStage('/api/x') === null && apiStage('/a
   check(!JSON.stringify(p).includes(liveId), 'preview config: the live database id appears nowhere');
   check(p.d1_databases.find((d) => d.binding === 'DB').database_name === 'justfollow-test' && ids.length === 2, 'preview config: DB is bound to justfollow-test');
   check(p.vars.LIVE_API === live.vars.TEST_API && p.vars.LIVE_HOSTS === '' && !JSON.stringify(p).includes(live.vars.LIVE_API), 'preview config: no live Apps Script link, live /api answers nowhere');
+  check(p.r2_buckets.length === 2 && p.r2_buckets.every((b) => b.bucket_name === 'justfollow-files-test'), 'preview config: FILES is the test bucket too (task 63)');
   check(p.name === live.name && p.main === live.main && p.assets.directory === live.assets.directory, 'preview config: same Worker, code and files');
 }
 

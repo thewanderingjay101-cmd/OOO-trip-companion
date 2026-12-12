@@ -384,9 +384,13 @@ function renameTraveller(key, cred, label, toJson) {
 
 /** The trip inbox's From cells that are exactly the old label get the new one. */
 function renameInInbox_(trip, old, nl) {
-  var id = PropertiesService.getScriptProperties().getProperty('INBOX_' + trip.key);
+  var id = inboxId_(trip, false);
   if (!id) return;
   try {
+    if (inboxD1Trip_(id)) {
+      inboxRows_(id).forEach(function (m) { if (m.from === old) inboxSet_(id, m.row, { from: nl }); });
+      return;
+    }
     var vals = Sheets.Spreadsheets.Values.get(id, 'Inbox!A1:Z2000').values || [];
     var col = (vals[0] || []).indexOf('From');
     if (col < 0) return;

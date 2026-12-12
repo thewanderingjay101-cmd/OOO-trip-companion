@@ -33,7 +33,7 @@ const raw = (sql, db = env.DB_TEST) => db.raw.prepare(sql).all();
   env.BRIDGE_SECRET_TEST = saved;
   const r = await call({ op: 'counts' });
   check(r.ok && r.counts.Members === 0 && 'Trips sheet' in r.counts, 'counts answers for every tab');
-  check((await call({ op: 'rows', tab: 'Bookings' })).error === 'badtab', 'a tab that has not moved is refused');
+  check((await call({ op: 'rows', tab: 'Error log' })).error === 'badtab', 'a tab that has not moved is refused');
   check((await call({ op: 'rows', tab: 'Members', where: { 'Trip; DROP TABLE members': 'x' } })).error === 'badwhere', 'an unknown where column is refused');
 }
 
