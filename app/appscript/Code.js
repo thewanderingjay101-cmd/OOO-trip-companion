@@ -33,7 +33,8 @@ var LOCK_SECONDS = 600;
 // and email its organiser (or ADMIN_EMAIL). The plain link (one shared counter for every trip) locks for
 // ANY_LONG_LOCK_HOURS instead, because there it stops new phones joining every PIN trip. Phones that already hold a
 // trip's key, and people who sign in by email, are never locked out. Stored as script property LOCK_<counter> = the
-// time it ends (cleared once it has ended), because the cache can't keep anything longer than 6 hours.
+// time it ends (cleared once it has ended), because the cache can't keep anything longer than 6 hours; since task 62,
+// with DATA_STORE_CREDITS = d1, as a row of D1's lockouts table instead (Store.js lockoutUntil_ / lockoutSet_).
 var LOCKOUTS_BEFORE_LONG = 3;
 var LONG_LOCK_HOURS = 24;
 var ANY_LONG_LOCK_HOURS = 6;
@@ -507,13 +508,9 @@ function failUndo_(key) {
   } finally { lock.releaseLock(); }
 }
 
-/** Whether the counter is under a long lock (script property LOCK_<key>); an ended one is cleared. */
+/** Whether the counter is under a long lock (D1 Lockouts, or script property LOCK_<key> before task 62's switch). */
 function longLocked_(key) {
-  var props = PropertiesService.getScriptProperties(), until = Number(props.getProperty('LOCK_' + key) || 0);
-  if (!until) return false;
-  if (until > Date.now()) return true;
-  try { props.deleteProperty('LOCK_' + key); } catch (err) { /* cleared next time */ }
-  return false;
+  return lockoutUntil_(key) > 0;
 }
 
 /**
@@ -527,9 +524,10 @@ function lockedOut_(key, trip) {
     if (!(until > now)) { n = 0; until = now + 21600 * 1000; }
     n++;
     if (n < LOCKOUTS_BEFORE_LONG) { cache.put(ck, n + '|' + until, Math.max(1, Math.ceil((until - now) / 1000))); return; }
-    cache.remove(ck);
     var hours = trip ? LONG_LOCK_HOURS : ANY_LONG_LOCK_HOURS;
-    PropertiesService.getScriptProperties().setProperty('LOCK_' + key, String(now + hours * 3600 * 1000));
+    // the pause is stored first: if that fails (D1 unreachable) the count stays, so the next lockout tries again
+    lockoutSet_(key, now + hours * 3600 * 1000);
+    cache.remove(ck);
     var admin = normEmail_(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL'));
     var to = (trip && trip.organiser) || admin;
     if (!to) return;

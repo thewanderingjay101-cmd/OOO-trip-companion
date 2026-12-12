@@ -57,16 +57,9 @@ function opsTripNames_() {
   getTrips_().forEach(function (t) { out[t.key] = { name: t.name, start: String(t.start || ''), end: String(t.end || ''), tz: String(t.tz || ''), place: String(t.place || '') }; });
   return out;
 }
-/** Active LOCK_ script properties: [{key, trip, until}]. */
+/** Active PIN-entry pauses (D1 Lockouts, or LOCK_ script properties before task 62's switch): [{key, trip, until}]. */
 function opsLocks_() {
-  var props = PropertiesService.getScriptProperties().getProperties(), now = Date.now(), out = [];
-  Object.keys(props).forEach(function (k) {
-    var m = /^LOCK_(.+)$/.exec(k);
-    if (!m) return;
-    var until = Number(props[k]) || 0;
-    if (until > now) out.push({ key: m[1], trip: (/^pin-fails-(.+)$/.exec(m[1]) || [])[1] || '', until: until });
-  });
-  return out;
+  return lockoutsActive_().map(function (l) { return { key: l.key, trip: (/^pin-fails-(.+)$/.exec(l.key) || [])[1] || '', until: l.until }; });
 }
 function opsRunKind_(tab) { return tab === 'Questions' ? 'question' : 'apply'; }
 function opsDay_(ms, tz) { return Utilities.formatDate(new Date(ms), tz || Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
