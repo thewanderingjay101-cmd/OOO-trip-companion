@@ -6,7 +6,7 @@
 // and the passkey check; pages are still served as files first.
 {
   "name": "justfollow",
-  "main": "worker/src/index.ts",
+  "main": "worker/src/main.ts",
   "compatibility_date": "2026-11-19",
   "assets": {
     "directory": ".",
@@ -25,6 +25,12 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "justfollow-live", "database_id": "478910aa-b59d-40e6-983c-3f191b2008b9", "migrations_dir": "worker/migrations" },
     { "binding": "DB_TEST", "database_name": "justfollow-test", "database_id": "5d1d9570-a9f3-4bf7-9003-bd662cd2883b", "migrations_dir": "worker/migrations" }
+  ],
+  // The API engine's Workflow (task 34, worker/src/engine/workflow.ts): one instance per run, for both stages (each run
+  // says which D1 it uses). Registered by `wrangler deploy` on main; PR previews have none (preview-config.mjs drops it),
+  // so their runs go inline with the PR's own code.
+  "workflows": [
+    { "name": "justfollow-engine", "binding": "ENGINE_FLOW", "class_name": "EngineFlow" }
   ],
   "routes": [
     { "pattern": "justfollow.app", "custom_domain": true }

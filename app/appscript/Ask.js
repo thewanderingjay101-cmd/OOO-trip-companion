@@ -22,9 +22,15 @@ var ASK_FREE = 3, ASK_COST = 1, ASK_DAILY_MAX = 30;
 var ASK_STARTS_PER_HOUR = 6;   // question task starts per trip an hour (credit abuse review, JY 26 Nov 2026)
 var ASK_BATCH_MS = 60e3;       // a question within a minute of the last start rides on that run
 var ASK_RETRY_MS = 8 * 60e3;   // an Asking row older than this gets the task started again (no charge)
+var ASK_ENGINE_STARTS_PER_HOUR = 30;  // on the API engine (Engine.js) each question is its own run of a few seconds
 
-/** True when the question task is set up (both script properties). */
+/** True when questions can be answered: the question task is set up (both script properties), or the API engine is on. */
 function askOn_() {
+  return askTaskOn_() || askEngineOn_();
+}
+
+/** True when the question routine itself is set up (photos and files to read still need it). */
+function askTaskOn_() {
   var p = PropertiesService.getScriptProperties();
   return !!(String(p.getProperty('ASK_FIRE_URL') || '').trim() && String(p.getProperty('ASK_FIRE_TOKEN') || '').trim());
 }
@@ -33,9 +39,26 @@ function askRows_(rows) {
   return rows.filter(function (m) { return String(m.status).trim().toLowerCase() === 'asking'; }).map(function (m) { return m.row; });
 }
 
-/** Starts the question task for the trip's Asking rows. Returns the session link or ''. Throws on failure. */
-function fireAsk_(trip, inbox, rows, reading) {
+/**
+ * Starts the question task for the trip's Asking rows. Returns the session link or ''. Throws on failure.
+ * all: the inbox rows (inboxRows_). With ASK_ENGINE = on, the Asking rows in rows go to the API engine instead
+ * (Engine.js; returns "engine:<run id>"), and the task is started only for photos and files to read.
+ */
+function fireAsk_(trip, inbox, rows, reading, all) {
   reading = reading || [];
+  if (askEngineOn_() && all) {
+    var want = {};
+    rows.forEach(function (n) { want[n] = true; });
+    var run = engineAsk_(trip, all.filter(function (m) { return want[m.row]; }));
+    if (!reading.length) { claimAskFire_(trip); return run; }
+    rows = [];
+    fireAskTask_(trip, inbox, rows, reading);
+    return run;
+  }
+  return fireAskTask_(trip, inbox, rows, reading);
+}
+
+function fireAskTask_(trip, inbox, rows, reading) {
   var out = fireTask_('ASK_FIRE_URL', 'ASK_FIRE_TOKEN', 'Questions from the Just Follow app (' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
     'Trip: ' + trip.name + ' (key ' + trip.key + ', time zone ' + trip.tz + '). Inbox spreadsheet id: ' + inbox + '. Itinerary doc id: ' + (trip.doc || '') +
     '. Expense sheet id: ' + (trip.sheet || '') + '. Asking rows: ' + (rows.length ? rows.join(', ') : 'none') + '. ' +
@@ -130,7 +153,10 @@ function askQuestion(key, cred, from, text) {
     });
     if (mine.length >= ASK_DAILY_MAX) throw new Error('toomany');
     // a question that would start the task again: refused once the trip has had ASK_STARTS_PER_HOUR starts this hour
-    if (Date.now() - lastAskStart_(trip, asked) >= ASK_BATCH_MS && askStartsHour_(trip, asked) >= ASK_STARTS_PER_HOUR) throw new Error('askbusy');
+    // on the API engine every question is its own short run, so nothing joins a run and the hourly limit is higher
+    var engine = askEngineOn_();
+    if (engine ? askStartsHour_(trip, asked) >= ASK_ENGINE_STARTS_PER_HOUR
+      : (Date.now() - lastAskStart_(trip, asked) >= ASK_BATCH_MS && askStartsHour_(trip, asked) >= ASK_STARTS_PER_HOUR)) throw new Error('askbusy');
     var freeUsed = mine.filter(function (r) { return !Number(r.Credits) && r.Status !== 'Failed'; }).length;
     var credits = creditsOn_(), pay = credits && freeUsed >= ASK_FREE;
     if (pay && !signed) throw new Error('askfree');
@@ -146,10 +172,10 @@ function askQuestion(key, cred, from, text) {
       { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
     var rows = inboxRows_(id), status = 'Started', session = '', note = '';
     var row = rows.length ? rows[rows.length - 1].row : '';
-    if (Date.now() - lastAskStart_(trip, asked) < ASK_BATCH_MS) { status = 'Joined'; note = 'Picked up by the run started just before'; }
+    if (!engine && Date.now() - lastAskStart_(trip, asked) < ASK_BATCH_MS) { status = 'Joined'; note = 'Picked up by the run started just before'; }
     else {
       claimAskFire_(trip);
-      try { session = fireAsk_(trip, id, askRows_(rows), readRows_(rows)); }
+      try { session = fireAsk_(trip, id, engine ? [row] : askRows_(rows), readRows_(rows), rows); }
       catch (err) {
         status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
         CacheService.getScriptCache().remove('askfire-' + trip.key);  // nothing is running, so don't make others wait for it
@@ -175,6 +201,7 @@ function askQuestion(key, cred, from, text) {
 function retryAsks_(trip, id, rows) {
   var lock = null;
   try {
+    collectEngineAnswers_(trip, id, rows);  // answers the API engine has finished go in first (Engine.js; never throws)
     if (!askOn_()) return;
     var waiting = rows.filter(function (m) { var st = String(m.status).trim().toLowerCase(); return st === 'asking' || st === 'reading'; });
     if (!waiting.length || Date.now() - lastAskFire_(trip) < ASK_RETRY_MS) return;
@@ -185,9 +212,9 @@ function retryAsks_(trip, id, rows) {
     if (!lock) return;
     var qrows = membersRows_('Questions');
     if (Date.now() - lastAskStart_(trip, qrows) < ASK_RETRY_MS) return;  // the sheet, not just the cache (see lastAskStart_)
-    if (askStartsHour_(trip, qrows) >= ASK_STARTS_PER_HOUR) return;  // hourly limit: tried again on a later read
+    if (askStartsHour_(trip, qrows) >= (askEngineOn_() ? ASK_ENGINE_STARTS_PER_HOUR : ASK_STARTS_PER_HOUR)) return;  // hourly limit: tried again on a later read
     claimAskFire_(trip);
-    var session = fireAsk_(trip, id, askRows_(rows), readRows_(rows));
+    var session = fireAsk_(trip, id, askRows_(rows), readRows_(rows), rows);
     membersAppend_('Questions', { 'Time': isoNow_(), 'Ask': newRef_('ASK'), 'Trip': trip.key, 'Row': askRows_(rows).join(','),
       'Credits': 0, 'Status': 'Retried', 'Session': session === 'started' ? '' : session,
       'Note': 'Started again for questions or files still waiting' + (readRows_(rows).length ? ' (reading inbox rows ' + readRows_(rows).join(',') + ')' : '') });

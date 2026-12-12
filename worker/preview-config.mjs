@@ -11,6 +11,8 @@ export function previewConfig(text) {
   if (!test) throw new Error('wrangler.jsonc has no DB_TEST binding');
   cfg.d1_databases = cfg.d1_databases.map((d) => (d.binding === 'DB' ? { ...test, binding: 'DB' } : d));
   cfg.vars = { ...cfg.vars, LIVE_API: cfg.vars.TEST_API, LIVE_HOSTS: '' };
+  // the engine's Workflow (task 34) belongs to main's deploy: a preview's runs go inline with the preview's own code
+  delete cfg.workflows;
   return cfg;
 }
 
