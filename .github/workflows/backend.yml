@@ -49,6 +49,8 @@ jobs:
         run: node tests/api_test.mjs
       - name: D1 bridge test (sign-in, trips and members in D1, PINs sealed, task 61)
         run: node tests/bridge_test.mjs
+      - name: Trip inbox, files and task route test (D1 and R2, task 63)
+        run: node tests/task_test.mjs
       - name: Ops portal writes test (owners, closing, replies, fixes, Audit on D1, task 67)
         run: node tests/ops_test.mjs
       - name: Sign-in self-fix parity (SelfFix.js matches shared/selffix.ts, task 67)

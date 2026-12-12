@@ -873,7 +873,12 @@ function inboxTitle_(trip) {
   return isTest_() ? 'TEST ' + trip.name.replace(/^TEST\s+/i, '') + ' Inbox (beta)' : trip.name + ' Trip Inbox';
 }
 
+/**
+ * The trip's inbox: a spreadsheet id, or 'd1:<trip key>' once the project keeps inboxes in D1 (DATA_STORE_INBOX = d1,
+ * task 63, Store.js). Every read and write goes through inboxRows_, inboxAppend_ and inboxSet_, which take either.
+ */
 function inboxId_(trip, create) {
+  if (d1InboxOn_()) return INBOX_D1 + trip.key;
   var props = PropertiesService.getScriptProperties();
   var id = props.getProperty('INBOX_' + trip.key);
   if (id || !create) return id;
@@ -894,12 +899,82 @@ function inboxId_(trip, create) {
   } finally { lock.releaseLock(); }
 }
 
+var INBOX_D1 = 'd1:';
+/** The trip key of a D1 inbox id ('d1:<key>'), or '' for a spreadsheet. */
+function inboxD1Trip_(id) { id = String(id || ''); return id.indexOf(INBOX_D1) === 0 ? id.slice(INBOX_D1.length) : ''; }
+
 function inboxRows_(id) {
+  var t = inboxD1Trip_(id);
+  if (t) return bridge_('inboxRows', { trip: t }).rows || [];
   var res = Sheets.Spreadsheets.Values.get(id, INBOX_RANGE, { valueRenderOption: 'FORMATTED_VALUE' });
   var rows = (res.values || []).slice(1);
   return rows.map(function (r, i) {
     return { row: i + 2, time: r[0] || '', from: r[1] || '', text: r[2] || '', status: r[3] || 'Waiting', reply: r[4] || '', done: r[5] || '', re: Number(r[6]) || 0, file: r[7] || '' };
   }).filter(function (m) { return m.text; });
+}
+
+/**
+ * How a Claude task finds the trip's inbox, for its start message. A spreadsheet: "Inbox spreadsheet id: <id>." as
+ * before. In D1 (task 63): the task route (worker/src/task.ts) and a pass for this run only, which reaches this trip's
+ * inbox and files and nothing else. kind: apply, expense, ask or draft. Throws if the pass can't be made (the run then
+ * fails to start, and is refunded, like any other start failure).
+ */
+function taskInboxText_(trip, id, kind, run, rows) {
+  if (!inboxD1Trip_(id)) return 'Inbox spreadsheet id: ' + id + '.';
+  var pass = bridge_('taskPass', { trip: trip.key, kind: kind, run: String(run || ''), rows: rows || [] }).pass;
+  var url = bridgeUrl_().replace(/\/bridge$/, '/task');
+  return 'Inbox: in the app (no spreadsheet). Read and write it only through ' + url + ' with the header "Authorization: Bearer ' + pass + '" ' +
+    '(GET ?op=inbox reads the rows; GET ?op=file&row=<row>&n=<n> fetches a file; POST JSON {"op":"set","row":<row>,"status":…,"reply":…,"done":…} ' +
+    'writes one row). The pass works for this trip only, for 6 hours.';
+}
+
+/** The inbox sheet's column for each value inboxAppend_ and inboxSet_ take. */
+var INBOX_COLS = { time: 'A', from: 'B', text: 'C', status: 'D', reply: 'E', done: 'F', re: 'G', file: 'H' };
+
+/**
+ * Adds one message to the trip's inbox: vals {time, from, text, status, reply, done, re, file}. Returns its row number.
+ * On a sheet it appends A:G (A:H with a file, adding the Attachment header first) as before; in D1 the row gets the
+ * trip's next number. Call with the script lock held where the caller needs the number to be its own.
+ */
+function inboxAppend_(id, vals) {
+  var t = inboxD1Trip_(id);
+  var v = { time: vals.time || '', from: vals.from || '', text: vals.text || '', status: vals.status || 'Waiting', reply: vals.reply || '',
+    done: vals.done || '', re: vals.re || '' };
+  if (vals.file) v.file = vals.file;
+  if (t) return Number((bridge_('inboxAppend', { trip: t, rows: [v] }).rows || [])[0]) || '';
+  if (v.file) ensureAttachHead_(id);
+  var line = [v.time, v.from, v.text, v.status, v.reply, v.done, v.re];
+  if (v.file) line.push(v.file);
+  // a leading = + - @ would be read as a formula; RAW input keeps it as text anyway
+  var res = Sheets.Spreadsheets.Values.append({ values: [line] }, id, v.file ? 'Inbox!A:H' : 'Inbox!A:G',
+    { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+  var m = /![A-Z]+(\d+)/.exec((res && res.updates && res.updates.updatedRange) || '');
+  if (m) return Number(m[1]);
+  var rows = inboxRows_(id);
+  return rows.length ? rows[rows.length - 1].row : '';
+}
+
+/**
+ * Writes some cells of one inbox row: vals by inboxAppend_'s names (status, reply, done, text, from, file). onlyIf
+ * (optional): statuses, any case, the row must still have, or nothing is written. Returns true when written. Never
+ * touches another row or cell.
+ */
+function inboxSet_(id, row, vals, onlyIf) {
+  row = Number(row);
+  if (!id || !(row >= 2)) return false;
+  var t = inboxD1Trip_(id);
+  if (t) return (bridge_('inboxSet', { trip: t, row: row, values: vals, onlyIf: onlyIf || undefined }).changes || 0) > 0;
+  if (onlyIf) {
+    var cur = String(((Sheets.Spreadsheets.Values.get(id, 'Inbox!D' + row + ':D' + row).values || [[]])[0] || [])[0] || 'Waiting').trim().toLowerCase();
+    if (onlyIf.map(function (s) { return String(s).toLowerCase(); }).indexOf(cur) < 0) return false;
+  }
+  var data = Object.keys(vals).filter(function (k) { return INBOX_COLS[k]; }).map(function (k) {
+    return { range: 'Inbox!' + INBOX_COLS[k] + row, values: [[vals[k] == null ? '' : vals[k]]] };
+  });
+  if (!data.length) return false;
+  if (vals.file) ensureAttachHead_(id);
+  Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'RAW', data: data }, id);
+  return true;
 }
 
 /** Latest inbox messages for the app (newest last), without other people's questions (inboxFor_, Ask.js).
@@ -937,9 +1012,7 @@ function postInbox(key, cred, from, text, re) {
   var g = place && placeFacts_(place, trip.tz);  // rating, hours and address from Google, when PLACES_API_KEY is set
   if (g) text += '\nGoogle: ' + g;
   var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
-  // a leading = + - @ would be read as a formula; RAW input keeps it as text anyway
-  Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Waiting', '', '', re]] }, id, 'Inbox!A:G',
-    { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+  inboxAppend_(id, { time: now, from: from, text: text, status: 'Waiting', re: re });
   var rows = inboxRows_(id);
   // the 15th waiting request starts a run for whoever switched auto-apply on (Credits.js); it reuses the rows just
   // read, and only a run that starts makes the inbox worth reading again
@@ -1071,6 +1144,7 @@ function ensureInbox_(trip) {
 function setupInboxes() {
   getTrips_(true).forEach(function (t) {
     var id = inboxId_(t, true);
+    if (inboxD1Trip_(id)) return;  // inboxes are in D1 (task 63): nothing to make or move
     var moved = fileBeside_(id, t.doc || t.sheet);
     Logger.log('%s inbox: https://docs.google.com/spreadsheets/d/%s/edit%s', t.key, id, moved ? ' (moved into the trip folder)' : '');
   });

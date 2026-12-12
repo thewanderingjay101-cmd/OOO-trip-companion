@@ -86,12 +86,8 @@ function tally_(voteId, ballots) {
 
 function setInboxRow_(trip, row, status, reply) {
   var id = inboxId_(trip, false);
-  row = Number(row);
-  if (!id || !(row >= 2)) return;
-  // only Status and Reply of that one row; check it is still the vote's row first
-  var cur = (Sheets.Spreadsheets.Values.get(id, 'Inbox!D' + row + ':D' + row).values || [[]])[0][0];
-  if (String(cur || '').toLowerCase() !== 'voting') return;
-  Sheets.Spreadsheets.Values.update({ values: [[status, reply]] }, id, 'Inbox!D' + row + ':E' + row, { valueInputOption: 'RAW' });
+  // only Status and Reply of that one row, and only while it is still the vote's row
+  inboxSet_(id, row, { status: status, reply: reply }, ['voting']);
 }
 
 function countText_(counts) { return counts[0] + ' yes, ' + counts[1] + ' no'; }
@@ -160,9 +156,11 @@ function settleTies_(trip, votes) {
   var ties = votes.filter(function (v) { return v.Status === 'Tie' && Number(v['Inbox row']) >= 2; });
   var id = ties.length && inboxId_(trip, false);
   if (!id) return;
-  var rows = (Sheets.Spreadsheets.Values.get(id, 'Inbox!D1:D').values || []);
+  var statusOf = {};
+  if (inboxD1Trip_(id)) inboxRows_(id).forEach(function (m) { statusOf[m.row] = m.status; });
+  else (Sheets.Spreadsheets.Values.get(id, 'Inbox!D1:D').values || []).forEach(function (r, i) { statusOf[i + 1] = (r || [])[0]; });
   ties.forEach(function (v) {
-    var st = String((rows[Number(v['Inbox row']) - 1] || [])[0] || '').trim().toLowerCase();
+    var st = String(statusOf[Number(v['Inbox row'])] || '').trim().toLowerCase();
     var yes = st === 'waiting' || st === 'done';
     if (!yes && st !== 'skipped' && st !== 'not done') return;  // still Needs JY (or anything else): leave it
     v.Status = 'Decided'; v.Result = VOTE_OPTIONS[yes ? 0 : 1] + ' (organiser decided the tie)';
@@ -206,11 +204,8 @@ function startVote(key, cred, from, text, closes) {
   var when = voteCloses_(trip, ['hour', 'tonight', 'tomorrow'].indexOf(closes) > -1 ? closes : 'tonight');
   var id = inboxId_(trip, true);
   var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
-  var res = Sheets.Spreadsheets.Values.append({ values: [[now, from, text, 'Voting', 'The group is voting until ' +
-    Utilities.formatDate(when, trip.tz, 'EEE d MMM HH:mm') + '.', '', '']] }, id, 'Inbox!A:G',
-    { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
-  var m = /![A-Z]+(\d+)/.exec((res && res.updates && res.updates.updatedRange) || '');
-  var row = m ? Number(m[1]) : inboxRows_(id).filter(function (r) { return r.text === text && r.from === from; }).pop().row;
+  var row = inboxAppend_(id, { time: now, from: from, text: text, status: 'Voting',
+    reply: 'The group is voting until ' + Utilities.formatDate(when, trip.tz, 'EEE d MMM HH:mm') + '.' });
   membersId_(true);
   votesReady_();
   var vid = 'V' + Utilities.getUuid().replace(/-/g, '').slice(0, 10).toUpperCase();

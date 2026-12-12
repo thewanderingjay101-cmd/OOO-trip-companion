@@ -175,27 +175,27 @@ function receiveBooking(secret, to, from, subject, text, files) {
   var id = inboxId_(trip, true);
   // the slow part (the email as a PDF, the files saved to Drive) runs outside the script lock, which every write in the
   // app shares (speed under load, 7 Dec 2026); only finding or making the Bookings folder, and the rows, are under it
-  var row = '', ref = '', lock = scriptLock_(20000), folder;
-  try { folder = bookingFolder_(trip); } finally { lock.releaseLock(); }
+  var row = '', ref = '', lock, folder = null, r2 = !!inboxD1Trip_(id);
+  // files: in R2 once inboxes are in D1 (task 63), else in the trip folder's "Bookings"
+  if (!r2) { lock = scriptLock_(20000); try { folder = bookingFolder_(trip); } finally { lock.releaseLock(); } }
   var stamp = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HHmm'), when = Utilities.formatDate(new Date(), trip.tz, 'd MMM yyyy, HH:mm');
   var saved = [];
-  var main = folder.createFile(bookingPdf_(subject, label === 'Booking email' ? 'a forwarded email' : label, when, text || '(No text. See the attachments.)',
-    stamp + ' ' + subject.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80)));
-  saved.push({ id: main.getId(), name: subject + '.pdf', mime: 'application/pdf', kind: 'email' });
+  var pdf = bookingPdf_(subject, label === 'Booking email' ? 'a forwarded email' : label, when, text || '(No text. See the attachments.)',
+    stamp + ' ' + subject.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80));
+  var keep = function (blob, name, mime) {
+    return r2 ? fileToR2_(trip, 'booking', name, mime, Utilities.base64Encode(blob.getBytes())) : folder.createFile(blob).getId();
+  };
+  saved.push({ id: keep(pdf, subject + '.pdf', 'application/pdf'), name: subject + '.pdf', mime: 'application/pdf', kind: 'email' });
   list.forEach(function (f) {
-    var file = folder.createFile(Utilities.newBlob(f.bytes, f.mime, stamp + ' ' + f.name));
-    saved.push({ id: file.getId(), name: f.name, mime: f.mime, kind: 'attachment' });
+    saved.push({ id: keep(Utilities.newBlob(f.bytes, f.mime, stamp + ' ' + f.name), f.name, f.mime), name: f.name, mime: f.mime, kind: 'attachment' });
   });
   lock = scriptLock_(20000);
   try {
-    var links = saved.map(function (s) { return 'https://drive.google.com/file/d/' + s.id + '/view'; }).join('\n');
-    ensureAttachHead_(id);
+    var links = saved.map(function (s) { return r2Id_(s.id) ? s.id : 'https://drive.google.com/file/d/' + s.id + '/view'; }).join('\n');
     var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
     var msg = ('Add this booking to the plan: "' + subject + '" (forwarded email' + (list.length ? ', ' + list.length + ' attachment' + (list.length === 1 ? '' : 's') : '') +
       '; the details are in the files).').slice(0, MSG_MAX);
-    Sheets.Spreadsheets.Values.append({ values: [[now, label, msg, 'Waiting', '', '', '', links]] }, id, 'Inbox!A:H', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
-    var rows = inboxRows_(id);
-    row = rows.length ? rows[rows.length - 1].row : '';
+    row = inboxAppend_(id, { time: now, from: label, text: msg, status: 'Waiting', file: links });
     ref = newRef_('BK');
     membersAppend_('Bookings', { 'Time': isoNow_(), 'Ref': ref, 'Trip': trip.key, 'From': label,
       'Email': member && label !== 'Booking email' ? normEmail_(member.Email) || fromAddr : fromAddr, 'Subject': subject,
@@ -281,6 +281,11 @@ function getBooking(key, cred, ref, n) {
   try { fl = JSON.parse(b.Files || '[]'); } catch (err) { fl = []; }
   var f = fl[Math.floor(Number(n) || 0)];
   if (!f || !f.id) throw new Error('nothing');
+  if (r2Id_(f.id)) {
+    // in R2 (task 63): through the bridge, the bytes as base64 as before
+    var got = bridge_('fileGet', { trip: trip.key, id: r2Id_(f.id) });
+    return JSON.stringify({ name: f.name, mime: f.mime, data: got.data });
+  }
   var blob = DriveApp.getFileById(f.id).getBlob();
   return JSON.stringify({ name: f.name, mime: f.mime, data: Utilities.base64Encode(blob.getBytes()) });
 }
@@ -312,8 +317,8 @@ function claimBooking(key, cred, ref) {
       membersUpdate_('Bookings', x._row, { 'From': label, 'Email': me });
       var row = Number(x.Row);
       if (!id || !(row > 1)) return;
-      var cur = ((Sheets.Spreadsheets.Values.get(id, 'Inbox!B' + row + ':B' + row).values || [[]])[0] || [])[0];
-      if (String(cur || '') === 'Booking email') Sheets.Spreadsheets.Values.update({ values: [[label]] }, id, 'Inbox!B' + row, { valueInputOption: 'RAW' });
+      var cur = inboxRows_(id).filter(function (m) { return m.row === row; })[0];
+      if (cur && String(cur.from || '') === 'Booking email') inboxSet_(id, row, { from: label });
     });
   } finally { lock.releaseLock(); }
   return listBookings(key, cred, []);
@@ -395,7 +400,12 @@ function cleanBookingFiles_(out) {
       byTrip[key].forEach(function (b) {
         var fl = [];
         try { fl = JSON.parse(b.Files || '[]'); } catch (err) { fl = []; }
-        fl.forEach(function (f) { try { DriveApp.getFileById(f.id).setTrashed(true); } catch (err) { console.error('cleanBookings: ' + err.message); } });
+        fl.forEach(function (f) {
+          try {
+            if (r2Id_(f.id)) bridge_('fileRemove', { trip: key, ids: [r2Id_(f.id)] });  // R2 (task 63): deleted for good
+            else DriveApp.getFileById(f.id).setTrashed(true);
+          } catch (err) { console.error('cleanBookings: ' + err.message); }
+        });
         membersUpdate_('Bookings', b._row, { 'Status': 'Removed', 'Removed': nowText_(), 'Text': '' });
         out.removed++;
       });
@@ -449,10 +459,15 @@ function cleanUploads_(out) {
       if (!(goes.getTime() - now.getTime() <= 7 * 864e5)) return;  // not within a week of its date yet
       var goesIso = Utilities.formatDate(goes, 'UTC', 'yyyy-MM-dd');
       var w = bookingSetting_(trip, 'Uploads warned'), warned = w ? String(w.Value) : '';
+      // Drive's "Inbox uploads" folder (files sent before the move), and the trip's uploads in R2 (task 63)
       var folder = findUploadFolder_(trip);
-      if (!folder) return;
-      var files = [], it = folder.getFiles();
-      while (it.hasNext()) { var f = it.next(); if (!f.isTrashed()) files.push(f); }
+      var files = [];
+      if (folder) { var it = folder.getFiles(); while (it.hasNext()) { var f = it.next(); if (!f.isTrashed()) files.push(f); } }
+      if (d1InboxOn_()) {
+        (bridge_('fileList', { trip: trip.key }).files || []).forEach(function (x) {
+          if (x.kind === 'upload' && !x.removed) files.push({ r2: x.id, setTrashed: function () { bridge_('fileRemove', { trip: trip.key, ids: [x.id] }); } });
+        });
+      }
       if (!files.length) return;
       if (warned && warned >= goesIso) {
         if (warned > todayIso) return;  // warned; the date given hasn't come yet

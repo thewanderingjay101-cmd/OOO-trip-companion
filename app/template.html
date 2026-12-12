@@ -1161,6 +1161,24 @@ function callServer(fn, args, ok, fail, tries) {
     })
     .catch(function (err) { fail(err); });
 }
+/* ---------- Taps for the agency data (task 63, Agency data foundation, 12 Dec 2026) ----------
+   Find it, Maps, Call and Switch? taps are recorded by the Worker (logSignal, signals table) as the demand signal for
+   later. Nothing changes on screen and nothing waits for it. Only where the page talks to the Worker API (/beta/api now,
+   /api after the live switch), never to Apps Script, and the Worker only keeps taps from signed-in members of the trip. */
+(function () {
+  document.addEventListener('click', function (e) {
+    var api = String(window.__api || ''), t = e.target && e.target.closest ? e.target : null;
+    if (!/\/api$/.test(api) || /script\.google/.test(api)) return;
+    if (!t || !window.__tripKey || !/^s:/.test(String(window.__tripCred || ''))) return;
+    var kind = '', value = '', el;
+    if ((el = t.closest('[data-find]'))) { kind = 'book_this_tap'; value = el.getAttribute('data-find'); }
+    else if ((el = t.closest('[data-swd]'))) { kind = 'switch_shown'; value = el.getAttribute('data-swd') + ' | ' + (el.getAttribute('data-swn') || ''); }
+    else if ((el = t.closest('a[href^="tel:"]'))) { kind = 'call_tap'; }
+    else if ((el = t.closest('a[href*="google.com/maps"]'))) { kind = 'maps_tap'; value = el.getAttribute('href'); }
+    if (!kind) return;
+    try { callServer('logSignal', [window.__tripKey, window.__tripCred, kind, String(value || '').slice(0, 300)], function () {}, function () {}, BADCALL_TRIES); } catch (err) { /* never in the way */ }
+  }, true);
+})();
 /* ---------- Passkeys: sign in with Face ID or fingerprint (JY 9 Dec 2026, Passkeys.js on the backend) ----------
    The email code stays for sign-up, phones with no passkey, and as the fallback. Used by the sign-in screen, the
    "Skip the code next time?" offer and Me. Nothing about a face or finger leaves the phone: the phone keeps a private

@@ -113,7 +113,7 @@ function membersReady_(id) {
  */
 var MEMBERS_MEMO_ = {};
 function membersMemoClear_(tab) {
-  if (tab) delete MEMBERS_MEMO_[tab]; else { MEMBERS_MEMO_ = {}; D1_ON_ = null; D1_CREDITS_ON_ = null; LOCKOUT_MEMO_ = {}; }
+  if (tab) delete MEMBERS_MEMO_[tab]; else { MEMBERS_MEMO_ = {}; D1_ON_ = null; D1_CREDITS_ON_ = null; D1_INBOX_ON_ = null; LOCKOUT_MEMO_ = {}; }
 }
 
 /** Values from the sheet (header row first) as objects keyed by header name, each with its sheet row number in _row. */

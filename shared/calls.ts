@@ -27,8 +27,13 @@ export interface HealthResult {
 type Json = Record<string, unknown>;
 interface WithState { state: CaseState | null }
 
+/** The taps logSignal records (Agency data foundation, signals.kind). */
+export type SignalKind = 'book_this_tap' | 'maps_tap' | 'call_tap' | 'save_added' | 'switch_shown' | 'switch_accepted' | 'option_requested' | 'place_question';
+
 export interface WorkerCalls {
   apiHealth: { args: []; result: HealthResult };
+  /** A tap on a button that already exists, for the agency data (task 63). Only signed-in members are recorded. */
+  logSignal: { args: [key: string, cred: string, kind: SignalKind, value: string]; result: { logged: boolean } };
   opsToday: { args: [token: string]; result: Json & { items: Json[]; closed: Json[]; staff: Record<string, string> } };
   opsCase: { args: [token: string, ref: string]; result: Json & WithState & { history: AuditEntry[]; staff: Record<string, string> } };
   opsAssign: { args: [token: string, item: OpsItem, owner: string]; result: { state: CaseState } };

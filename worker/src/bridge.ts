@@ -17,6 +17,7 @@
 // Trip settings row whose Setting is PIN is stored the same way. The key is the Worker secret PIN_KEY_TEST/_LIVE.
 
 import type { Env, Stage } from './env.ts';
+import { InboxError, inboxOp } from './inbox.ts';
 
 /** How a Members sheet tab maps onto its D1 table. cols: header name → column. */
 interface TabSpec {
@@ -78,7 +79,12 @@ export const TABS: Record<string, TabSpec> = {
     'Marked': 'marked', 'Added': 'added', 'Updated': 'updated' } },
   'Profiles': { table: 'profiles', cols: { 'Email': 'email', 'Answers': 'answers', 'Type': 'type', 'Updated': 'updated' } },
   // long PIN-entry pauses (were LOCK_<key> script properties); ended ones are deleted when read
-  'Lockouts': { table: 'lockouts', removable: true, cols: { 'Key': 'lock_key', 'Until': 'until_ms', 'Created': 'created' } }
+  'Lockouts': { table: 'lockouts', removable: true, cols: { 'Key': 'lock_key', 'Until': 'until_ms', 'Created': 'created' } },
+  // task 63 (migration 0005): booking emails and the other addresses people send them from, behind DATA_STORE_INBOX = d1.
+  // The trip inboxes, files and task passes have their own ops (inbox.ts).
+  'Bookings': { table: 'booking_emails', cols: { 'Time': 'time', 'Ref': 'ref', 'Trip': 'trip', 'From': 'from_name', 'Email': 'email',
+    'Subject': 'subject', 'Files': 'files', 'Text': 'text', 'Row': 'inbox_row', 'Visibility': 'visibility', 'Status': 'status', 'Removed': 'removed' } },
+  'Other emails': { table: 'other_emails', cols: { 'Email': 'email', 'Also': 'also', 'Added': 'added', 'Trip': 'trip', 'Status': 'status' } }
 };
 
 /** A cell value as Apps Script has it: text or a number (blank is ''). */
@@ -92,7 +98,8 @@ class BridgeError extends Error {
 }
 
 const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
-const MAX_BODY = 4 * 1024 * 1024;
+// a 5 MB file as base64 (filePut, task 63) is about 6.7 MB
+const MAX_BODY = 8 * 1024 * 1024;
 /** Most rows one append, import or sync may carry (Apps Script sends the copy in chunks). */
 const MAX_ROWS = 500;
 
@@ -137,10 +144,10 @@ export async function bridgeRoute(request: Request, env: Env, stage: Stage): Pro
   const db = stage === 'live' ? env.DB : env.DB_TEST;
   const pinKey = stage === 'live' ? env.PIN_KEY_LIVE : env.PIN_KEY_TEST;
   try {
-    const out = await bridgeOp(db, pinKey, stage, body);
+    const out = await bridgeOp(db, pinKey, stage, body, stage === 'live' ? env.FILES : env.FILES_TEST);
     return reply({ ok: true, ...out });
   } catch (err) {
-    if (err instanceof BridgeError) return reply({ ok: false, error: err.code }, err.status);
+    if (err instanceof BridgeError || err instanceof InboxError) return reply({ ok: false, error: err.code }, err.status);
     const ref = 'JF-' + crypto.randomUUID().slice(0, 6).toUpperCase();
     console.error(ref, 'bridge', String(body.op), err instanceof Error ? err.stack || err.message : String(err));
     return reply({ ok: false, error: 'error', ref }, 500);
@@ -353,7 +360,8 @@ const SYNC_COLS = ['name', 'trip_start', 'trip_end', 'doc', 'sheet', 'pin_hash',
  * Runs one bridge operation. Exported for the tests. Every table name and column comes from TABS, never from the
  * request; values are always bound.
  */
-export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage: Stage, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage: Stage, body: Record<string, unknown>,
+  files?: R2Bucket): Promise<Record<string, unknown>> {
   switch (body.op) {
     case 'rows': {
       const s = spec(body.tab);
@@ -478,6 +486,7 @@ export async function bridgeOp(db: D1Database, pinKey: string | undefined, stage
       return { added, changed, removed };
     }
     default:
-      throw new BridgeError('badop');
+      // the trip inbox, its files, the task passes and first drafts (task 63)
+      return inboxOp(db, files, stage, body);
   }
 }

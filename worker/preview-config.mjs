@@ -1,5 +1,5 @@
 // Writes wrangler.preview.jsonc for PR previews (task 60): the same Worker as wrangler.jsonc, except that its live D1
-// binding (DB) points at the TEST database and its live Apps Script link at the TEST one, and the live /api answers on
+// binding (DB) and its live files bucket (FILES) point at the TEST database and bucket and its live Apps Script link at the TEST one, and the live /api answers on
 // no host. So a preview's code has no way to reach live data at all, whatever that code does.
 // Run by .github/workflows/preview.yml before `wrangler versions upload --config wrangler.preview.jsonc`.
 // Usage: node worker/preview-config.mjs [in] [out]
@@ -10,6 +10,10 @@ export function previewConfig(text) {
   const test = (cfg.d1_databases || []).find((d) => d.binding === 'DB_TEST');
   if (!test) throw new Error('wrangler.jsonc has no DB_TEST binding');
   cfg.d1_databases = cfg.d1_databases.map((d) => (d.binding === 'DB' ? { ...test, binding: 'DB' } : d));
+  // R2 (task 63): FILES is the test bucket too
+  const filesTest = (cfg.r2_buckets || []).find((b) => b.binding === 'FILES_TEST');
+  if (cfg.r2_buckets && !filesTest) throw new Error('wrangler.jsonc has no FILES_TEST binding');
+  if (filesTest) cfg.r2_buckets = cfg.r2_buckets.map((b) => (b.binding === 'FILES' ? { ...filesTest, binding: 'FILES' } : b));
   cfg.vars = { ...cfg.vars, LIVE_API: cfg.vars.TEST_API, LIVE_HOSTS: '' };
   return cfg;
 }

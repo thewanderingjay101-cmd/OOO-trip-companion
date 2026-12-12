@@ -135,8 +135,7 @@ function startDraft_(t, spec, draft, upload, email) {
   var msg = ((draft.mode === 'upload' ? 'Write the first draft of the plan from my plan (in the trip folder), and fill the gaps.' :
     'Write the first draft of the plan. ' + briefText_(draft.brief)) + (sv ? ' Start from my ' + sv + ' saves.' : '')).slice(0, MSG_MAX);
   var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
-  Sheets.Spreadsheets.Values.append({ values: [[now, label, msg, 'Drafting', '', '', '', link]] }, id, 'Inbox!A:H', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
-  var rows = inboxRows_(id), row = rows.length ? rows[rows.length - 1].row : '';
+  var row = inboxAppend_(id, { time: now, from: label, text: msg, status: 'Drafting', file: link });
   return fireDraft_(trip, id, row, draft, label, email, 'Started');
 }
 
@@ -150,8 +149,9 @@ function fireDraft_(trip, id, row, draft, label, email, status) {
   try {
     session = fireTask_('DRAFT_FIRE_URL', 'DRAFT_FIRE_TOKEN', 'First draft from the Just Follow app (' + ref + ', ' + (isTest_() ? 'TEST backend' : 'live') + '). ' +
       'Trip: ' + trip.name + ' (key ' + trip.key + ', ' + trip.start + ' to ' + trip.end + ', time zone ' + trip.tz + (trip.place ? ', ' + trip.place : '') + '). ' +
-      'Itinerary doc id: ' + trip.doc + '. Expense sheet id: ' + trip.sheet + '. Inbox spreadsheet id: ' + id + '. Drafting row: ' + row + '. ' +
-      'Plan rows go in that spreadsheet\'s "' + DRAFT_TAB + '" tab (' + DRAFT_HEAD.join(' | ') + '); the app writes the doc. ' +
+      'Itinerary doc id: ' + trip.doc + '. Expense sheet id: ' + trip.sheet + '. ' + taskInboxText_(trip, id, 'draft', ref, [row]) + ' Drafting row: ' + row + '. ' +
+      (inboxD1Trip_(id) ? 'Plan rows go in one POST {"op":"draft","replace":true,"rows":[{"day","time","type","name","info","notes","for"}]} to that link (' + DRAFT_HEAD.join(' | ') + '); the app writes the doc. '
+        : 'Plan rows go in that spreadsheet\'s "' + DRAFT_TAB + '" tab (' + DRAFT_HEAD.join(' | ') + '); the app writes the doc. ') +
       // Tell us about your trip (JY 10 Dec 2026) sends every new trip through this door: their own words and/or a file.
       // The door keeps its old name so the current draft prompt still reads it; the brackets say how to treat a short one.
       'Door: ' + (draft.mode === 'upload' ? 'I already have a plan (their trip in their own words, a full plan or just a line or two, is the file or files linked in column H of that row; ' +
@@ -162,7 +162,7 @@ function fireDraft_(trip, id, row, draft, label, email, status) {
   } catch (err) {
     status = 'Failed'; note = String(err && err.message || err).slice(0, 300);
     logError_(err, { fn: 'fireDraft', trip: trip.key, detail: note });
-    try { Sheets.Spreadsheets.Values.update({ values: [['Couldn\'t start writing the draft. Tap Try again.']] }, id, 'Inbox!E' + row, { valueInputOption: 'RAW' }); } catch (e2) { /* the banner still offers Try again */ }
+    try { inboxSet_(id, row, { reply: 'Couldn\'t start writing the draft. Tap Try again.' }); } catch (e2) { /* the banner still offers Try again */ }
   }
   membersAppend_('Runs', { 'Time': isoNow_(), 'Run': ref, 'Trip': trip.key, 'Email': email || '', 'Rows': String(row), 'Credits': 0, 'Status': status,
     'Session': session === 'started' ? '' : session, 'Note': note + ' (inbox row ' + row + ', ' + label + ')' });
@@ -250,7 +250,7 @@ function retryDraft(key, cred) {
   var failed = /^couldn't start/i.test(String(m.reply || ''));
   if (!failed && last && Date.now() - new Date(last.Time).getTime() < DRAFT_RETRY_MS) throw new Error('busy');
   if (failed || String(m.status).trim().toLowerCase() === PLAN_READY)
-    Sheets.Spreadsheets.Values.update({ values: [['Drafting', '']] }, id, 'Inbox!D' + m.row + ':E' + m.row, { valueInputOption: 'RAW' });
+    inboxSet_(id, m.row, { status: 'Drafting', reply: '' });
   var upload = /from my plan/i.test(m.text);
   var draft = { mode: upload ? 'upload' : 'plan', brief: { pace: 'balanced', likes: [], musts: '', food: '', budget: '$$', notes: '' } };
   if (!upload) draft.brief.notes = String(m.text).replace(/^write the first draft of the plan\.\s*/i, '');
@@ -319,6 +319,7 @@ var PLAN_READY = 'plan ready';
 
 /** The inbox's Draft plan tab, made if missing, emptied of an earlier attempt's rows. Never touches other tabs. */
 function ensureDraftTab_(id) {
+  if (inboxD1Trip_(id)) { bridge_('draftClear', { trip: inboxD1Trip_(id) }); return; }  // D1 (task 63): the draft_rows table
   var has = (Sheets.Spreadsheets.get(id).sheets || []).some(function (s) { return s.properties.title === DRAFT_TAB; });
   if (!has) Sheets.Spreadsheets.batchUpdate({ requests: [{ addSheet: { properties: { title: DRAFT_TAB } } }] }, id);
   else Sheets.Spreadsheets.Values.clear({}, id, "'" + DRAFT_TAB + "'!A2:G");
@@ -468,7 +469,8 @@ function writeDraftPlan_(trip, id, rows) {
     if (!m) return false;
     var reg = membersRows_('Trips').filter(function (r) { return String(r.Key) === trip.key; })[0];
     if (!reg) throw new Error('draft trip not on the Members Trips tab: ' + trip.key);
-    var res = Sheets.Spreadsheets.Values.get(id, "'" + DRAFT_TAB + "'!A1:G" + (DRAFT_MAX_ROWS + 1), { valueRenderOption: 'FORMATTED_VALUE' });
+    var res = inboxD1Trip_(id) ? { values: [DRAFT_HEAD].concat((bridge_('draftRows', { trip: inboxD1Trip_(id) }).rows || []).slice(0, DRAFT_MAX_ROWS)) }
+      : Sheets.Spreadsheets.Values.get(id, "'" + DRAFT_TAB + "'!A1:G" + (DRAFT_MAX_ROWS + 1), { valueRenderOption: 'FORMATTED_VALUE' });
     // their plan is the truth (JY 5 Dec 2026): when its days run outside the trip's dates, the trip moves to fit
     var rough = null;
     try { rough = roughDates_(trip.key); } catch (e0) { /* widen only */ }
@@ -507,7 +509,7 @@ function writeDraftPlan_(trip, id, rows) {
     var reply = String(m.reply || '');
     if (moved) reply += (reply ? '\n' : '') + 'The trip now runs ' + draftDateText_(span.start) + ' to ' + draftDateText_(span.end) + ', to fit your plan.';
     if (plan.skipped) reply += (reply ? '\n' : '') + plan.skipped + ' planned item' + (plan.skipped > 1 ? 's were' : ' was') + ' outside the trip dates and left out.';
-    Sheets.Spreadsheets.Values.update({ values: [['Done', reply]] }, id, 'Inbox!D' + m.row + ':E' + m.row, { valueInputOption: 'RAW' });
+    inboxSet_(id, m.row, { status: 'Done', reply: reply });
     m.status = 'Done'; m.reply = reply;
     trip.doc = newId;
     return true;

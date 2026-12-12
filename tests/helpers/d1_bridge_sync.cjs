@@ -26,6 +26,8 @@ function syncBridge(env) {
     },
     /** Reads the test database directly (what is really stored). */
     sql(q) { return ask({ sql: q }).rows; },
+    /** The keys stored in the test R2 bucket (task 63). */
+    r2Keys() { return ask({ r2: true }).keys; },
     close() { w.terminate(); }
   };
 }

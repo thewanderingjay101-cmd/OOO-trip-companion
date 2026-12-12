@@ -31,6 +31,7 @@ var READ_PREFIX_RE = /^here'?s what i read:\s*/i;  // the inbox's Attachment col
 
 /** Puts "Attachment" in the inbox's header row if it isn't there yet. Only writes that one cell. */
 function ensureAttachHead_(id) {
+  if (inboxD1Trip_(id)) return;  // D1 inboxes have the column already (task 63)
   var head = (Sheets.Spreadsheets.Values.get(id, 'Inbox!1:1').values || [[]])[0] || [];
   if (String(head[7] || '') !== 'Attachment') Sheets.Spreadsheets.Values.update({ values: [['Attachment']] }, id, 'Inbox!H1', { valueInputOption: 'RAW' });
 }
@@ -82,13 +83,13 @@ function uploadFile(key, cred, from, name, mime, data, note, kind) {
     var sent = inboxRows_(id).filter(function (m) { return m.file && m.from === from && String(m.time).slice(0, 10) === today; }).length;
     if (sent >= UPLOAD_DAILY_MAX) throw new Error('toomany');
     var stamp = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HHmm');
-    var file = uploadFolder_(trip).createFile(Utilities.newBlob(bytes, mime, stamp + ' ' + from + ' ' + name));
-    var link = 'https://drive.google.com/file/d/' + file.getId() + '/view';
-    ensureAttachHead_(id);
+    // the file: in R2 once inboxes are in D1 (task 63), else in the trip folder's "Inbox uploads"
+    var link = inboxD1Trip_(id) ? fileToR2_(trip, 'upload', stamp + ' ' + from + ' ' + name, mime, data)
+      : 'https://drive.google.com/file/d/' + uploadFolder_(trip).createFile(Utilities.newBlob(bytes, mime, stamp + ' ' + from + ' ' + name)).getId() + '/view';
     var now = Utilities.formatDate(new Date(), trip.tz, 'yyyy-MM-dd HH:mm');
-    Sheets.Spreadsheets.Values.append({ values: [[now, from, receipt ? 'Receipt: ' + (note || name) : note || (mime === 'application/pdf' ? 'File: ' : 'Photo: ') + name, 'Reading', '', '', '', link]] },
-      id, 'Inbox!A:H', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
-    var rows = inboxRows_(id), row = rows.length ? rows[rows.length - 1].row : '';
+    var row = inboxAppend_(id, { time: now, from: from, text: receipt ? 'Receipt: ' + (note || name) : note || (mime === 'application/pdf' ? 'File: ' : 'Photo: ') + name,
+      status: 'Reading', file: link });
+    var rows = inboxRows_(id);
     var status = startRead_(trip, id, rows, row, from);
     return JSON.stringify({ inbox: inboxFor_(trip, rows, from), status: status });
   } finally { lock.releaseLock(); }
@@ -142,7 +143,7 @@ function confirmUpload(key, cred, from, row, text) {
     if (RECEIPT_RE.test(m.text) && !RECEIPT_RE.test(text)) text = 'Receipt: ' + text;
     if (text.length > MSG_MAX) throw new Error('toolong');
     // Message, Status, Reply (the reading is now in the words the sender sent); Done at and Re untouched
-    Sheets.Spreadsheets.Values.update({ values: [[text, 'Waiting', '']] }, id, 'Inbox!C' + m.row + ':E' + m.row, { valueInputOption: 'RAW' });
+    inboxSet_(id, m.row, { text: text, status: 'Waiting', reply: '' });
   } finally { lock.releaseLock(); }
   autoApply_(trip, id);
   return JSON.stringify(inboxFor_(trip, inboxRows_(id), from));
@@ -157,7 +158,7 @@ function dropUpload(key, cred, from, row) {
   var lock = scriptLock_(20000);
   try {
     var m = myReadRow_(trip, id, from, row, ['read', 'reading']);
-    Sheets.Spreadsheets.Values.update({ values: [['Cancelled']] }, id, 'Inbox!D' + m.row, { valueInputOption: 'RAW' });
+    inboxSet_(id, m.row, { status: 'Cancelled' });
   } finally { lock.releaseLock(); }
   return JSON.stringify(inboxFor_(trip, inboxRows_(id), from));
 }
@@ -178,10 +179,21 @@ function cancelRequests(key, cred, from, rows) {
   try {
     inboxRows_(id).forEach(function (m) {
       if (!want[m.row] || m.from !== from || CANCELLABLE.indexOf(String(m.status).trim().toLowerCase()) < 0) return;
-      Sheets.Spreadsheets.Values.update({ values: [['Cancelled']] }, id, 'Inbox!D' + m.row, { valueInputOption: 'RAW' });
+      inboxSet_(id, m.row, { status: 'Cancelled' });
       n++;
     });
   } finally { lock.releaseLock(); }
   if (!n) throw new Error('nothing');
   return JSON.stringify(inboxFor_(trip, inboxRows_(id), from));
 }
+
+/* ---------- files in R2 (task 63) ---------- */
+
+/** Stores a file (base64) for the trip in R2 through the bridge. kind: upload or booking. Returns "r2:<id>". */
+function fileToR2_(trip, kind, name, mime, data) {
+  var r = bridge_('filePut', { trip: trip.key, kind: kind, name: String(name).slice(0, 120), mime: mime, data: data });
+  return 'r2:' + r.id;
+}
+
+/** The id of an "r2:<id>" reference, or '' for anything else (a Drive link or file id). */
+function r2Id_(ref) { var m = /^r2:([a-f0-9]{32})$/.exec(String(ref || '').trim()); return m ? m[1] : ''; }

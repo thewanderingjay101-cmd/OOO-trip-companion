@@ -74,7 +74,9 @@ function makeWorld(props) {
         update(body, id, range) { setCells(id, range, body.values); },
         clear(body, id, range) { const { tab, a1 } = tabOf(range); const r0 = Number((/(\d+)/.exec(a1) || [0, 1])[1]) - 1; files[id].tabs[tab].length = Math.min(files[id].tabs[tab].length, r0); },
         batchUpdate(body, id) { body.data.forEach(d => setCells(id, d.range, d.values)); },
-        append(body, id, range) { const { tab } = tabOf(range); body.values.forEach(r => files[id].tabs[tab].push(r.slice())); },
+        // like the real API, the answer names the range written ("Inbox!A12:G12")
+        append(body, id, range) { const { tab } = tabOf(range); const at = files[id].tabs[tab].length + 1; body.values.forEach(r => files[id].tabs[tab].push(r.slice()));
+          return { updates: { updatedRange: tab + '!A' + at + ':H' + (at + body.values.length - 1) } }; },
         batchGet(id, o) {
           // the app's own sheets (Members) are read several tabs at a time; trip files are never read here
           if (!files[id]) throw new Error('trip files are not read in this test');
@@ -2852,6 +2854,110 @@ function tripsSheet(world, withOrganiser) {
   // DATA_STORE_CREDITS alone does nothing: the sign-in move comes first
   delete w.props.DATA_STORE; w.ctx.membersMemoClear_();
   check(!w.ctx.d1CreditsOn_() && !w.ctx.d1Tab_('Credit log'), 'DATA_STORE_CREDITS only counts together with DATA_STORE = d1');
+  bridge.close();
+}
+
+// 16c. Backend move 4 (task 63, Store.js and Code.js): the trip inboxes, booking emails and inbox files in D1 and R2.
+// The test project already runs DATA_STORE and DATA_STORE_CREDITS = d1; this move has its own switch, DATA_STORE_INBOX = d1.
+{
+  const { syncBridge } = require('./helpers/d1_bridge_sync.cjs');
+  const SECRET = 'i'.repeat(48);
+  const bridge = syncBridge({ BRIDGE_SECRET_TEST: SECRET, PIN_KEY_TEST: 'r'.repeat(64), LIVE_HOSTS: 'justfollow.app' });
+  const w = makeWorld({ APP_ENV: 'test', BRIDGE_SECRET: SECRET });
+  const fired = [];
+  w.ctx.UrlFetchApp = { fetch(url, o) {
+    if (/\/api\/bridge$/.test(url)) return bridge.fetch(url, o);
+    if (/claude_code\/routines/.test(url)) { fired.push(JSON.parse(o.payload).text); return { getResponseCode: () => 200, getContentText: () => '{"claude_code_session_url":"https://claude.ai/code/session_r"}' }; }
+    return { getResponseCode: () => 200, getContentText: () => '{"id":"em_1"}' };
+  } };
+  tripsSheet(w, true);
+  w.ctx.setupMembers();
+  const M = w.files[w.props.MEMBERS_SHEET].tabs;
+  const api = (fn, args) => JSON.parse(w.ctx.doPost({ postData: { contents: JSON.stringify({ fn, args }) } }).text);
+  const res = r => (r.ok ? JSON.parse(r.result) : r);
+  w.ctx.getTripData_ = () => ({ plan: { days: [] }, meta: {}, expenses: { by_person: [{ name: 'KA' }, { name: 'MW' }] } });
+  const put = (t, o) => M[t].push(M[t][0].map(h => (h in o ? o[h] : '')));
+  put('Members', { Trip: 't-one', Email: 'ev@example.com', Role: 'Organiser', Name: 'KA', Status: 'Active' });
+  put('Members', { Trip: 't-one', Email: 'mw@example.com', Role: 'Can edit', Name: 'MW', Status: 'Active' });
+  // Drive: an older booking's files and an older upload, which the copy moves to R2
+  const iter = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const drive = { OLDBOOKINGPDF0000000000: { name: 'Hotel.pdf', mime: 'application/pdf', body: '%PDF hotel' }, OLDPHOTO000000000000000: { name: 'menu.jpg', mime: 'image/jpeg', body: 'jpeg menu' } };
+  const fold = { getFoldersByName: () => iter([]), createFolder: () => fold, getFiles: () => iter([]), createFile: () => { throw new Error('nothing goes to Drive after the switch'); } };
+  w.ctx.DriveApp.getFileById = id => drive[id] ? { getBlob: () => ({ getBytes: () => Array.from(Buffer.from(drive[id].body)), getContentType: () => drive[id].mime, getName: () => drive[id].name }) }
+    : { getParents: () => iter([fold]) };
+  w.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+  w.ctx.Utilities.newBlob = (bytes, mime, name) => ({ getBytes: () => Array.from(typeof bytes === 'string' ? Buffer.from(bytes) : Buffer.from(bytes)), mime, name,
+    getAs: m => ({ getBytes: () => Array.from(Buffer.from('%PDF email')), setName() { return this; } }) });
+  w.ctx.Utilities.base64Encode = bytes => Buffer.from(bytes).toString('base64');
+  const E = 's:' + w.ctx.newSession_('ev@example.com', 'x'), W = 's:' + w.ctx.newSession_('mw@example.com', 'x');
+  // on the sheets: two requests, a question, and an older booking and photo with Drive files
+  res(api('postInbox', ['t-one', E, 'KA', 'Move lunch to 1pm']));
+  res(api('postInbox', ['t-one', W, 'MW', 'Dinner 4,000 yen paid by MW']));
+  const trip = w.ctx.getTrips_(true).find(t => t.key === 't-one'), sheetId = w.ctx.inboxId_(trip, false), IB = w.files[sheetId].tabs.Inbox;
+  IB.push(['2026-12-11 09:00', 'Booking email', 'Add this booking to the plan: "Hotel"', 'Done', '', '2026-12-11 10:00', '', 'https://drive.google.com/file/d/OLDBOOKINGPDF0000000000/view']);
+  IB.push(['2026-12-11 09:05', 'KA', 'Photo: menu.jpg', 'Read', 'Here\'s what I read: a menu', '', '', 'https://drive.google.com/file/d/OLDPHOTO000000000000000/view']);
+  IB.push(['2026-12-11 09:06', 'MW', 'Thanks', 'Pending', 'Which day?', '', 3, '']);
+  put('Bookings', { Time: 't', Ref: 'BK-OLD', Trip: 't-one', From: 'Booking email', Email: 'x@example.com', Subject: 'Hotel', Files: JSON.stringify([{ id: 'OLDBOOKINGPDF0000000000', name: 'Hotel.pdf', mime: 'application/pdf', kind: 'email' }]), Text: 'Hotel AG-1', Row: 4, Visibility: 'Everyone', Status: 'Saved' });
+  put('Other emails', { Email: 'ev@example.com', Also: 'ev.work@example.com', Added: 't', Trip: 't-one', Status: 'Active' });
+  const before = res(api('getInbox', ['t-one', E, 'KA']));
+
+  // the test project's order: sign-in and credits are on, then this move's copy, check and switch
+  w.ctx.copyToD1();  // all three moves, on a fresh project
+  w.props.DATA_STORE = 'd1';
+  w.props.DATA_STORE_CREDITS = 'd1';
+  w.ctx.membersMemoClear_();
+  const again = w.ctx.copyToD1Again();
+  check(again.Inboxes['t-one'] === 5 && again.Bookings === 1 && again['Other emails'] === 1 && !('Credit log' in again), 'copyToD1Again copies only the inbox move once credits are on: every inbox row, Bookings and Other emails');
+  const ib = bridge.sql("SELECT row_no, attachment FROM inbox WHERE trip = 't-one' ORDER BY row_no");
+  check(ib.map(r => r.row_no).join() === '2,3,4,5,6' && /^r2:[a-f0-9]{32}$/.test(ib[2].attachment) && /^r2:/.test(ib[3].attachment), 'rows keep their numbers; their Drive files are copied to R2');
+  check(bridge.r2Keys().length === 2 && /r2:/.test(bridge.sql("SELECT files FROM booking_emails WHERE ref = 'BK-OLD'")[0].files), 'the booking\'s file is the same R2 copy, not a second one');
+  check(w.ctx.checkD1Copy() === true, 'checkD1Copy: D1 matches the inbox sheets');
+  IB.push(['2026-12-12 08:00', 'KA', 'Late one', 'Waiting', '', '', '', '']);
+  let threw = null; try { w.ctx.checkD1Copy(); } catch (e) { threw = e; }
+  check(threw && /difference/.test(threw.message), 'checkD1Copy finds a request sent after the copy');
+  IB.pop();
+
+  w.props.DATA_STORE_INBOX = 'd1';
+  w.ctx.membersMemoClear_();
+  const sheetBefore = JSON.stringify(IB);
+  check(w.ctx.inboxId_(trip, true) === 'd1:t-one', 'the trip\'s inbox is now in D1');
+  const after = res(api('getInbox', ['t-one', E, 'KA']));
+  check(JSON.stringify(after.map(m => [m.row, m.from, m.text, m.status, m.reply, m.re])) === JSON.stringify(before.map(m => [m.row, m.from, m.text, m.status, m.reply, m.re])), 'the app reads the same inbox from D1');
+  const sent = res(api('postInbox', ['t-one', E, 'KA', 'Add a coffee stop on day 2']));
+  check(sent.some(m => m.row === 7 && m.text === 'Add a coffee stop on day 2' && m.status === 'Waiting'), 'a new request is row 7, after the copied rows');
+  check(res(api('cancelRequests', ['t-one', E, 'KA', [7]])).find(m => m.row === 7).status === 'Cancelled', 'cancelling writes D1');
+  // Apply now: the task's start message names the task route and a pass, never a spreadsheet
+  w.props.RUN_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01RUN/fire'; w.props.RUN_FIRE_TOKEN = 'sk-ant-oat01-r';
+  put('Credit log', { Time: new Date().toISOString(), Email: 'ev@example.com', Change: '+5', Source: 'Gift', Reference: 'G-1', 'Lapses on': '2028-01-01', By: 'Just Follow' });
+  w.ctx.membersMemoClear_();
+  bridge.sql("INSERT INTO credit_log (time, email, change, source, reference, lapses_on, given_by) VALUES ('" + new Date().toISOString() + "', 'ev@example.com', '+5', 'Gift', 'G-1', '2028-01-01', 'Just Follow')");
+  const ap = api('applyNow', ['t-one', E]);
+  const msg = fired[fired.length - 1] || '';
+  const pass = (/Bearer ([a-f0-9]{48})/.exec(msg) || [])[1];
+  check(ap.ok && /https:\/\/justfollow\.app\/beta\/api\/task/.test(msg) && pass && !/Inbox spreadsheet id/.test(msg), 'Apply now hands the task the task route and a pass, not a spreadsheet');
+  const tr = bridge.fetch('https://justfollow.app/beta/api/task?op=inbox', { method: 'get', headers: { Authorization: 'Bearer ' + pass } });
+  const seen = JSON.parse(tr.getContentText());
+  check(seen.ok && seen.only.join() === '2,3' && seen.rows.length === 6, 'and the pass reads this trip\'s inbox, with the rows it was given');
+  // a photo goes to R2, not Drive; the reading task gets the route too
+  w.props.ASK_FIRE_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_01ASK/fire'; w.props.ASK_FIRE_TOKEN = 'sk-ant-oat01-q';
+  const up = res(api('uploadFile', ['t-one', E, 'KA', 'receipt.jpg', 'image/jpeg', Buffer.from('jpeg bytes').toString('base64'), 'Lunch', 'receipt']));
+  const upRow = bridge.sql("SELECT row_no, message, status, attachment FROM inbox WHERE trip = 't-one' ORDER BY row_no DESC LIMIT 1")[0];
+  check(up.inbox && upRow.status === 'Reading' && upRow.message === 'Receipt: Lunch' && /^r2:/.test(upRow.attachment) && bridge.r2Keys().length === 3, 'an upload is stored in R2 and its row is Reading');
+  check(/api\/task/.test(fired[fired.length - 1]) && /op=file/.test(fired[fired.length - 1]), 'the reading task is told to fetch the file through the route');
+  // a booking email: files to R2, Show booking reads them back
+  w.props.BOOKING_SECRET = 'sekret-123';
+  const L = res(api('listBookings', ['t-one', E, []]));
+  const bk = res(api('receiveBooking', ['sekret-123', L.address, 'ev.work@example.com', 'Ferry to Cham', 'Booking FR-77', [{ name: 'ticket.pdf', mime: 'application/pdf', data: Buffer.from('%PDF ticket').toString('base64') }]]));
+  const saved = bridge.sql("SELECT from_name, files, inbox_row FROM booking_emails WHERE ref = '" + bk.ref + "'")[0];
+  check(saved.from_name === 'KA' && JSON.parse(saved.files).every(f => /^r2:/.test(f.id)) && bridge.r2Keys().length === 5, 'a booking email is matched by its other address and its files go to R2');
+  const show = res(api('getBooking', ['t-one', E, bk.ref, 1]));
+  check(Buffer.from(show.data, 'base64').toString() === '%PDF ticket', 'Show booking reads the file from R2');
+  const oldShow = res(api('getBooking', ['t-one', E, 'BK-OLD', 0]));
+  check(Buffer.from(oldShow.data, 'base64').toString() === '%PDF hotel', 'an older booking reads its R2 copy');
+  check(JSON.stringify(IB) === sheetBefore, 'with DATA_STORE_INBOX = d1 the inbox sheet is left as it was (a read-only backup)');
+  // DATA_STORE_INBOX alone does nothing
+  delete w.props.DATA_STORE_CREDITS; w.ctx.membersMemoClear_();
+  check(!w.ctx.d1InboxOn_() && !w.ctx.d1Tab_('Bookings'), 'DATA_STORE_INBOX only counts together with DATA_STORE_CREDITS = d1');
   bridge.close();
 }
 
